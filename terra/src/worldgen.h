@@ -21,9 +21,9 @@ static const float WORLD_MAX_H = 520.0f;  // upper bound of the terrain height (
 // Large-scale fields shared by the climate, the biomes and the relief.
 struct Macro {
   float cont;      // continentalness: < 0 ocean, ~0 coast, > 0 land (inland grows with it)
-  float mountRaw;  // raw mountain field (before thresholds)
-  float mount;     // 0..1 mountain influence (cools the climate, raises the land)
-  float massif;    // 0..1 core of a mountain range (highest peaks)
+  float mountRaw;  // 0..1 mountain range field: 0 outside, foothills ~0.1-0.35, alpine core above ~0.5
+  float mount;     // 0..1 mountain influence (cools the climate)
+  float massif;    // 0..1 core of a mountain range (highest massifs)
   float temp;      // -1 (polar) .. 1 (tropical), after altitude cooling
   float humid;     // -1 (arid) .. 1 (wet)
 };
@@ -51,6 +51,9 @@ struct WorldGen {
   void biomeWeights(double x, double z, float* w) const;
   void biomeWeightsFrom(const Macro& m, float* w) const;
   float continent(double x, double z) const;   // continentalness only (cheap-ish)
+  // 0..1 mountain range belt (1 on the range axis), before the coast fade. Ranges are long sinuous belts
+  // several km wide and tens of km long; they also lift the continents so they rarely break at sea.
+  float rangeBelt(double x, double z) const;
 
   // Terrain height without structure effects. w (biome weights) may be null.
   float baseHeight(double x, double z, const float* w, float* riverOut) const;
@@ -78,6 +81,8 @@ struct WorldGen {
 
  private:
   float domes(double x, double z, float cell, uint32_t salt, float fill, float& id) const;
+  float continentRaw(double x, double z) const;
+  static float rangeLift(float belt) { return 0.42f * smoothstepf(0.10f, 0.70f, belt); }
   float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0008, pz * 0.0008, 3)); }
   mutable std::mutex siteMutex;
   mutable std::unordered_map<uint64_t, std::pair<bool, StructureSite>> siteCache;
