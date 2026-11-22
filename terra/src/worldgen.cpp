@@ -388,7 +388,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   // beaches on sea coasts: warm pale sand in hot climates, grey shingle in the cold
   float beach = (1.0f - smoothstepf(WATER_LEVEL + 1.6f, WATER_LEVEL + 3.4f, h)) * (1.0f - smoothstepf(0.06f, 0.12f, M.cont)) *
                 (1.0f - smoothstepf(0.25f, 0.45f, slope));
-  vec3 sandCol = lerp(vec3(0.58f, 0.56f, 0.52f), vec3(0.88f, 0.80f, 0.62f), smoothstepf(-0.6f, 0.3f, M.temp));
+  vec3 sandCol = lerp(vec3(0.52f, 0.50f, 0.46f), vec3(0.78f, 0.69f, 0.52f), smoothstepf(-0.6f, 0.3f, M.temp));
   sandCol = lerp(sandCol, vec3(0.34f, 0.30f, 0.21f), w[BI_MARSH]);
   float shore = 1.0f - smoothstepf(WATER_LEVEL + 0.3f, WATER_LEVEL + 1.6f, h);  // lake & river banks
   vec3 bank = lerp(vec3(0.62f, 0.56f, 0.42f), vec3(0.34f, 0.30f, 0.21f), w[BI_MARSH]);

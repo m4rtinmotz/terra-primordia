@@ -75,7 +75,7 @@ static Atmos computeAtmos(float hours, const float* bw, float viewDist) {
   vec3 zen = lerp(K[k].zen, K[k + 1].zen, t), hor = lerp(K[k].hor, K[k + 1].hor, t);
   vec3 sun = lerp(K[k].sun, K[k + 1].sun, t), glow = lerp(K[k].glow, K[k + 1].glow, t);
   // biome ambience: warm dusty haze in dry lands, pale cold air in the tundra, humid green-grey in wetlands
-  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_CONIFER] * 0.3f;
+  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_MOUNTAIN] * 0.7f + bw[BI_CONIFER] * 0.3f;
   float wet = bw[BI_MARSH] + bw[BI_JUNGLE] * 0.6f;
   hor = lerp(hor, hor * vec3(1.08f, 0.98f, 0.86f), dry * 0.6f);
   hor = lerp(hor, hor * vec3(0.95f, 1.0f, 1.07f) + vec3(0.03f), cold * 0.5f);
@@ -973,6 +973,7 @@ int main(int argc, char** argv) {
   std::string noteText;
   float noteTime = -100;
   int shownBiome = -1, candBiome = -1;
+  float snowNear = 0;
   float candTime = 0;
   std::unordered_set<uint64_t> seenSites;
   float helpTimer = testMode ? 0.0f : 14.0f;
@@ -1227,7 +1228,7 @@ int main(int argc, char** argv) {
       shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
       shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
     }
-    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f;
+    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_MOUNTAIN] * 0.35f;
     float noiseOffX = (float)std::fmod(originX, 65536.0), noiseOffZ = (float)std::fmod(originZ, 65536.0);
 
     std::vector<VisChunk> vis;
@@ -1277,8 +1278,11 @@ int main(int argc, char** argv) {
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
+    // light snowfall in the tundra and over snowy ground (high mountains)
+    snowNear += (cm.material(absX, absZ, 1) - snowNear) * std::min(1.0f, dt * 0.3f);
+    float snowFall = std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear));
     if (!paused)
-      particles.update(dt, (float)simTime, eye, at.night, smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), underwater, eyeWater,
+      particles.update(dt, (float)simTime, eye, at.night, snowFall, underwater, eyeWater,
                        at.lightCol, at.skyAmb, groundL, waterL);
 
     // ---------------------------------------------------- shadow cascades
@@ -1386,12 +1390,15 @@ int main(int argc, char** argv) {
       int dom = 0;
       for (int b = 1; b < BI_COUNT; b++)
         if (bw[b] > bw[dom]) dom = b;
-      if (bw[dom] > 0.6f) {
+      // out at sea the land biome does not matter: "Open sea" (index BI_COUNT)
+      bool atSea = wl > ground + 6.0f && gen.continent(absX, absZ) < -0.03f;
+      if (atSea) dom = BI_COUNT;
+      if (atSea || bw[dom] > 0.6f) {
         if (dom != candBiome) { candBiome = dom; candTime = 0; }
         candTime += dt;
         if (dom != shownBiome && (candTime > 3.0f || shownBiome < 0)) {
           shownBiome = dom;
-          noteText = BIOME_NAMES[dom];
+          noteText = dom == BI_COUNT ? "Open sea" : BIOME_NAMES[dom];
           noteTime = (float)simTime;
         }
       }
@@ -1482,7 +1489,7 @@ int main(int argc, char** argv) {
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
-           BIOME_NAMES[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
+           (shownBiome < 0 || shownBiome >= BI_COUNT) ? "Open sea" : BIOME_NAMES[shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
            underwater ? 1 : 0);
       int farUp = 0;
       for (auto& kv : cm.farTiles) farUp += kv.second.state == 2;

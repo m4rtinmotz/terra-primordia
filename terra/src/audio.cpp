@@ -557,9 +557,9 @@ struct Synth {
   // ------------------------------------------------------------------ player sounds
   // Surface mix from biome weights: center frequency / crackle / wetness.
   void surface(float& fc, float& crk, float& wet) const {
-    static const float F[BI_COUNT] = {1700, 1400, 1100, 1300, 1900, 600, 2300, 2700};
-    static const float C[BI_COUNT] = {0.5f, 0.45f, 0.3f, 0.4f, 0.6f, 0.05f, 0.9f, 0.8f};
-    static const float W[BI_COUNT] = {0.0f, 0.1f, 0.3f, 0.1f, 0.0f, 1.0f, 0.0f, 0.0f};
+    static const float F[BI_COUNT] = {1700, 1400, 1100, 1300, 1900, 600, 2300, 2700, 2500};
+    static const float C[BI_COUNT] = {0.5f, 0.45f, 0.3f, 0.4f, 0.6f, 0.05f, 0.9f, 0.8f, 0.85f};
+    static const float W[BI_COUNT] = {0.0f, 0.1f, 0.3f, 0.1f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
     float s = 1e-4f; fc = 0; crk = 0; wet = 0;
     for (int i = 0; i < BI_COUNT; ++i) { s += bw[i]; fc += bw[i] * F[i]; crk += bw[i] * C[i]; wet += bw[i] * W[i]; }
     if (s < 0.01f) { fc = 1500; crk = 0.4f; wet = 0; return; }
@@ -765,10 +765,10 @@ struct Synth {
 
     // ---- levels for the beds (linear amplitudes, pre-master)
     float windBase = 0.011f + 0.017f * wind + 0.011f * altF;
-    windBase *= 1.f + 0.35f * b[BI_TUNDRA] + 0.4f * b[BI_DESERT] + 0.25f * b[BI_SAVANNA] - 0.4f * b[BI_JUNGLE];
+    windBase *= 1.f + 0.35f * b[BI_TUNDRA] + 0.45f * b[BI_MOUNTAIN] + 0.4f * b[BI_DESERT] + 0.25f * b[BI_SAVANNA] - 0.4f * b[BI_JUNGLE];
     float gEnv = 0.3f + 0.7f * gust * (0.75f + 0.25f * flutter);
     float lWind = windBase * gEnv;
-    float lHowl = (0.0022f * b[BI_TUNDRA] + 0.001f * altF + 0.0008f * b[BI_DESERT]) * (0.4f + 0.6f * gust) * (0.5f + 0.6f * wind);
+    float lHowl = (0.0022f * b[BI_TUNDRA] + 0.0024f * b[BI_MOUNTAIN] + 0.001f * altF + 0.0008f * b[BI_DESERT]) * (0.4f + 0.6f * gust) * (0.5f + 0.6f * wind);
     float lPine = 0.006f * b[BI_CONIFER] * gEnv * (0.5f + wind) + 0.002f * b[BI_FOREST] * gEnv;
     float lDry = (0.006f * b[BI_DESERT] + 0.004f * b[BI_SAVANNA]) * gEnv * (0.5f + wind);
     float lBuzz = 0.0035f * b[BI_JUNGLE] * (0.6f + 0.4f * night);
