@@ -124,7 +124,10 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     vec3 n = nrm[j * CV + i];
     v.x = i * CELL; v.y = c.h[j * CV + i] + yoff; v.z = j * CELL;
     v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
-    v.nw = (int8_t)(c.mat[(j * CV + i) * 3 + 1] / 2);  // snow 0..127
+    {  // material byte: snow 0..127, or sand as negative values (they never meet)
+      int sn = c.mat[(j * CV + i) * 3 + 1] / 2, sa = c.mat[(j * CV + i) * 3 + 2] / 2;
+      v.nw = (int8_t)(sa > sn ? -sa : sn);
+    }
     v.r = c.col[(j * CV + i) * 3]; v.g = c.col[(j * CV + i) * 3 + 1]; v.b = c.col[(j * CV + i) * 3 + 2];
     v.a = c.mat[(j * CV + i) * 3];                       // rock 0..255
     return v;
@@ -455,7 +458,7 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
       // slightly lower, more so for coarser levels: finer data wins wherever two of them overlap
       v.x = i * step; v.y = h - 1.5f - 3.0f * (float)level; v.z = j * step;
       v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
-      v.nw = (int8_t)(clampf(sf.snow, 0, 1) * 127);
+      v.nw = (int8_t)(sf.sand > sf.snow ? -clampf(sf.sand, 0, 1) * 127 : clampf(sf.snow, 0, 1) * 127);  // snow, or -sand
       v.r = (uint8_t)(clampf(sf.col.x, 0, 1) * 255); v.g = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
       v.b = (uint8_t)(clampf(sf.col.z, 0, 1) * 255); v.a = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
       t.verts[j * FAR_V + i] = v;

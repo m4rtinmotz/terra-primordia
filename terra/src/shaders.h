@@ -55,6 +55,10 @@ float vnoiseP(vec2 p, float period) {
   return mix(mix(hash12(i0), hash12(vec2(i1.x, i0.y)), u.x),
              mix(hash12(vec2(i0.x, i1.y)), hash12(i1), u.x), u.y);
 }
+// value noise with 'n' cycles per 4096 m: continuous where p wraps (p = position mod 4096)
+float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
+// octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
+float lodK(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
 float fbm2(vec2 p) {
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
@@ -142,18 +146,18 @@ vec3 finalColor(vec3 c) {
 // ------------------------------------------------------------------ terrain
 [[maybe_unused]] static const char* SH_TERRAIN_VS = R"GLSL(
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover
+layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover (> 0) or sand (< 0)
 layout(location = 2) in vec4 aCol;   // rgb albedo, a bare rock
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out vec3 vNrm;
 out vec3 vCol;
-out vec2 vMat;                       // rock, snow
+out vec3 vMat;                       // rock, snow, sand
 void main() {
   vWPos = aPos + uOffset;
   vNrm = aNrm.xyz;
   vCol = toLinear(aCol.rgb);
-  vMat = vec2(aCol.a, aNrm.w);
+  vMat = vec3(aCol.a, max(aNrm.w, 0.0), max(-aNrm.w, 0.0));
   gl_Position = uViewProj * vec4(vWPos, 1.0);
 }
 )GLSL";
@@ -162,7 +166,7 @@ void main() {
 in vec3 vWPos;
 in vec3 vNrm;
 in vec3 vCol;
-in vec2 vMat;
+in vec3 vMat;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
@@ -174,7 +178,7 @@ void main() {
   if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
-  float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0);
+  float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0), sand = clamp(vMat.z, 0.0, 1.0);
   // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
   float camD = length(vWPos - uCamPos);
   float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
@@ -186,23 +190,46 @@ void main() {
     vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 3.0;
     n = normalize(n + vec3(-g.x, 0.0, -g.y) * bumpK * 3.0);
   }
-  float d1 = vnoiseP(np * 0.5, 32768.0);
-  float d2 = vnoiseP(np * 2.0, 131072.0);
-  float d3 = vnoiseP(np * 0.0625, 4096.0);
-  float grain = mix(0.78 + 0.28 * d1 + 0.16 * d2, 0.93 + 0.07 * d1 + 0.05 * d2, snow);
-  vec3 alb = vCol * grain * (0.9 + 0.2 * d3 * (1.0 - snow));
+  // Ground detail: domain-warped multi-octave noise (no lattice shows), soft contrasts, each octave fading out
+  // once a pixel covers it (no shimmering, no "QR code" squares at a distance).
+  vec2 p4 = mod(np, 4096.0);
+  float fw = max(length(fwidth(vWPos.xz)), 0.002);
+  vec2 wq = p4 + (vec2(pn(p4, 200.0), pn(p4 + vec2(37.1, 11.7), 200.0)) - 0.5) * 9.0;  // ~20 m warp
+  wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * lodK(4.5, fw);
+  float big = pn(wq, 300.0);                                                    // ~14 m mottling
+  float mid = mix(0.5, pn(wq + vec2(17.3, 3.1), 1500.0), lodK(2.7, fw));        // ~2.7 m tufts and patches
+  float fine = mix(0.5, pn(wq * 1.37 + vec2(3.7, 9.1), 5000.0), lodK(0.8, fw)); // ~0.8 m grain
+  float grain = 0.86 + 0.20 * big + 0.16 * (mid - 0.5) + 0.10 * (fine - 0.5);
+  grain = mix(grain, 0.95 + 0.05 * big + 0.04 * (fine - 0.5), snow);
+  vec3 alb = vCol * grain;
+  float soft = (1.0 - rock) * (1.0 - snow);
+  // vegetated ground: drier and fresher swathes (a few metres, warped, soft edges) and tufts
+  float veg = soft * (1.0 - sand);
+  float hue = smoothstep(0.35, 0.75, pn(wq * 0.8 + vec2(41.0, 7.0), 520.0));
+  alb = mix(alb, alb * mix(vec3(1.14, 1.04, 0.72), vec3(0.80, 1.04, 0.86), hue), veg * 0.85);
+  alb *= 1.0 + veg * ((big - 0.5) * 0.22 + (mid - 0.5) * 0.12);  // patchy density of the sward
+  // sand: wind ripples (~0.5 m, bent by the warp) with a light crest / shaded trough, fading with distance
+  if (sand > 0.05) {
+    vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
+    float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
+    float rip = 0.5 + 0.5 * sin(ph);
+    rip = rip * rip;
+    float rk = sand * soft * lodK(0.9, fw) * (0.55 + 0.45 * smoothstep(0.3, 0.7, big));
+    alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    alb = mix(alb, alb * vec3(1.05, 1.0, 0.92), sand * (big - 0.5) * 0.5);
+  }
   // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
   // directions) so steep faces get a 2D pattern too, with no horizontal layering (it read as stripes).
   if (rock > 0.01) {
     float y = vWPos.y;
     float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
-    float facet = vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0);
-    float grit = vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0);
+    float facet = mix(0.5, vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0), lodK(1.5, fw));
+    float grit = mix(0.5, vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0), lodK(3.0, fw));
     alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
   float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);
-  alb = mix(alb, alb * vec3(0.85, 1.12, 0.8), flatK * step(0.62, d2) * 0.6);
+  alb = mix(alb, alb * vec3(0.88, 1.10, 0.82), flatK * smoothstep(0.50, 0.72, mid) * 0.45);  // fresher grass tufts
   // wet darkening near water line
   alb *= mix(0.65, 1.0, smoothstep(9.6, 10.6, vWPos.y));
   // underwater caustics
@@ -214,7 +241,7 @@ void main() {
   vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
   // snow sparkle: tiny glints facing the light
   if (snow > 0.3) {
-    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0));
+    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);
     vec3 v = normalize(uCamPos - vWPos);
     c += uLightCol * gl * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
   }
@@ -369,10 +396,7 @@ in float vMarsh;
 out vec4 oColor;
 uniform float uUnderwater;
 
-// value noise with 'n' cycles per 4096 m: continuous where p wraps (p = position mod 4096)
-float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
-// octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
-float lod(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
+float lod(float cell, float fw) { return lodK(cell, fw); }
 
 // Marsh surface film: x = scum cover (0..1), y = scum tone, z = foam streaks (0..1).
 // Domain-warped, multi-octave value noise with soft thresholds so no lattice or axis shows through.
@@ -405,14 +429,14 @@ vec3 marshFilm(vec2 p, float t, float fw) {
   return vec3(cover, tone, streak * (1.0 - cover * 0.7));
 }
 
-float wavesH(vec2 p, float t) {
+float wavesH(vec2 p, float t, float fw) {
   float h = 0.0;
   // frequencies are whole multiples of 2*pi/4096 so the pattern tiles seamlessly every 4096 m
   h += sin(dot(p, vec2(0.360486, 0.219359)) + t * 1.3) * 0.05;
   h += sin(dot(p, vec2(-0.210155, 0.469398)) + t * 1.7) * 0.04;
   h += sin(dot(p, vec2(0.829880, -0.610528)) + t * 2.6) * 0.02;
-  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06;
-  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03;
+  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06 * lodK(2.4, fw);
+  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03 * lodK(1.0, fw);
   return h;
 }
 void main() {
@@ -423,7 +447,8 @@ void main() {
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;
-  float h0 = wavesH(p, t), hx = wavesH(p + vec2(e, 0.0), t), hz = wavesH(p + vec2(0.0, e), t);
+  float fwW = max(length(fwidth(vWPos.xz)), 0.002);
+  float h0 = wavesH(p, t, fwW), hx = wavesH(p + vec2(e, 0.0), t, fwW), hz = wavesH(p + vec2(0.0, e), t, fwW);
   vec3 n = normalize(vec3(h0 - hx, e, h0 - hz));
   vec3 v = normalize(uCamPos - vWPos);
   float dist = length(uCamPos - vWPos);
@@ -452,8 +477,15 @@ void main() {
   vec3 col = mix(body, refl, fres);
   float alpha = mix(clamp(dk * 1.3, 0.0, 1.0) * 0.85 + 0.1, 1.0, fres);
   float marsh = smoothstep(0.25, 0.7, vMarsh);
-  float foamN = vnoiseP(p * 2.0 + vec2(t * 0.3, 0.0), 8192.0);
-  float foam = (1.0 - smoothstep(0.0, 0.35, depth)) * smoothstep(0.35, 0.8, foamN) * (1.0 - marsh);
+  // shore foam: soft lines along the depth contours that roll in towards the beach, broken up by a warped
+  // mask and fading with distance; a thin lacy fringe right at the waterline
+  vec2 fq = p + (vec2(pn(p + vec2(13.1, 7.7), 600.0), pn(p + vec2(71.3, 29.9), 600.0)) - 0.5) * 3.0;
+  float lace = pn(fq, 1400.0) * 0.6 + mix(0.5, pn(fq * 1.3 + vec2(5.0, 1.0), 3800.0), lodK(1.0, fwW)) * 0.4;
+  float roll = 0.5 + 0.5 * sin(depth * 16.0 - t * 1.4 + pn(p, 90.0) * 6.0);
+  float band = 1.0 - smoothstep(0.05, 0.55, depth);
+  float fringe = 1.0 - smoothstep(0.0, 0.09, depth);
+  float foam = (band * smoothstep(0.55, 0.95, roll) * 0.8 + fringe) * smoothstep(0.38, 0.62, lace);
+  foam *= (1.0 - marsh) * (1.0 - smoothstep(60.0, 220.0, dist));
   col = mix(col, (uSkyAmb + uLightCol * 0.5) * 0.8, foam * 0.6);
   alpha = max(alpha, foam * 0.7);
   if (marsh > 0.0) {

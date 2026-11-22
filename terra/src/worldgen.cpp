@@ -237,7 +237,7 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         break;
       case BI_SAVANNA: {  // tablelands with cliff edges, cut by dry canyons
         float pl = nPlateau.fbm(px * 0.0009, pz * 0.0009, 4);
-        float tier1 = smoothstepf(0.10f, 0.15f, pl), tier2 = smoothstepf(0.32f, 0.36f, pl);
+        float tier1 = smoothstepf(0.08f, 0.17f, pl), tier2 = smoothstepf(0.30f, 0.38f, pl);
         float top = 3.0f + rolling * 5.0f + hills * 2.0f + tier1 * (32.0f + 16.0f * hillMask) + tier2 * 24.0f;
         float cn = std::fabs(nCanyon.fbm(px * 0.0008, pz * 0.0008, 3));
         float canyon = 1.0f - smoothstepf(0.010f, 0.030f, cn);
@@ -266,7 +266,7 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         float dunes = 4.0f + prof * amp + prof2 * (2.5f + 3.5f * prof) + rolling * 6.0f;
         // rock desert: flat sand and gravel plains with tall flat-topped buttes and mesas (60-130 m)
         float bm = nPlateau.fbm(px * 0.0011 + 17.0, pz * 0.0011 - 9.0, 4);
-        float butte = smoothstepf(0.20f, 0.24f, bm), cap = smoothstepf(0.33f, 0.355f, bm);
+        float butte = smoothstepf(0.195f, 0.25f, bm), cap = smoothstepf(0.325f, 0.36f, bm);
         float rockPlain = 4.0f + rolling * 8.0f + hills * 2.0f + butte * (60.0f + 40.0f * hillMask) + cap * 32.0f;
         rockPlain = terrace(rockPlain + detail * 0.6f, 8.0f) * 0.35f + rockPlain * 0.65f;  // ledges on the walls
         // dry basins stay above the water level (pans, not lakes)
@@ -574,7 +574,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   float dustK = smoothstepf(tl - 60.0f, tl + 60.0f, hs);
   if (dustK > 0.0f) {
     float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
-    snow = std::max(snow, dustK * smoothstepf(0.06f, 0.16f, pn + dustK * 0.12f - 0.12f) * 0.45f);
+    snow = std::max(snow, dustK * smoothstepf(0.0f, 0.24f, pn + dustK * 0.12f - 0.12f) * 0.45f);
   }
   // glaciers: ice fills the floors of the high valleys and flows down the trunk valleys below the snow line
   float glacier = 0.0f;
