@@ -122,6 +122,7 @@ struct Options {
   float flyHeight = 0;
   int biome = -1;
   bool site = false, dive = false, menu = false;
+  int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
   int preset = -1;
   int peek = -1;
   float fov = 0;
@@ -230,6 +231,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--fly") { o.flyStart = true; o.flyHeight = (float)next(60); }
     else if (a == "--biome") o.biome = (int)next(0);
     else if (a == "--site") o.site = true;
+    else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
     else if (a == "--dive") o.dive = true;
     else if (a == "--menu") o.menu = true;
     else if (a == "--preset") o.preset = (int)next(2);
@@ -415,6 +417,36 @@ struct WorldRenderer {
         glDrawElementsInstanced(GL_TRIANGLES, grassMesh.count, GL_UNSIGNED_INT, (void*)0, R.count);
       }
     }
+  }
+
+  // distant terrain tiles (and their sea), beyond 'cut' metres
+  void drawFar(Program& p, ChunkManager& cm, const Frustum& f, vec3 eye, double ox, double oz, float cut, float maxDist, bool water) {
+    p.f1("uFarCut", cut);
+    for (auto& kv : cm.farTiles) {
+      const FarTile& t = kv.second;
+      if (t.state != 2) continue;
+      if (water && !t.wcount) continue;
+      vec3 off((float)(t.ox - ox), 0, (float)(t.oz - oz));
+      float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + FAR_TILE)), 0.0f);
+      float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + FAR_TILE)), 0.0f);
+      float dd = std::sqrt(dx * dx + dz * dz);
+      if (dd > maxDist) continue;
+      // tiles completely inside the loaded area are hidden anyway
+      float fx = std::max(std::fabs(off.x - eye.x), std::fabs(off.x + FAR_TILE - eye.x));
+      float fz = std::max(std::fabs(off.z - eye.z), std::fabs(off.z + FAR_TILE - eye.z));
+      if (std::sqrt(fx * fx + fz * fz) < cut) continue;
+      vec3 mn = off + vec3(0, std::min(t.minH, WATER_LEVEL) - 42.0f, 0), mx = off + vec3(FAR_TILE, std::max(t.maxH, WATER_LEVEL) + 1.0f, FAR_TILE);
+      if (!f.aabbVisible(mn, mx)) continue;
+      p.v3("uOffset", off);
+      if (water) {
+        glBindVertexArray(t.wvao);
+        glDrawArrays(GL_TRIANGLES, 0, t.wcount);
+      } else {
+        glBindVertexArray(t.vao);
+        glDrawElements(GL_TRIANGLES, cm.farIdxCount, GL_UNSIGNED_INT, (void*)0);
+      }
+    }
+    p.f1("uFarCut", 0.0f);
   }
 
   void drawWater(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, float maxDist) {
@@ -769,10 +801,12 @@ int main(int argc, char** argv) {
   if (opt.site) {  // test helper: nearest structure
     double best = 1e30;
     int64_t rx0 = structRegionOf(startX), rz0 = structRegionOf(startZ);
-    for (int64_t rz = rz0 - 6; rz <= rz0 + 6; rz++)
-      for (int64_t rx = rx0 - 6; rx <= rx0 + 6; rx++) {
+    int RR = opt.siteType >= 0 ? 30 : 6;
+    for (int64_t rz = rz0 - RR; rz <= rz0 + RR; rz++)
+      for (int64_t rx = rx0 - RR; rx <= rx0 + RR; rx++) {
         StructureSite s;
         if (!gen.siteForRegion(rx, rz, s)) continue;
+        if (opt.siteType >= 0 && s.type != opt.siteType) continue;
         double d = (s.x - startX) * (s.x - startX) + (s.z - startZ) * (s.z - startZ);
         if (d < best) { best = d; site = s; hasSite = true; }
       }
@@ -1141,10 +1175,12 @@ int main(int argc, char** argv) {
     // ---------------------------------------------------- streaming & simulation
     cm.vegDensity = S.vegDensity;
     cm.update(absX, absZ, S.viewDistance + 64.0f, S.grassDistance, 6);
+    cm.updateFar(absX, absZ, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f, 2);
     float bw[BI_COUNT];
     cm.biome(absX, absZ, bw);
     for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
-    Atmos at = computeAtmos(hours, smoothBiome, S.viewDistance);
+    float fogRange = S.horizonDistance > 0 ? std::max(S.viewDistance * 1.7f, std::min(S.horizonDistance * 0.55f, S.viewDistance * 3.0f)) : S.viewDistance;
+    Atmos at = computeAtmos(hours, smoothBiome, fogRange);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
 
@@ -1169,7 +1205,8 @@ int main(int argc, char** argv) {
     vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
     float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
     float aspect = (float)fbw / (float)fbh;
-    mat4 proj = perspective(fov, aspect, 0.1f, S.viewDistance + 400.0f);
+    float farClip = std::max(S.viewDistance, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f) + 400.0f;
+    mat4 proj = perspective(fov, aspect, 0.1f, farClip);
     mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
     mat4 vp = proj * view;
     Frustum fr;
@@ -1177,7 +1214,7 @@ int main(int argc, char** argv) {
 
     // shadows: the light direction moves in tiny discrete steps so shadow edges do not crawl
     float hq = std::floor(hours / 0.002f) * 0.002f;
-    Atmos atQ = computeAtmos(hq, smoothBiome, S.viewDistance);
+    Atmos atQ = computeAtmos(hq, smoothBiome, fogRange);
     float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y) * (underwater ? 0.6f : 1.0f);
     bool shadowOn = shadows.n > 0 && shadowW > 0.01f;
     float shadowReachExtra = 60.0f;
@@ -1236,6 +1273,7 @@ int main(int argc, char** argv) {
       }
       p.f1("uUnderwater", underwater ? 1.0f : 0.0f);
       p.f1("uWaterY", eyeWater);
+      p.f1("uFarCut", 0.0f);
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
@@ -1287,6 +1325,7 @@ int main(int argc, char** argv) {
 
     setCommon(pTerrain, vp);
     wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+    if (S.horizonDistance > 0) wr.drawFar(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, farClip, false);
     setCommon(pVeg, vp);
     pVeg.f1("uWind", wind);
     wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
@@ -1312,6 +1351,7 @@ int main(int argc, char** argv) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     setCommon(pWater, vp);
     wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
+    if (S.horizonDistance > 0) wr.drawFar(pWater, cm, fr, eye, originX, originZ, S.viewDistance, farClip, true);
     if (particles.active) {
       glBlendFunc(GL_ONE, GL_ONE);
       glEnable(GL_PROGRAM_POINT_SIZE);
@@ -1444,6 +1484,9 @@ int main(int argc, char** argv) {
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
            BIOME_NAMES[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
            underwater ? 1 : 0);
+      int farUp = 0;
+      for (auto& kv : cm.farTiles) farUp += kv.second.state == 2;
+      logf("far tiles: %d / %zu uploaded\n", farUp, cm.farTiles.size());
       logf("glGetError: 0x%x\n", glGetError());
       break;
     }

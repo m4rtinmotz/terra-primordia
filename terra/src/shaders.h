@@ -28,6 +28,7 @@ uniform int uCascadeCount;
 uniform int uPcf;            // filter radius in texels (1 = 3x3, 2 = 5x5)
 uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
+uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -66,6 +67,8 @@ vec3 applyFog(vec3 c, vec3 wp) {
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
   float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  // high summits rise above the thickest haze (seen from below them)
+  f *= 1.0 - 0.45 * smoothstep(60.0, 380.0, wp.y - max(uCamPos.y, 0.0) * 0.5) * smoothstep(300.0, 1500.0, dist);
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
@@ -151,6 +154,7 @@ void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
 #else
+  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
   float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0);
@@ -345,6 +349,7 @@ float wavesH(vec2 p, float t) {
 void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
+  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;

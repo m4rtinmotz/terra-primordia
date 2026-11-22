@@ -65,7 +65,7 @@ enum ChangeBits {
 
 class SettingsMenu {
 public:
-  enum { ROW_COUNT = 14, ITEM_RESUME = 14, ITEM_QUIT = 15, ITEM_COUNT = 16 };
+  enum { ROW_COUNT = 15, ITEM_RESUME = 15, ITEM_QUIT = 16, ITEM_COUNT = 17 };
   bool isOpen() const { return open_; }
   int selection() const { return sel_; }  // selected item (0..13 rows, 14 Reprendre, 15 Quitter)
   int hovered() const { return hover_; }   // item under the mouse at the last update, or -1

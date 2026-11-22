@@ -385,13 +385,13 @@ void Ui::end() {
 namespace {
 
 enum RowId {
-  R_PRESET, R_SHADOWQ, R_SHADOWDIST, R_VIEWDIST, R_VEG, R_GRASS, R_MSAA, R_VSYNC,
+  R_PRESET, R_SHADOWQ, R_SHADOWDIST, R_VIEWDIST, R_HORIZON, R_VEG, R_GRASS, R_MSAA, R_VSYNC,
   R_FOV, R_VOLUME, R_SENS, R_INVERTY, R_FULLSCREEN, R_FPS
 };
 const int kFirstGroup2 = R_FOV;  // rows from here on are separated by a small gap
 
 const char* const kRowLabels[SettingsMenu::ROW_COUNT] = {
-  "Preset", "Shadows", "Shadow distance", "View distance", "Vegetation density",
+  "Preset", "Shadows", "Shadow distance", "View distance", "Horizon", "Vegetation density",
   "Grass distance", "Anti-aliasing", "Vertical sync", "Field of view", "Volume",
   "Mouse sensitivity", "Invert vertical axis", "Fullscreen", "Show FPS",
 };
@@ -423,6 +423,10 @@ void valueText(const Settings& s, int row, char* out, size_t n) {
     case R_SHADOWQ: std::snprintf(out, n, "%s", shadowNames[s.shadowQuality < 0 ? 0 : s.shadowQuality > 4 ? 4 : s.shadowQuality]); break;
     case R_SHADOWDIST: std::snprintf(out, n, "%d m", (int)std::lround(s.shadowDistance)); break;
     case R_VIEWDIST: std::snprintf(out, n, "%d m", (int)std::lround(s.viewDistance)); break;
+    case R_HORIZON:
+      if (s.horizonDistance < 1.f) std::snprintf(out, n, "Off");
+      else std::snprintf(out, n, "%.1f km", (double)s.horizonDistance / 1000.0);
+      break;
     case R_VEG: std::snprintf(out, n, "%d %%", (int)std::lround(s.vegDensity * 100.f)); break;
     case R_GRASS:
       if (s.grassDistance < 0.5f) std::snprintf(out, n, "Off");
@@ -525,6 +529,7 @@ bool SettingsMenu::canStep(const Settings& s, int row, int dir) const {
     case R_SHADOWQ: return dir < 0 ? s.shadowQuality > 0 : s.shadowQuality < 4;
     case R_SHADOWDIST: return dir < 0 ? s.shadowDistance > 40.f + 1e-3f : s.shadowDistance < 400.f - 1e-3f;
     case R_VIEWDIST: return dir < 0 ? s.viewDistance > 300.f + 1e-3f : s.viewDistance < 2000.f - 1e-3f;
+    case R_HORIZON: return dir < 0 ? s.horizonDistance > 1e-3f : s.horizonDistance < 10000.f - 1e-3f;
     case R_VEG: return dir < 0 ? s.vegDensity > 0.3f + 1e-4f : s.vegDensity < 1.f - 1e-4f;
     case R_GRASS: return dir < 0 ? s.grassDistance > 1e-3f : s.grassDistance < 100.f - 1e-3f;
     case R_MSAA: return dir < 0 ? s.msaa > 0 : s.msaa < 8;
@@ -549,7 +554,7 @@ unsigned SettingsMenu::stepRow(Settings& s, int row, int dir, bool wrap) {
       if (p < 0 || p > PRESET_CUSTOM || p == PRESET_CUSTOM) return 0;
       applyPreset(s, p);
       if (s.shadowQuality != before.shadowQuality || s.shadowDistance != before.shadowDistance) bits |= CH_SHADOWS;
-      if (s.viewDistance != before.viewDistance) bits |= CH_VIEW;
+      if (s.viewDistance != before.viewDistance || s.horizonDistance != before.horizonDistance) bits |= CH_VIEW;
       if (s.vegDensity != before.vegDensity) bits |= CH_VEG;
       if (s.grassDistance != before.grassDistance) bits |= CH_GRASS;
       if (s.msaa != before.msaa) bits |= CH_MSAA;
@@ -565,6 +570,11 @@ unsigned SettingsMenu::stepRow(Settings& s, int row, int dir, bool wrap) {
     }
     case R_SHADOWDIST: s.shadowDistance = stepNum(s.shadowDistance, 40.f, 400.f, 10.f, dir); bits = CH_SHADOWS; break;
     case R_VIEWDIST: s.viewDistance = stepNum(s.viewDistance, 300.f, 2000.f, 50.f, dir); bits = CH_VIEW; break;
+    case R_HORIZON:
+      if (s.horizonDistance < 1.f) s.horizonDistance = dir > 0 ? 2000.f : 0.f;
+      else s.horizonDistance = (dir < 0 && s.horizonDistance <= 2000.f) ? 0.f : stepNum(s.horizonDistance, 2000.f, 10000.f, 1000.f, dir);
+      bits = CH_VIEW;
+      break;
     case R_VEG: s.vegDensity = stepNum(s.vegDensity, 0.3f, 1.f, 0.05f, dir); bits = CH_VEG; break;
     case R_GRASS: s.grassDistance = stepNum(s.grassDistance, 0.f, 100.f, 5.f, dir); bits = CH_GRASS; break;
     case R_MSAA: {
@@ -588,7 +598,7 @@ unsigned SettingsMenu::stepRow(Settings& s, int row, int dir, bool wrap) {
   // happen to match a named preset exactly.
   bool same = s.shadowQuality == before.shadowQuality && s.shadowDistance == before.shadowDistance &&
               s.viewDistance == before.viewDistance && s.vegDensity == before.vegDensity &&
-              s.grassDistance == before.grassDistance && s.msaa == before.msaa;
+              s.grassDistance == before.grassDistance && s.msaa == before.msaa && s.horizonDistance == before.horizonDistance;
   if (same) return 0;
   s.preset = matchPreset(s);
   if (s.preset != before.preset) bits |= CH_MISC;
