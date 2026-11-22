@@ -126,6 +126,9 @@ struct Options {
   int peek = -1;
   float fov = 0;
   bool audio = false;
+  // --model plant|species|creature ID: renders one mesh on a neutral stage (asset preview)
+  int modelKind = -1, modelId = 0, modelDetail = 0;
+  float modelYaw = 35;
 };
 
 struct Player {
@@ -228,6 +231,13 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--peek") o.peek = (int)next(0);
     else if (a == "--fov") o.fov = (float)next(75);
     else if (a == "--audio") o.audio = true;
+    else if (a == "--model" && i + 2 < argc) {
+      std::string k = argv[++i];
+      o.modelKind = k == "species" ? 0 : (k == "plant" ? 1 : (k == "creature" ? 2 : -1));
+      o.modelId = std::atoi(argv[++i]);
+    }
+    else if (a == "--detail") o.modelDetail = (int)next(0);
+    else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
   return o;
 }
@@ -413,6 +423,140 @@ struct WorldRenderer {
   }
 };
 
+// ============================================================== asset preview (--model)
+// Renders a single plant / prop / creature mesh twice (3/4 view and side-top view) on a flat stage
+// with a 1.8 m reference pole, then saves a screenshot. Used to check new meshes quickly.
+static void runModelPreview(const Options& opt, Program& pVeg, Program& pCre) {
+  MeshData stage, mesh;
+  CMesh cmesh;
+  bool creature = opt.modelKind == 2;
+  float unit = 1.0f;
+  vec3 mn(1e9f), mx(-1e9f);
+  if (creature) {
+    int t = std::max(0, std::min(opt.modelId, CR_COUNT - 1));
+    cmesh = buildCreature(t, opt.seed);
+    unit = creatureParams(t).scaleMin < 0.3f ? 0.1f : 1.0f;
+    for (const CVtx& v : cmesh.v) {
+      vec3 p(v.px * unit, v.py * unit, v.pz * unit);
+      mn = vec3(std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z));
+      mx = vec3(std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z));
+    }
+  } else {
+    int sp = opt.modelKind == 1 ? plantSpecies(opt.modelId) : opt.modelId;
+    sp = std::max(0, std::min(sp, NSPECIES - 1));
+    mesh = buildSpeciesMesh(sp, opt.modelDetail, opt.seed);
+    for (const Vtx& v : mesh.v) {
+      mn = vec3(std::min(mn.x, v.px), std::min(mn.y, v.py), std::min(mn.z, v.pz));
+      mx = vec3(std::max(mx.x, v.px), std::max(mx.y, v.py), std::max(mx.z, v.pz));
+    }
+    logf("model species %d (%s) detail %d: %zu vertices, %zu triangles\n", sp, speciesDef(sp).name, opt.modelDetail,
+         mesh.v.size(), mesh.idx.size() / 3);
+  }
+  if (creature) logf("model creature %d: %zu vertices, %zu triangles\n", opt.modelId, cmesh.v.size(), cmesh.idx.size() / 3);
+  if (mn.x > mx.x) { mn = vec3(-1); mx = vec3(1); }
+  logf("model bounds: min %.2f %.2f %.2f  max %.2f %.2f %.2f (m)\n", mn.x, mn.y, mn.z, mx.x, mx.y, mx.z);
+  vec3 ctr = (mn + mx) * 0.5f;
+  float rad = std::max(0.5f, length(mx - mn) * 0.5f);
+  float gy = std::min(0.0f, mn.y) - 0.01f;
+  // stage disc + reference pole (1.8 m, red) beside the model
+  float sr = rad * 3.0f;
+  for (int k = 0; k < 48; k++) {
+    float a0 = k * 2 * PI / 48, a1 = (k + 1) * 2 * PI / 48;
+    vec3 c = (k & 1) ? vec3(0.42f, 0.45f, 0.36f) : vec3(0.40f, 0.43f, 0.34f);
+    stage.flatTri(vec3(ctr.x, gy, ctr.z), vec3(ctr.x + std::cos(a1) * sr, gy, ctr.z + std::sin(a1) * sr),
+                  vec3(ctr.x + std::cos(a0) * sr, gy, ctr.z + std::sin(a0) * sr), c, 0, 0, 0);
+  }
+  {
+    float px = mx.x + std::max(0.6f, rad * 0.25f), pz = ctr.z, w = 0.08f;
+    vec3 red(0.75f, 0.12f, 0.10f);
+    vec3 q[4] = {{px - w, 0, pz - w}, {px + w, 0, pz - w}, {px + w, 0, pz + w}, {px - w, 0, pz + w}};
+    for (int k = 0; k < 4; k++) {
+      vec3 a = q[k], b = q[(k + 1) % 4];
+      stage.flatTri(vec3(a.x, gy, a.z), vec3(b.x, gy, b.z), vec3(b.x, gy + 1.8f, b.z), red, 0, 0, 0);
+      stage.flatTri(vec3(a.x, gy, a.z), vec3(b.x, gy + 1.8f, b.z), vec3(a.x, gy + 1.8f, a.z), red, 0, 0, 0);
+    }
+  }
+  GpuMesh gStage = uploadMesh(stage);
+  GLuint vStage = makeVegVao(gStage);
+  GpuMesh gMesh;
+  GLuint vMesh = 0;
+  if (!creature) { gMesh = uploadMesh(mesh); vMesh = makeVegVao(gMesh); }
+  CreatureGpu cg;
+  if (creature) {
+    cg.init(cmesh);
+    CreatureInstance ci{0, 0, 0, PI * 0.5f, unit, 0.9f, 0.6f, 0.0f, 0, 0, 0, 0.5f};
+    cg.upload(std::vector<CreatureInstance>{ci});
+  }
+  VegInstance one{0, 0, 0, 1, 0, 1, 1, 1};
+  GLuint instVbo;
+  glGenBuffers(1, &instVbo);
+  glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(one), &one, GL_STATIC_DRAW);
+
+  float bwNeutral[BI_COUNT] = {};
+  bwNeutral[0] = 1;
+  Atmos at = computeAtmos(opt.startHour, bwNeutral, 4000.0f);
+  int fbw, fbh;
+  glfwGetFramebufferSize(gWin, &fbw, &fbh);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, fbw, fbh);
+  vec3 sky = vec3(0.55f, 0.68f, 0.82f);
+  glClearColor(sky.x, sky.y, sky.z, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  for (int view = 0; view < 2; view++) {
+    int vw = fbw / 2;
+    glViewport(view * vw, 0, vw, fbh);
+    float yaw = (opt.modelYaw + view * 100.0f) * PI / 180.0f, pitch = (view ? 32.0f : 12.0f) * PI / 180.0f;
+    vec3 dir(std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch));
+    vec3 eye = ctr + dir * (rad * 3.0f);
+    mat4 vp = perspective(40.0f * PI / 180.0f, (float)vw / fbh, 0.05f, rad * 20.0f) * lookAt(eye, ctr, vec3(0, 1, 0));
+    Program* ps[2] = {&pVeg, &pCre};
+    for (Program* p : ps) {
+      p->use();
+      p->m4("uViewProj", vp);
+      p->v3("uCamPos", eye);
+      p->f1("uTime", 1.0f);
+      p->v3("uLightDir", at.lightDir);
+      p->v3("uLightCol", at.lightCol);
+      p->v3("uSkyAmb", at.skyAmb);
+      p->v3("uGroundAmb", at.groundAmb);
+      p->v3("uFogCol", srgbToLin(sky));
+      p->v3("uZenith", at.zenith);
+      p->v3("uSunDir", at.sunDir);
+      p->v3("uSunGlow", vec3(0));
+      p->f1("uFogDensity", 0.0f);
+      p->f1("uMist", 0.0f);
+      p->f1("uExposure", 1.0f);
+      p->f1("uNight", 0.0f);
+      p->v3("uOffset", vec3(0));
+      p->v2("uNoiseOffset", 0, 0);
+      p->i1("uCascadeCount", 0);
+      p->f1("uShadowOn", 0.0f);
+      p->f1("uUnderwater", 0.0f);
+      p->f1("uWaterY", -1000.0f);
+    }
+    pVeg.use();
+    pVeg.f1("uWind", 0.0f);
+    pVeg.f1("uFadeFar", 0.0f);
+    pVeg.f1("uSway", 0.0f);
+    pVeg.f1("uSSS", 0.3f);
+    auto drawVeg = [&](GLuint vao, const GpuMesh& g) {
+      glBindVertexArray(vao);
+      glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+      glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)0);
+      glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)16);
+      glDrawElementsInstanced(GL_TRIANGLES, g.count, GL_UNSIGNED_INT, (void*)0, 1);
+    };
+    drawVeg(vStage, gStage);
+    if (!creature) drawVeg(vMesh, gMesh);
+    else { pCre.use(); cg.draw(); }
+  }
+  glFinish();
+  if (opt.screenshot) logf("model screenshot %s: %s\n", opt.screenshot, saveScreenshot(opt.screenshot, fbw, fbh) ? "ok" : "FAILED");
+}
+
 // ============================================================== main
 int main(int argc, char** argv) {
   gLogFile = fopen("terra_primordia_log.txt", "w");
@@ -559,6 +703,13 @@ int main(int argc, char** argv) {
   for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); }
   pPost.use();
   pPost.i1("uScene", 2);
+  if (opt.modelKind >= 0) {
+    runModelPreview(opt, pVeg, pCre);
+    glfwDestroyWindow(gWin);
+    glfwTerminate();
+    if (gLogFile) fclose(gLogFile);
+    return 0;
+  }
 
   // ---------------------------------------------------- loading screen until the surroundings exist
   auto frameSize = [&](int& w, int& h) { glfwGetFramebufferSize(gWin, &w, &h); };

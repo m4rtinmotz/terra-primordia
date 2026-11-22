@@ -23,6 +23,25 @@ enum PlantId {
   PL_TALL_GRASS,     // savanna clump of tall dry golden grass ~1.1 m
   PL_BOULDER_RED,    // buildBoulder variant 0: red sandstone with strata (desert)
   PL_BOULDER_LICHEN, // buildBoulder variant 1: grey rock with lichen spots (tundra)
+  // --- v3 trees (plants_trees.cpp): two signature trees per biome
+  PL_GINKGO,         // plains: broad fan-leaved ginkgo ~14 m, golden-green
+  PL_BAOBAB,         // savanna: massive bottle trunk ~12 m, sparse crown
+  PL_SCALE_TREE,     // marsh: Lepidodendron ~20 m, scaly pole trunk, forked crown of grassy tufts
+  PL_DRAGON_TREE,    // desert: Dracaena-like umbrella of forked branches with spiky rosettes ~6 m
+  PL_BIRCH,          // tundra: small white-barked dwarf birch ~5 m, sparse light crown
+  PL_LARCH,          // mountains: slender larch ~16 m, light yellow-green conical crown
+  PL_STONE_PINE,     // mountains: wind-shaped stone pine ~10 m, rounded dark clumps on a twisted trunk
+  // --- v3 ground cover and landmark props (plants_props.cpp)
+  PL_BEACH_GRASS,    // coast: dune grass clump ~0.8 m
+  PL_DRIFTWOOD,      // coast: bleached, twisted driftwood log ~4 m long, lying on sand
+  PL_ALPINE_FLOWERS, // mountains: cushion plants with tiny flowers ~0.25 m
+  PL_TERMITE_MOUND,  // savanna: tall cathedral termite mound ~4 m, ochre clay
+  PL_HOODOO,         // desert: banded sandstone pillar ~9 m with a cap rock
+  PL_SEA_STACK,      // coast: tall rock pillar standing in the sea ~25 m (base well below the water)
+  PL_ERRATIC,        // tundra / plains: huge lonely glacial boulder ~5 m
+  PL_KOPJE,          // savanna: pile of rounded granite boulders ~6 m
+  PL_SEAWEED,        // ocean floor: swaying kelp / seaweed fronds ~3 m
+  PL_CORAL,          // warm shallow sea floor: colourful coral and sponge cluster ~1.2 m
   PL_COUNT
 };
 
@@ -53,6 +72,25 @@ void buildMushrooms(MeshData& m, Rng& r, int detail);
 void buildTallGrass(MeshData& m, Rng& r, int detail);
 // variant 0: red sandstone desert boulder with strata bands; 1: grey tundra rock with lichen
 void buildBoulder(MeshData& m, Rng& r, int detail, int variant);
+// v3 trees (plants_trees.cpp)
+void buildGinkgo(MeshData& m, Rng& r, int detail);
+void buildBaobab(MeshData& m, Rng& r, int detail);
+void buildScaleTree(MeshData& m, Rng& r, int detail);
+void buildDragonTree(MeshData& m, Rng& r, int detail);
+void buildBirch(MeshData& m, Rng& r, int detail);
+void buildLarch(MeshData& m, Rng& r, int detail);
+void buildStonePine(MeshData& m, Rng& r, int detail);
+// v3 props (plants_props.cpp)
+void buildBeachGrass(MeshData& m, Rng& r, int detail);
+void buildDriftwood(MeshData& m, Rng& r, int detail);
+void buildAlpineFlowers(MeshData& m, Rng& r, int detail);
+void buildTermiteMound(MeshData& m, Rng& r, int detail);
+void buildHoodoo(MeshData& m, Rng& r, int detail);
+void buildSeaStack(MeshData& m, Rng& r, int detail);
+void buildErratic(MeshData& m, Rng& r, int detail);
+void buildKopje(MeshData& m, Rng& r, int detail);
+void buildSeaweed(MeshData& m, Rng& r, int detail);
+void buildCoral(MeshData& m, Rng& r, int detail);
 
 // Clears `out` and builds plant `plantId` (PlantId) at `detail` (clamped to 0..2).
 // Same (plantId, detail, seed) always gives the same mesh. Shape-defining parameters

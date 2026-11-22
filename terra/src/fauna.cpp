@@ -2,6 +2,7 @@
 #include "meshes.h"
 #include "chunks.h"
 #include "creatures_extra.h"
+#include "creatures_new.h"
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
@@ -196,6 +197,7 @@ void buildPtero(CBuilder& b) {
 }  // namespace
 
 CMesh buildCreature(int type, uint32_t seed) {
+  if (type >= CR_FISH) return buildCreatureNew(type, seed);
   if (type >= CR_RUNNER) return buildCreatureExtra(type, seed);
   CMesh m;
   Rng r(seed * 31 + type * 1009 + 5);
@@ -235,6 +237,15 @@ std::vector<CreatureParams> buildParams() {
   P[CR_LIZARD] = {1.2f, 6.0f, 5.0f, 14.f, 7.0f, 0.2f, 0.6f, 1, 3, 0.9f, 1.3f, 8.f, false, 0};
   P[CR_MAMMOTH] = {1.1f, 3.5f, 14.f, 2.2f, 0.6f, 0.3f, 0.35f, 3, 6, 0.85f, 1.1f, 35.f, false, 0};
   P[CR_FROG] = {1.0f, 2.5f, 3.5f, 6.0f, 6.0f, -0.4f, 0.5f, 2, 5, 0.9f, 1.3f, 5.f, false, 0};
+  // v3 creatures (provisional, tuned with the runtime spawner)
+  P[CR_FISH] = {1.4f, 4.0f, 4.0f, 9.0f, 4.0f, -2.0f, 1.0f, 8, 16, 0.08f, 0.12f, 10.f, false, 0};
+  P[CR_PLESIO] = {2.2f, 3.5f, 0.0f, 1.2f, 0.5f, -6.0f, 1.0f, 1, 2, 0.9f, 1.15f, 80.f, false, 0};
+  P[CR_TURTLE] = {0.5f, 1.4f, 6.0f, 1.6f, 1.0f, -1.0f, 0.35f, 1, 2, 0.8f, 1.1f, 20.f, false, 0};
+  P[CR_CRAB] = {0.4f, 1.8f, 4.0f, 14.f, 5.0f, -0.4f, 0.5f, 2, 5, 0.08f, 0.12f, 6.f, false, 0};
+  P[CR_CERATOPS] = {1.0f, 4.0f, 12.f, 2.6f, 0.9f, 0.4f, 0.35f, 3, 6, 0.9f, 1.15f, 30.f, false, 0};
+  P[CR_SAILBACK] = {0.6f, 3.0f, 7.0f, 4.0f, 1.2f, 0.4f, 0.45f, 1, 3, 0.85f, 1.15f, 15.f, false, 0};
+  P[CR_IBEX] = {1.2f, 6.5f, 16.f, 6.0f, 3.0f, 0.5f, 0.75f, 3, 7, 0.9f, 1.1f, 25.f, false, 0};
+  P[CR_DUCKBILL] = {1.1f, 4.5f, 14.f, 2.4f, 1.0f, 0.3f, 0.38f, 3, 6, 0.9f, 1.15f, 28.f, false, 0};
   int n = (int)(sizeof(CREATURE_HINTS_EXTRA) / sizeof(CREATURE_HINTS_EXTRA[0]));
   for (int i = 0; i < n; i++) {
     const CreatureHint& h = CREATURE_HINTS_EXTRA[i];

@@ -21,6 +21,25 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"tall_grass",     120.f, 50.f,  false, 0.0f,  0.6f,  1.3f,  0.40f, 0.60f},
   {"boulder_red",    600.f, 140.f, true,  1.30f, 2.0f,  2.0f,  0.0f,  0.0f},
   {"boulder_lichen", 600.f, 140.f, true,  1.10f, 1.7f,  1.3f,  0.0f,  0.0f},
+  // v3 trees
+  {"ginkgo",         850.f, 190.f, true,  0.40f, 5.5f,  14.5f, 0.25f, 0.45f},
+  {"baobab",         900.f, 200.f, true,  1.60f, 7.0f,  12.5f, 0.10f, 0.35f},
+  {"scale_tree",     850.f, 190.f, true,  0.45f, 5.0f,  21.0f, 0.15f, 0.40f},
+  {"dragon_tree",    700.f, 160.f, true,  0.40f, 4.0f,  6.5f,  0.10f, 0.30f},
+  {"birch",          600.f, 140.f, true,  0.18f, 2.2f,  5.5f,  0.35f, 0.45f},
+  {"larch",          850.f, 190.f, true,  0.30f, 3.2f,  16.5f, 0.25f, 0.40f},
+  {"stone_pine",     800.f, 180.f, true,  0.40f, 4.2f,  10.5f, 0.20f, 0.30f},
+  // v3 ground cover and landmark props
+  {"beach_grass",    150.f, 55.f,  false, 0.0f,  0.6f,  0.9f,  0.40f, 0.55f},
+  {"driftwood",      300.f, 90.f,  true,  0.0f,  2.4f,  0.8f,  0.0f,  0.0f},
+  {"alpine_flowers", 110.f, 45.f,  false, 0.0f,  0.4f,  0.3f,  0.08f, 0.35f},
+  {"termite_mound",  700.f, 160.f, true,  0.90f, 1.6f,  4.2f,  0.0f,  0.0f},
+  {"hoodoo",        1200.f, 260.f, true,  1.60f, 2.6f,  9.5f,  0.0f,  0.0f},
+  {"sea_stack",     1500.f, 320.f, true,  4.50f, 7.5f,  26.0f, 0.0f,  0.0f},
+  {"erratic",       1000.f, 220.f, true,  2.60f, 3.4f,  5.0f,  0.0f,  0.0f},
+  {"kopje",         1100.f, 240.f, true,  3.00f, 5.0f,  6.0f,  0.0f,  0.0f},
+  {"seaweed",        140.f, 50.f,  false, 0.0f,  0.9f,  3.2f,  0.45f, 0.50f},
+  {"coral",          120.f, 45.f,  false, 0.0f,  1.0f,  1.2f,  0.05f, 0.30f},
 };
 
 namespace {
@@ -1045,6 +1064,23 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_TALL_GRASS: buildTallGrass(out, r, detail); break;
     case PL_BOULDER_RED: buildBoulder(out, r, detail, 0); break;
     case PL_BOULDER_LICHEN: buildBoulder(out, r, detail, 1); break;
+    case PL_GINKGO: buildGinkgo(out, r, detail); break;
+    case PL_BAOBAB: buildBaobab(out, r, detail); break;
+    case PL_SCALE_TREE: buildScaleTree(out, r, detail); break;
+    case PL_DRAGON_TREE: buildDragonTree(out, r, detail); break;
+    case PL_BIRCH: buildBirch(out, r, detail); break;
+    case PL_LARCH: buildLarch(out, r, detail); break;
+    case PL_STONE_PINE: buildStonePine(out, r, detail); break;
+    case PL_BEACH_GRASS: buildBeachGrass(out, r, detail); break;
+    case PL_DRIFTWOOD: buildDriftwood(out, r, detail); break;
+    case PL_ALPINE_FLOWERS: buildAlpineFlowers(out, r, detail); break;
+    case PL_TERMITE_MOUND: buildTermiteMound(out, r, detail); break;
+    case PL_HOODOO: buildHoodoo(out, r, detail); break;
+    case PL_SEA_STACK: buildSeaStack(out, r, detail); break;
+    case PL_ERRATIC: buildErratic(out, r, detail); break;
+    case PL_KOPJE: buildKopje(out, r, detail); break;
+    case PL_SEAWEED: buildSeaweed(out, r, detail); break;
+    case PL_CORAL: buildCoral(out, r, detail); break;
     default: break;
   }
 }
