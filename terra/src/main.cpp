@@ -48,6 +48,7 @@ static const double REBASE_STEP = 4096.0;  // floating origin moves by multiples
 struct Atmos {
   vec3 sunDir, moonDir, lightDir, lightCol, skyAmb, groundAmb, fogCol, zenith, sunGlow;
   float fogDensity, fogHeight, fogEnd, mist, exposure, night, shadowStrength;
+  float haze = 0.0f;  // extra near haze (jungle interior): see applyFog
 };
 static vec3 srgbToLin(vec3 c) { return vec3(std::pow(c.x, 2.2f), std::pow(c.y, 2.2f), std::pow(c.z, 2.2f)); }
 
@@ -109,6 +110,7 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
 }
 
 // ============================================================== app state
+static double gDbgInst[NSPECIES], gDbgTri[NSPECIES], gDbgSh[NSPECIES], gDbgShTri; // DBGPERF
 struct Options {
   uint32_t seed = 0;
   bool seedSet = false;
@@ -369,6 +371,7 @@ struct WorldRenderer {
   GpuMesh speciesMesh[NSPECIES][3];
   GLuint grassVao = 0;
   GpuMesh grassMesh;
+  float fogCull = 1e9f;  // vegetation beyond this is fully hidden by the near haze (dense jungle air)
 
   void init(uint32_t seed) {
     auto gidx = [](int i, int j) { return (uint32_t)(j * CV + i); };
@@ -436,9 +439,10 @@ struct WorldRenderer {
       if (s == SP_GRASS) continue;
       if (shadow && !def.castShadow) continue;
       if (shadow && cascade > 0 && def.small) continue;  // small casters only matter in the nearest cascade
-      float maxD = shadow ? shadowMax
+      float maxD = shadow ? std::min(shadowMax, fogCull + 60.0f)
                  : def.small ? def.drawDist * std::min(1.0f, 0.6f + 0.4f * viewScale)
                              : std::min(def.drawDist * std::max(viewScale, 0.6f), viewDist);
+      if (!shadow) maxD = std::min(maxD, fogCull);
       p.f1("uFadeFar", (!shadow && def.small) ? maxD : 0.0f);
       p.f1("uSway", def.sway);
       p.f1("uSSS", def.sss);
@@ -462,6 +466,7 @@ struct WorldRenderer {
           glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)off);
           glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)(off + 16));
           glDrawElementsInstanced(GL_TRIANGLES, speciesMesh[s][lod].count, GL_UNSIGNED_INT, (void*)0, count);
+          if (!shadow) { gDbgInst[s] += count; gDbgTri[s] += (double)count * speciesMesh[s][lod].count / 3; } else { gDbgShTri += (double)count * speciesMesh[s][lod].count / 3; gDbgSh[s] += (double)count * speciesMesh[s][lod].count / 3; } // DBGPERF
         };
         p.v3("uOffset", v.off);
         if (perSub) {
@@ -1344,6 +1349,22 @@ int main(int argc, char** argv) {
       if (underwater) particles.burstBubbles(eye + vec3(0, -0.3f, 0), 24);
       wasUnder = underwater;
     }
+    if (!underwater) {
+      // jungle interior: a humid green-grey haze shortens the sight lines and the light under the canopy turns soft
+      // and green; it fades out as the player rises above the canopy so the roof of the jungle stays visible
+      float jw = smoothstepf(0.25f, 0.85f, smoothBiome[BI_JUNGLE]);
+      float under = 1.0f - smoothstepf(25.0f, 70.0f, eye.y - std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL));
+      float k = jw * under;
+      if (k > 0.001f) {
+        float lum = at.fogCol.x * 0.3f + at.fogCol.y * 0.6f + at.fogCol.z * 0.1f;
+        at.fogCol = lerp(at.fogCol, vec3(0.70f, 0.92f, 0.64f) * lum * 0.8f, 0.75f * k);
+        at.haze = 0.0075f * k;
+        at.lightCol = at.lightCol * lerp(vec3(1.0f), vec3(0.90f, 1.0f, 0.78f), k);
+        at.skyAmb = at.skyAmb * lerp(vec3(1.0f), vec3(0.66f, 0.82f, 0.58f), k);
+        at.groundAmb = at.groundAmb * lerp(vec3(1.0f), vec3(0.80f, 0.92f, 0.70f), k);
+        at.sunGlow = at.sunGlow * (1.0f - 0.6f * k);
+      }
+    }
     if (underwater) {  // murky water: short teal fog, no sky glow
       float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
       // darker and bluer with depth, never fully black (the abyss stays readable)
@@ -1419,6 +1440,7 @@ int main(int argc, char** argv) {
       p.f1("uFogHeight", at.fogHeight);
       p.f1("uFogEnd", at.fogEnd);
       p.f1("uMist", at.mist);
+      p.f1("uHaze", at.haze);
       p.f1("uExposure", at.exposure);
       p.f1("uNight", at.night);
       p.v3("uOffset", vec3(0));
@@ -1486,6 +1508,9 @@ int main(int argc, char** argv) {
       pe.amount[PR_SPRAY] = nearSea ? 0.6f + 0.4f * clampf(wind - 0.5f, 0.0f, 1.0f) : 0.0f;
       particles.update(dt, eye, pe, groundL, waterL);
     }
+
+    // vegetation hidden by the near haze is skipped (inside the jungle this is most of it: short sight lines)
+    wr.fogCull = at.haze > 1e-4f ? 3.2f / at.haze : 1e9f;
 
     // ---------------------------------------------------- shadow cascades
     if (shadowOn) {
@@ -1710,6 +1735,7 @@ int main(int argc, char** argv) {
         for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
+      { std::vector<int> o; for (int s = 0; s < NSPECIES; s++) o.push_back(s); std::sort(o.begin(), o.end(), [](int a, int b) { return gDbgTri[a] > gDbgTri[b]; }); double tt = 0; for (int s = 0; s < NSPECIES; s++) tt += gDbgTri[s]; logf("DBGPERF total main tris/frame %.0fk shadow %.0fk\n", tt / opt.frames / 1000, gDbgShTri / opt.frames / 1000); for (int i = 0; i < 12; i++) logf("DBGPERF %s inst %.0f tris %.0fk shadow %.0fk\n", speciesDef(o[i]).name, gDbgInst[o[i]] / opt.frames, gDbgTri[o[i]] / opt.frames / 1000, gDbgSh[o[i]] / opt.frames / 1000); } // DBGPERF
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d\n",
            particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],

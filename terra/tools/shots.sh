@@ -17,7 +17,7 @@ VIEWS=(
   "plains_air|--biome 0 --time 10 --fly 150 --look 30 -10"
   "forest_ground|--biome 1 --time 10 --look 60 2"
   "forest_air|--biome 1 --time 10 --fly 150 --look 30 -10"
-  "jungle_ground|--biome 2 --time 10 --look 120 4"
+  "jungle_ground|--biome 2 --time 10 --look 300 2"
   "jungle_air|--biome 2 --time 10 --fly 150 --look 30 -10"
   "taiga_air|--biome 3 --time 10 --fly 150 --look 30 -10"
   "savanna_air|--biome 4 --time 16 --fly 150 --look 30 -10"

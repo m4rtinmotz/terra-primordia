@@ -16,6 +16,7 @@ uniform float uFogDensity;   // haze extinction at sea level (1/m); under water:
 uniform float uFogHeight;    // haze scale height (m); 0 = plain distance fog (under water)
 uniform float uFogEnd;       // horizontal distance where the drawn world ends (fully hazed there); 0 = none
 uniform float uMist;
+uniform float uHaze;         // dense near haze (jungle interior), applied in full even on summits
 uniform float uExposure;
 uniform float uNight;
 uniform vec3 uOffset;        // chunk origin relative to the render origin
@@ -89,6 +90,7 @@ vec3 applyFog(vec3 c, vec3 wp) {
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
   float f = hazeAmount(wp);
+  f = max(f, 1.0 - exp(-pow(length(dv) * uHaze, 1.7)));  // jungle interior haze (near, humid)
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);

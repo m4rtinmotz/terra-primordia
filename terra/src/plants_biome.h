@@ -48,6 +48,11 @@ enum PlantId {
   // --- v3.3 mountain props (plants_props.cpp)
   PL_SCREE,          // mountains: talus patch of angular stones (0.1-1 m) on rocky slopes, ~4 m across
   PL_CAIRN,          // mountains: stack of flat stones ~1.5 m on open alpine ground and passes
+  // --- v3.2 layered jungle (plants_jungle.cpp)
+  PL_EMERGENT,       // jungle: kapok-like emergent ~48 m, pale trunk, buttresses, flat umbrella crown
+  PL_CANOPY_TREE,    // jungle: mid-canopy tree 18-27 m, closed rounded crown, lianas and vine strands
+  PL_VINE_TREE,      // jungle: understory tree ~9 m draped in a curtain of hanging vines
+  PL_HELICONIA,      // jungle: clump of paddle leaves ~2 m with red or yellow lobster-claw bracts
   PL_COUNT
 };
 
@@ -102,6 +107,11 @@ void buildSeaFans(MeshData& m, Rng& r, int detail);
 void buildSponges(MeshData& m, Rng& r, int detail);
 void buildScree(MeshData& m, Rng& r, int detail);
 void buildCairn(MeshData& m, Rng& r, int detail);
+// v3.2 layered jungle (plants_jungle.cpp)
+void buildEmergent(MeshData& m, Rng& r, int detail);
+void buildCanopyTree(MeshData& m, Rng& r, int detail);
+void buildVineTree(MeshData& m, Rng& r, int detail);
+void buildHeliconia(MeshData& m, Rng& r, int detail);
 
 // Clears `out` and builds plant `plantId` (PlantId) at `detail` (clamped to 0..2).
 // Same (plantId, detail, seed) always gives the same mesh. Shape-defining parameters

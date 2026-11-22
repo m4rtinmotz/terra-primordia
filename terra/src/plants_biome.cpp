@@ -45,6 +45,12 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"sponges",        110.f, 40.f,  false, 0.0f,  1.2f,  1.2f,  0.0f,  0.10f},
   {"scree",          300.f, 80.f,  true,  0.0f,  2.6f,  0.9f,  0.0f,  0.0f},
   {"cairn",          500.f, 130.f, true,  0.45f, 0.7f,  1.7f,  0.0f,  0.0f},
+  // v3.2 layered jungle: the canopy layer is the densest tree layer of the game, so it gets a shorter reach
+  // (the far terrain tiles darken jungle ground into a canopy mass beyond it) and early, cheap LODs
+  {"emergent",       1300.f, 260.f, true,  1.20f, 14.0f, 56.0f, 0.10f, 0.45f},
+  {"canopy_tree",    700.f, 70.f,   true,  0.45f, 7.5f,  27.0f, 0.15f, 0.45f},
+  {"vine_tree",      330.f, 70.f,   true,  0.20f, 3.6f,  10.0f, 0.25f, 0.50f},
+  {"heliconia",      150.f, 50.f,   false, 0.0f,  1.2f,  2.4f,  0.30f, 0.55f},
 };
 
 namespace {
@@ -1098,6 +1104,10 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_SPONGES: buildSponges(out, r, detail); break;
     case PL_SCREE: buildScree(out, r, detail); break;
     case PL_CAIRN: buildCairn(out, r, detail); break;
+    case PL_EMERGENT: buildEmergent(out, r, detail); break;
+    case PL_CANOPY_TREE: buildCanopyTree(out, r, detail); break;
+    case PL_VINE_TREE: buildVineTree(out, r, detail); break;
+    case PL_HELICONIA: buildHeliconia(out, r, detail); break;
     default: break;
   }
 }
