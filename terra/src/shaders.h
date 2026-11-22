@@ -163,13 +163,14 @@ void main() {
   float d3 = vnoiseP(np * 0.0625, 4096.0);
   float grain = mix(0.78 + 0.28 * d1 + 0.16 * d2, 0.93 + 0.07 * d1 + 0.05 * d2, snow);
   vec3 alb = vCol * grain * (0.9 + 0.2 * d3 * (1.0 - snow));
-  // bare rock: fine horizontal layering and crisp facets
+  // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
+  // directions) so steep faces get a 2D pattern too, with no horizontal layering (it read as stripes).
   if (rock > 0.01) {
-    float wob = vnoiseP(np * 0.125, 8192.0);
-    float layer = fract(vWPos.y * 1.35 + wob * 2.0);
-    float crack = smoothstep(0.0, 0.08, layer) * smoothstep(1.0, 0.85, layer);
-    float facet = vnoiseP(np * 1.0 + vec2(vWPos.y * 0.7), 65536.0);
-    alb *= mix(1.0, (0.72 + 0.28 * crack) * (0.85 + 0.3 * facet), rock * (1.0 - snow));
+    float y = vWPos.y;
+    float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
+    float facet = vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0);
+    float grit = vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0);
+    alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
   float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);

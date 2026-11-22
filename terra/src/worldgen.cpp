@@ -347,15 +347,13 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   c = lerp(c, vec3(0.45f, 0.58f, 0.20f), md * 0.40f);
   c = c * (1.0f - fr * 0.18f * (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER]));
 
-  // rock strata: bands following the altitude, slightly wavy
-  float sv = nStrata.fbm(x * 0.01, z * 0.01, 2);
-  float band = (float)(h * 0.29 + sv * 1.3);
-  float tri = std::fabs(2.0f * (band - std::floor(band)) - 1.0f);
-  float band2 = (float)(h * 0.071 + sv * 0.6);
-  float tri2 = std::fabs(2.0f * (band2 - std::floor(band2)) - 1.0f);
+  // rock tone: broad patches of lighter / darker and warmer / cooler stone. Deliberately independent of the
+  // altitude: height-driven strata turned into dense horizontal stripes on steep faces.
+  float sv = nStrata.fbm(x * 0.012, z * 0.012, 3);
+  float sw = nStrata.fbm(x * 0.004 + 41.3, z * 0.004 - 17.9, 2);
   float layered = w[BI_DESERT] + w[BI_SAVANNA] + w[BI_MOUNTAIN] * 0.5f + w[BI_CONIFER] * 0.3f + 0.25f;
-  rock = rock * (1.0f + layered * 0.28f * (tri - 0.5f));
-  rock = lerp(rock, rock * vec3(1.12f, 0.95f, 0.85f), layered * smoothstepf(0.6f, 0.9f, tri2) * 0.5f);
+  rock = rock * (1.0f + layered * 0.30f * sv);
+  rock = lerp(rock, rock * vec3(1.12f, 0.95f, 0.85f), layered * smoothstepf(0.05f, 0.35f, sw) * 0.5f);
 
   vec3 dirt(0.42f, 0.33f, 0.22f);
   // jungle hills stay green even when steep; dune slip faces stay sand
@@ -379,8 +377,18 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
 
   // snow: altitude (snow line depends on the temperature), tundra patches; steep faces stay bare
   float sl = snowLine(M.temp);
-  float snow = smoothstepf(sl - 20.0f, sl + 25.0f, h + nSnow.fbm(x * 0.01, z * 0.01, 3) * 18.0f);
-  snow = std::max(snow, w[BI_TUNDRA] * smoothstepf(0.30f, 0.55f, nSnow.fbm(x * 0.006, z * 0.006, 3)) * 0.8f);
+  float hs = h + nSnow.fbm(x * 0.01, z * 0.01, 3) * 18.0f;
+  float snow = smoothstepf(sl - 20.0f, sl + 25.0f, hs);
+  // patchy dusting from just below the tree line up to the snow line (snow-laden trees grow on it)
+  float dustK = smoothstepf(tl - 45.0f, tl + 15.0f, hs);
+  if (dustK > 0.0f) {
+    float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
+    snow = std::max(snow, dustK * smoothstepf(0.03f, 0.13f, pn + dustK * 0.15f - 0.12f) * 0.75f);
+  }
+  if (w[BI_TUNDRA] > 0.0f) {  // tundra snow fields, wider in the coldest tundra
+    float polar = smoothstepf(-0.7f, -0.9f, M.temp) * 0.12f;
+    snow = std::max(snow, w[BI_TUNDRA] * smoothstepf(0.30f - polar, 0.55f - polar, nSnow.fbm(x * 0.006, z * 0.006, 3)) * 0.8f);
+  }
   snow *= 1.0f - smoothstepf(0.50f, 0.72f, slope);
   snow = clampf(snow, 0.0f, 1.0f);
   c = lerp(c, vec3(0.90f, 0.92f, 0.95f), snow);

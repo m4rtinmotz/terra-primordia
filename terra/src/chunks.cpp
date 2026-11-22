@@ -266,9 +266,19 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
           if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
           if (mSand > 0.4f && !(R.flags & (PF_SAND_OK | PF_BEACH))) dens *= 0.1f;
         }
+        // snow-laden trees only where it is really wintry: on snowy ground (the dusted band around the mountain tree
+        // line, snow fields, tundra snow patches) or in the coldest tundra; green conifers yield to them there.
+        // (The biome alone is not enough: mild tundra and taiga border plains and forests on green ground.)
+        if (R.flags & (PF_SNOWY | PF_GREEN)) {
+          float polar = smoothstepf(0.4f, 0.8f, w[BI_TUNDRA]) * smoothstepf(-0.7f, -0.9f, c.temp);
+          float snowy = above > 0 ? std::max(smoothstepf(0.18f, 0.42f, mSnow), polar) : 0.0f;
+          dens *= (R.flags & PF_SNOWY) ? snowy : 1.0f - snowy;
+          if (dens <= 0.0005f) continue;
+        }
         if (R.flags & (PF_TREE | PF_ALPINE)) {
           float tl = WorldGen::treeLine(c.temp);
-          if (R.flags & PF_TREE) dens *= 1.0f - smoothstepf(tl - 30.0f, tl + 5.0f, h);
+          if (R.flags & PF_SNOWY) dens *= 1.0f - smoothstepf(tl - 10.0f, tl + 22.0f, h);  // krummholz above the line
+          else if (R.flags & PF_TREE) dens *= 1.0f - smoothstepf(tl - 30.0f, tl + 5.0f, h);
           if (R.flags & PF_ALPINE) dens *= smoothstepf(tl - 50.0f, tl - 10.0f, h);
           if (dens <= 0.0005f) continue;
         }
