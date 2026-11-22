@@ -1,23 +1,25 @@
-# Build outputs and packages (ZIPs go to GitHub releases, never into the repo)
-build*/
+# Build outputs (never commit binaries; release archives are attached to GitHub releases)
+build/
+build-*/
+terra/build-linux/
+terra/build-win/
 dist/
 *.zip
+*.tar.gz
 *.exe
 *.o
 *.a
 
-# Third-party dependencies fetched/built locally by build.sh
+# Third-party dependencies fetched and built locally by terra/build.sh
+# (deps/glfw-src, deps/glfw-build-win, deps/glfw-win)
 deps/
 
-# Local backups and editor settings
-terra_v1_src_backup/
+# Editor settings and Claude Code local state (agent worktrees)
 .vscode/
+.claude/
 
-# Runtime files written next to the executable
+# Runtime files written next to the executable, screenshots
 terra_primordia_log.txt
 terra_primordia_settings.ini
 capture_*.bmp
 *.bmp
-
-# Claude Code local state (agent worktrees)
-.claude/
