@@ -12,7 +12,9 @@ uniform vec3 uFogCol;       // horizon color
 uniform vec3 uZenith;
 uniform vec3 uSunDir;
 uniform vec3 uSunGlow;
-uniform float uFogDensity;
+uniform float uFogDensity;   // haze extinction at sea level (1/m); under water: 1 / murk distance
+uniform float uFogHeight;    // haze scale height (m); 0 = plain distance fog (under water)
+uniform float uFogEnd;       // horizontal distance where the drawn world ends (fully hazed there); 0 = none
 uniform float uMist;
 uniform float uExposure;
 uniform float uNight;
@@ -29,6 +31,7 @@ uniform int uPcf;            // filter radius in texels (1 = 3x3, 2 = 5x5)
 uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
 uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
+uniform float uFarOuter;     // >0: discard fragments farther than this (where the next, coarser level takes over)
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -62,13 +65,26 @@ vec3 fogColorDir(vec3 d) {
   float s = max(dot(d, uSunDir), 0.0);
   return uFogCol + uSunGlow * (pow(s, 8.0) * 0.6 + pow(s, 48.0) * 0.4);
 }
+// Haze between the camera and wp: exponential height fog integrated along the ray (the air thins with
+// altitude, so summits and the view from them stay clear), faded completely where the world ends.
+float hazeAmount(vec3 wp) {
+  vec3 dv = wp - uCamPos;
+  float dist = length(dv);
+  if (uFogHeight <= 0.0) return 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  float a = 1.0 / uFogHeight;
+  float y0 = max(uCamPos.y - 10.0, 0.0), y1 = max(wp.y - 10.0, 0.0);
+  float dy = y1 - y0;
+  float e0 = exp(-y0 * a);
+  float g = abs(dy) > 1.0 ? (e0 - exp(-y1 * a)) / (dy * a) : e0;
+  float f = 1.0 - exp(-uFogDensity * dist * g);
+  if (uFogEnd > 0.0) f = max(f, smoothstep(uFogEnd * 0.70, uFogEnd, length(dv.xz)));
+  return f;
+}
 vec3 applyFog(vec3 c, vec3 wp) {
   vec3 dv = wp - uCamPos;
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
-  float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
-  // high summits rise above the thickest haze (seen from below them)
-  f *= 1.0 - 0.45 * smoothstep(60.0, 380.0, wp.y - max(uCamPos.y, 0.0) * 0.5) * smoothstep(300.0, 1500.0, dist);
+  float f = hazeAmount(wp);
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
@@ -155,9 +171,21 @@ void main() {
   oColor = vec4(1.0);
 #else
   if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
+  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
   float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0);
+  // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
+  float camD = length(vWPos - uCamPos);
+  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
+  if (bumpK > 0.01) {
+    vec2 q = np * 0.25;
+    float b0 = vnoiseP(q, 16384.0), bx = vnoiseP(q + vec2(0.35, 0.0), 16384.0), bz = vnoiseP(q + vec2(0.0, 0.35), 16384.0);
+    vec2 q2 = np * 0.07;
+    float c0 = vnoiseP(q2, 4096.0), cx = vnoiseP(q2 + vec2(0.35, 0.0), 4096.0), cz = vnoiseP(q2 + vec2(0.0, 0.35), 4096.0);
+    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 3.0;
+    n = normalize(n + vec3(-g.x, 0.0, -g.y) * bumpK * 3.0);
+  }
   float d1 = vnoiseP(np * 0.5, 32768.0);
   float d2 = vnoiseP(np * 2.0, 131072.0);
   float d3 = vnoiseP(np * 0.0625, 4096.0);
@@ -391,6 +419,7 @@ void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
   if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
+  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;
@@ -447,8 +476,7 @@ void main() {
   }
   alpha *= smoothstep(-0.05, 0.08, depth);
   col = applyFog(col, vWPos);
-  float fogK = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
-  alpha = mix(alpha, 1.0, fogK);
+  alpha = mix(alpha, 1.0, hazeAmount(vWPos));
   oColor = vec4(finalColor(col), alpha);
 }
 )GLSL";
@@ -561,8 +589,7 @@ void main() {
   float r2 = dot(q, q);
   if (r2 > 1.0) discard;
   float a = exp(-r2 * 3.0) * vCol.a;
-  float dist = length(vWPos - uCamPos);
-  a *= exp(-pow(dist * uFogDensity, 1.7));
+  a *= 1.0 - hazeAmount(vWPos);
   vec3 c = finalColor(vCol.rgb);
   oColor = vec4(c * a, a);
 }

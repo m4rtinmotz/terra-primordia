@@ -423,13 +423,15 @@ std::shared_ptr<GrassCPU> generateGrass(const WorldGen& gen, const ChunkCPU& c) 
 }
 
 // ------------------------------------------------------------------ distant terrain tiles
-std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int64_t tz) {
+std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int64_t tx, int64_t tz) {
   auto tp = std::make_shared<FarTileCPU>();
   FarTileCPU& t = *tp;
+  const float size = farTileSize(level);
+  t.level = level;
   t.tx = tx; t.tz = tz;
-  t.ox = (double)tx * FAR_TILE;
-  t.oz = (double)tz * FAR_TILE;
-  const float step = FAR_TILE / FAR_N;
+  t.ox = (double)tx * size;
+  t.oz = (double)tz * size;
+  const float step = size / FAR_N;
   const int HB = FAR_V + 2;
   std::vector<float> hh((size_t)HB * HB);
   for (int j = 0; j < HB; j++)
@@ -448,12 +450,9 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
       gen.biomeWeights(ax, az, w);
       marsh[(size_t)j * FAR_V + i] = w[BI_MARSH];
       Surface sf = gen.surface(ax, az, n, h, w, 0.0f);
-      // forests read as darker, slightly bluish masses from far away (there are no trees out there)
-      float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + 0.3f * w[BI_MOUNTAIN]) *
-                    gen.forestMask(ax, az) * (1.0f - sf.rock) * (1.0f - sf.snow) * (h > WATER_LEVEL + 0.5f ? 1.0f : 0.0f);
-      sf.col = lerp(sf.col, sf.col * vec3(0.55f, 0.66f, 0.62f), clampf(woods, 0.0f, 1.0f) * 0.8f);
       TerrainVtx v;
-      v.x = i * step; v.y = h - 1.5f; v.z = j * step;  // slightly lower: near chunks win where they overlap
+      // slightly lower, more so for coarser levels: finer data wins wherever two of them overlap
+      v.x = i * step; v.y = h - 1.5f - 3.0f * (float)level; v.z = j * step;
       v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
       v.nw = (int8_t)(clampf(sf.snow, 0, 1) * 127);
       v.r = (uint8_t)(clampf(sf.col.x, 0, 1) * 255); v.g = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
@@ -462,13 +461,13 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
     }
   auto skirt = [&](int side, int k, int i, int j) {
     TerrainVtx v = t.verts[j * FAR_V + i];
-    v.y -= 40.0f;
+    v.y -= 40.0f * (float)(1 << (2 * level));
     t.verts[FAR_V * FAR_V + side * FAR_V + k] = v;
   };
   for (int k = 0; k < FAR_V; k++) {
     skirt(0, k, k, 0); skirt(1, k, k, FAR_N); skirt(2, k, 0, k); skirt(3, k, FAR_N, k);
   }
-  // sea: one quad per 4x4 cells that dips below the water level
+  // sea, lakes and rivers: one quad per 4x4 block in open water, per cell along the shores (no blocky rivers)
   if (t.minH < WATER_LEVEL) {
     const int B = 4;
     for (int bj = 0; bj < FAR_N; bj += B)
@@ -481,8 +480,20 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
           return WaterVtx{i * step, WATER_LEVEL, j * step, WATER_LEVEL - hh[(size_t)(j + 1) * HB + i + 1],
                           marsh[(size_t)j * FAR_V + i]};
         };
-        WaterVtx a = wv(bi, bj), b = wv(bi + B, bj), c = wv(bi, bj + B), d = wv(bi + B, bj + B);
-        t.water.insert(t.water.end(), {a, c, d, a, d, b});
+        auto quad = [&](int i0, int j0, int i1, int j1) {
+          WaterVtx a = wv(i0, j0), b = wv(i1, j0), c = wv(i0, j1), d = wv(i1, j1);
+          t.water.insert(t.water.end(), {a, c, d, a, d, b});
+        };
+        float mx = -1e9f;
+        for (int j = bj; j <= bj + B; j++)
+          for (int i = bi; i <= bi + B; i++) mx = std::max(mx, hh[(size_t)(j + 1) * HB + i + 1]);
+        if (mx < WATER_LEVEL) { quad(bi, bj, bi + B, bj + B); continue; }
+        for (int j = bj; j < bj + B; j++)
+          for (int i = bi; i < bi + B; i++) {
+            float lo = 1e9f;
+            for (int k = 0; k < 4; k++) lo = std::min(lo, hh[(size_t)(j + 1 + k / 2) * HB + i + 1 + k % 2]);
+            if (lo < WATER_LEVEL) quad(i, j, i + 1, j + 1);
+          }
       }
   }
   return tp;
@@ -496,14 +507,22 @@ void ChunkManager::freeFar(FarTile& t) {
   t.vao = t.vbo = t.wvao = t.wvbo = 0;
 }
 
-static float farDist(int64_t tx, int64_t tz, double px, double pz) {
-  double x0 = tx * (double)FAR_TILE, z0 = tz * (double)FAR_TILE;
-  double dx = std::max(std::max(x0 - px, px - (x0 + FAR_TILE)), 0.0);
-  double dz = std::max(std::max(z0 - pz, pz - (z0 + FAR_TILE)), 0.0);
+static float farDist(int level, int64_t tx, int64_t tz, double px, double pz) {
+  const double T = farTileSize(level);
+  double x0 = tx * T, z0 = tz * T;
+  double dx = std::max(std::max(x0 - px, px - (x0 + T)), 0.0);
+  double dz = std::max(std::max(z0 - pz, pz - (z0 + T)), 0.0);
   return (float)std::sqrt(dx * dx + dz * dz);
 }
 
-void ChunkManager::updateFar(double px, double pz, float farRadius, int maxUploads) {
+bool ChunkManager::farLevelReady(int level) const {
+  if (farRadius[level] <= 0) return false;
+  for (auto& kv : farTiles[level])
+    if (kv.second.state != 2) return false;
+  return true;
+}
+
+void ChunkManager::updateFar(double px, double pz, const float* radius, int maxUploads) {
   if (!farIbo) {
     auto gidx = [](int i, int j) { return (uint32_t)(j * FAR_V + i); };
     std::vector<uint32_t> idx;
@@ -525,68 +544,73 @@ void ChunkManager::updateFar(double px, double pz, float farRadius, int maxUploa
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
     farIdxCount = (int)idx.size();
   }
-  // evict
-  for (auto it = farTiles.begin(); it != farTiles.end();) {
-    if (farRadius <= 0 || farDist(it->second.tx, it->second.tz, px, pz) > farRadius + FAR_TILE) {
-      freeFar(it->second);
-      it = farTiles.erase(it);
-    } else ++it;
-  }
-  if (farRadius <= 0) return;
-  // request (behind the chunk work: priorities are offset)
-  int64_t ptx = (int64_t)std::floor(px / FAR_TILE), ptz = (int64_t)std::floor(pz / FAR_TILE);
-  int R = (int)std::ceil(farRadius / FAR_TILE) + 1;
-  {
-    std::lock_guard<std::mutex> lk(mtx);
-    for (int64_t dz = -R; dz <= R; dz++)
-      for (int64_t dx = -R; dx <= R; dx++) {
-        int64_t tx = ptx + dx, tz = ptz + dz;
-        float d = farDist(tx, tz, px, pz);
-        if (d > farRadius) continue;
-        uint64_t k = chunkKey(tx, tz);
-        if (farTiles.count(k)) continue;
-        FarTile& t = farTiles[k];
-        t.tx = tx; t.tz = tz;
-        jobs.push_back({2, tx, tz, 1500.0f + d * 0.5f, nullptr});
-      }
-  }
-  cv.notify_all();
-  int up = 0;
-  for (auto& kv : farTiles) {
-    FarTile& t = kv.second;
-    if (t.state != 1 || up >= maxUploads) continue;
-    const FarTileCPU& d = *t.cpu;
-    glGenVertexArrays(1, &t.vao);
-    glBindVertexArray(t.vao);
-    glGenBuffers(1, &t.vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, t.vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.verts.size() * sizeof(TerrainVtx)), d.verts.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVtx), (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)12);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)16);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, farIbo);
-    if (!d.water.empty()) {
-      glGenVertexArrays(1, &t.wvao);
-      glBindVertexArray(t.wvao);
-      glGenBuffers(1, &t.wvbo);
-      glBindBuffer(GL_ARRAY_BUFFER, t.wvbo);
-      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.water.size() * sizeof(WaterVtx)), d.water.data(), GL_STATIC_DRAW);
-      glEnableVertexAttribArray(0);
-      glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)0);
-      glEnableVertexAttribArray(1);
-      glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
-      glEnableVertexAttribArray(2);
-      glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
-      t.wcount = (int)d.water.size();
+  for (int L = 0; L < FAR_LEVELS; L++) {
+    farRadius[L] = radius[L];
+    auto& tiles = farTiles[L];
+    const float T = farTileSize(L);
+    // evict
+    for (auto it = tiles.begin(); it != tiles.end();) {
+      if (radius[L] <= 0 || farDist(L, it->second.tx, it->second.tz, px, pz) > radius[L] + T) {
+        freeFar(it->second);
+        it = tiles.erase(it);
+      } else ++it;
     }
-    glBindVertexArray(0);
-    t.ox = d.ox; t.oz = d.oz; t.minH = d.minH; t.maxH = d.maxH;
-    t.cpu.reset();
-    t.state = 2;
-    up++;
+    if (radius[L] <= 0) continue;
+    // request (behind the chunk work: priorities are offset; nearer levels first)
+    int64_t ptx = (int64_t)std::floor(px / T), ptz = (int64_t)std::floor(pz / T);
+    int R = (int)std::ceil(radius[L] / T) + 1;
+    {
+      std::lock_guard<std::mutex> lk(mtx);
+      for (int64_t dz = -R; dz <= R; dz++)
+        for (int64_t dx = -R; dx <= R; dx++) {
+          int64_t tx = ptx + dx, tz = ptz + dz;
+          float d = farDist(L, tx, tz, px, pz);
+          if (d > radius[L]) continue;
+          uint64_t k = chunkKey(tx, tz);
+          if (tiles.count(k)) continue;
+          FarTile& t = tiles[k];
+          t.level = L; t.tx = tx; t.tz = tz;
+          jobs.push_back({2 + L, tx, tz, 1500.0f + 500.0f * L + d * 0.5f / (float)(1 << (2 * L)), nullptr});
+        }
+    }
+    cv.notify_all();
+    int up = 0;
+    for (auto& kv : tiles) {
+      FarTile& t = kv.second;
+      if (t.state != 1 || up >= maxUploads) continue;
+      const FarTileCPU& d = *t.cpu;
+      glGenVertexArrays(1, &t.vao);
+      glBindVertexArray(t.vao);
+      glGenBuffers(1, &t.vbo);
+      glBindBuffer(GL_ARRAY_BUFFER, t.vbo);
+      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.verts.size() * sizeof(TerrainVtx)), d.verts.data(), GL_STATIC_DRAW);
+      glEnableVertexAttribArray(0);
+      glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVtx), (void*)0);
+      glEnableVertexAttribArray(1);
+      glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)12);
+      glEnableVertexAttribArray(2);
+      glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)16);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, farIbo);
+      if (!d.water.empty()) {
+        glGenVertexArrays(1, &t.wvao);
+        glBindVertexArray(t.wvao);
+        glGenBuffers(1, &t.wvbo);
+        glBindBuffer(GL_ARRAY_BUFFER, t.wvbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.water.size() * sizeof(WaterVtx)), d.water.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
+        t.wcount = (int)d.water.size();
+      }
+      glBindVertexArray(0);
+      t.ox = d.ox; t.oz = d.oz; t.minH = d.minH; t.maxH = d.maxH;
+      t.cpu.reset();
+      t.state = 2;
+      up++;
+    }
   }
 }
 
@@ -608,8 +632,10 @@ void ChunkManager::shutdown() {
   workers.clear();
   for (auto& kv : chunks) freeGpu(kv.second);
   chunks.clear();
-  for (auto& kv : farTiles) freeFar(kv.second);
-  farTiles.clear();
+  for (auto& tiles : farTiles) {
+    for (auto& kv : tiles) freeFar(kv.second);
+    tiles.clear();
+  }
   if (farIbo) glDeleteBuffers(1, &farIbo);
   farIbo = 0;
 }
@@ -632,7 +658,7 @@ void ChunkManager::workerLoop() {
     Result res;
     res.type = job.type; res.cx = job.cx; res.cz = job.cz;
     if (job.type == 0) res.chunk = generateChunk(*gen, job.cx, job.cz);
-    else if (job.type == 2) res.far = generateFarTile(*gen, job.cx, job.cz);
+    else if (job.type >= 2) res.far = generateFarTile(*gen, job.type - 2, job.cx, job.cz);
     else if (job.src) res.grass = generateGrass(*gen, *job.src);
     {
       std::lock_guard<std::mutex> lk(mtx);
@@ -676,9 +702,10 @@ int ChunkManager::update(double px, double pz, float loadRadius, float grassRadi
     done.swap(results);
   }
   for (Result& r : done) {
-    if (r.type == 2) {
-      auto ft = farTiles.find(chunkKey(r.cx, r.cz));
-      if (ft != farTiles.end() && ft->second.state == 0) { ft->second.cpu = r.far; ft->second.state = 1; }
+    if (r.type >= 2) {
+      auto& tiles = farTiles[r.type - 2];
+      auto ft = tiles.find(chunkKey(r.cx, r.cz));
+      if (ft != tiles.end() && ft->second.state == 0) { ft->second.cpu = r.far; ft->second.state = 1; }
       continue;
     }
     auto it = chunks.find(chunkKey(r.cx, r.cz));
@@ -718,7 +745,7 @@ int ChunkManager::update(double px, double pz, float loadRadius, float grassRadi
     std::unordered_set<uint64_t> inQueue;
     std::vector<Job> keep;
     for (const Job& j : jobs) {
-      if (j.type == 2) { if (farTiles.count(chunkKey(j.cx, j.cz))) keep.push_back(j); continue; }
+      if (j.type >= 2) { if (farTiles[j.type - 2].count(chunkKey(j.cx, j.cz))) keep.push_back(j); continue; }
       auto it = chunks.find(chunkKey(j.cx, j.cz));
       if (it == chunks.end()) continue;
       if (j.type == 0 && it->second.state != Chunk::QUEUED) continue;

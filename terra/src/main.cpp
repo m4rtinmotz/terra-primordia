@@ -47,11 +47,12 @@ static const double REBASE_STEP = 4096.0;  // floating origin moves by multiples
 // ============================================================== atmosphere / time of day
 struct Atmos {
   vec3 sunDir, moonDir, lightDir, lightCol, skyAmb, groundAmb, fogCol, zenith, sunGlow;
-  float fogDensity, mist, exposure, night, shadowStrength;
+  float fogDensity, fogHeight, fogEnd, mist, exposure, night, shadowStrength;
 };
 static vec3 srgbToLin(vec3 c) { return vec3(std::pow(c.x, 2.2f), std::pow(c.y, 2.2f), std::pow(c.z, 2.2f)); }
 
-static Atmos computeAtmos(float hours, const float* bw, float viewDist) {
+// worldEnd: horizontal distance where the drawn world ends (the haze hides it completely there)
+static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
   Atmos a;
   float ang = (hours - 6.0f) / 12.0f * PI;
   a.sunDir = normalize(vec3(std::cos(ang) * 0.92f, std::sin(ang), 0.38f));
@@ -98,8 +99,11 @@ static Atmos computeAtmos(float hours, const float* bw, float viewDist) {
   a.groundAmb = a.skyAmb * vec3(0.30f, 0.33f, 0.22f) + a.lightCol * 0.03f;
   float dawn = std::exp(-std::pow((hours - 6.6f) / 1.4f, 2.0f)) + std::exp(-std::pow((hours - 18.6f) / 1.2f, 2.0f)) * 0.5f;
   a.mist = 0.10f + 0.55f * dawn + 0.18f * a.night + wet * 0.30f + cold * 0.08f;
-  float base = 1.75f / std::max(viewDist, 200.0f);  // fog thick enough to hide the edge of the loaded world
-  a.fogDensity = lerpf(base, base * 1.35f, a.night) * (1.0f + dry * 0.15f) + a.mist * 0.0004f;
+  // aerial perspective: exponential haze thinning with altitude (scale height 1.5 km). Half the contrast is
+  // gone after ~9 km at sea level; from a summit, or looking up at one, the air is much clearer.
+  a.fogDensity = 7.5e-5f * (1.0f + 0.35f * a.night) * (1.0f + 0.3f * dry + 0.15f * wet) + a.mist * 3.0e-5f;
+  a.fogHeight = 1500.0f;
+  a.fogEnd = worldEnd;
   a.exposure = lerpf(1.0f, 2.1f, a.night);
   return a;
 }
@@ -130,6 +134,7 @@ struct Options {
   bool audio = false;
   // --model plant|species|creature ID: renders one mesh on a neutral stage (asset preview)
   int modelKind = -1, modelId = 0, modelDetail = 0;
+  bool mapHypso = false;            // --maph: same, coloured by height
   const char* mapPath = nullptr;  // --map file.bmp SIZE_M: top-down overview of the world, then exit
   float mapSize = 16000;
   bool worldHash = false;         // --worldhash: hash of the static content around the start, then exit
@@ -226,7 +231,7 @@ static void findStart(const WorldGen& g, double& sx, double& sz) {
     g.biomeWeightsFrom(m, w);
     if (w[BI_MARSH] + w[BI_DESERT] + w[BI_MOUNTAIN] > 0.5f) continue;
     float h = g.heightSlow(x, z);
-    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 60.0f) continue;
+    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 160.0f) continue;
     float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);
     if (std::fabs(hx - h) > 1.2f || std::fabs(hz - h) > 1.2f) continue;
     sx = x; sz = z;
@@ -265,7 +270,7 @@ static Options parseArgs(int argc, char** argv) {
       o.modelId = std::atoi(argv[++i]);
     }
     else if (a == "--detail") o.modelDetail = (int)next(0);
-    else if (a == "--map" && i + 1 < argc) { o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
+    else if ((a == "--map" || a == "--maph") && i + 1 < argc) { o.mapHypso = a == "--maph"; o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
     else if (a == "--worldhash") o.worldHash = true;
     else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
@@ -440,23 +445,26 @@ struct WorldRenderer {
     }
   }
 
-  // distant terrain tiles (and their sea), beyond 'cut' metres
-  void drawFar(Program& p, ChunkManager& cm, const Frustum& f, vec3 eye, double ox, double oz, float cut, float maxDist, bool water) {
+  // distant terrain tiles (and their sea) of one level, drawn between 'cut' and 'outer' metres (horizontally)
+  void drawFar(Program& p, ChunkManager& cm, int level, const Frustum& f, vec3 eye, double ox, double oz, float cut,
+               float outer, bool water) {
+    const float T = farTileSize(level);
     p.f1("uFarCut", cut);
-    for (auto& kv : cm.farTiles) {
+    p.f1("uFarOuter", outer);
+    for (auto& kv : cm.farTiles[level]) {
       const FarTile& t = kv.second;
       if (t.state != 2) continue;
       if (water && !t.wcount) continue;
       vec3 off((float)(t.ox - ox), 0, (float)(t.oz - oz));
-      float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + FAR_TILE)), 0.0f);
-      float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + FAR_TILE)), 0.0f);
-      float dd = std::sqrt(dx * dx + dz * dz);
-      if (dd > maxDist) continue;
-      // tiles completely inside the loaded area are hidden anyway
-      float fx = std::max(std::fabs(off.x - eye.x), std::fabs(off.x + FAR_TILE - eye.x));
-      float fz = std::max(std::fabs(off.z - eye.z), std::fabs(off.z + FAR_TILE - eye.z));
+      float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + T)), 0.0f);
+      float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + T)), 0.0f);
+      if (outer > 0 && std::sqrt(dx * dx + dz * dz) > outer) continue;
+      // tiles completely inside the cut circle are hidden anyway
+      float fx = std::max(std::fabs(off.x - eye.x), std::fabs(off.x + T - eye.x));
+      float fz = std::max(std::fabs(off.z - eye.z), std::fabs(off.z + T - eye.z));
       if (std::sqrt(fx * fx + fz * fz) < cut) continue;
-      vec3 mn = off + vec3(0, std::min(t.minH, WATER_LEVEL) - 42.0f, 0), mx = off + vec3(FAR_TILE, std::max(t.maxH, WATER_LEVEL) + 1.0f, FAR_TILE);
+      float skirt = 42.0f * (float)(1 << (2 * level));
+      vec3 mn = off + vec3(0, std::min(t.minH, WATER_LEVEL) - skirt, 0), mx = off + vec3(T, std::max(t.maxH, WATER_LEVEL) + 2.0f, T);
       if (!f.aabbVisible(mn, mx)) continue;
       p.v3("uOffset", off);
       if (water) {
@@ -468,6 +476,19 @@ struct WorldRenderer {
       }
     }
     p.f1("uFarCut", 0.0f);
+    p.f1("uFarOuter", 0.0f);
+  }
+
+  // all far levels: each one starts where the finer level ends once that one is complete
+  void drawFarAll(Program& p, ChunkManager& cm, const Frustum& f, vec3 eye, double ox, double oz, float cut0, bool water) {
+    float cut = cut0;
+    for (int L = 0; L < FAR_LEVELS; L++) {
+      if (cm.farRadius[L] <= 0) continue;
+      bool nextReady = L + 1 < FAR_LEVELS && cm.farLevelReady(L + 1);
+      float outer = nextReady && cm.farLevelReady(L) ? cm.farRadius[L] : 0.0f;
+      drawFar(p, cm, L, f, eye, ox, oz, cut, outer, water);
+      if (cm.farLevelReady(L)) cut = cm.farRadius[L];
+    }
   }
 
   void drawWater(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, float maxDist) {
@@ -506,7 +527,18 @@ static bool writeBmp(const char* path, int w, int h, const std::vector<uint8_t>&
 }
 
 // Top-down map centred on (cx, cz): ground colour with hill shading, water in blue tones.
-static void renderMap(const WorldGen& g, double cx, double cz, float size, const char* path) {
+// heights as a hypsometric tint (sea blue, lowland green, uplands tan, high mountains grey-white)
+static vec3 hypsoColor(float h) {
+  static const float H[] = {10, 60, 200, 500, 900, 1400, 2000, 2700};
+  static const vec3 C[] = {{0.30f, 0.52f, 0.30f}, {0.45f, 0.62f, 0.35f}, {0.75f, 0.74f, 0.45f}, {0.70f, 0.55f, 0.35f},
+                           {0.55f, 0.40f, 0.30f}, {0.55f, 0.50f, 0.48f}, {0.80f, 0.80f, 0.80f}, {1.0f, 1.0f, 1.0f}};
+  if (h <= H[0]) return C[0];
+  for (int i = 0; i < 7; i++)
+    if (h < H[i + 1]) return lerp(C[i], C[i + 1], (h - H[i]) / (H[i + 1] - H[i]));
+  return C[7];
+}
+
+static void renderMap(const WorldGen& g, double cx, double cz, float size, const char* path, bool hypso) {
   const int N = 1024;
   float step = size / N;
   std::vector<float> hm((size_t)N * N);
@@ -531,7 +563,7 @@ static void renderMap(const WorldGen& g, double cx, double cz, float size, const
           float w[BI_COUNT];
           g.biomeWeights(ax, az, w);
           vec3 nn = normalize(vec3((h - hx) / step, 1.0f, (h - hz) / step));
-          vec3 c = g.surface(ax, az, nn, h, w, 0).col;
+          vec3 c = hypso ? hypsoColor(h) : g.surface(ax, az, nn, h, w, 0).col;
           if (h < WATER_LEVEL) c = lerp(vec3(0.25f, 0.55f, 0.60f), vec3(0.05f, 0.15f, 0.35f), std::sqrt(clampf((WATER_LEVEL - h) / 220.0f, 0, 1)));
           float shade = clampf(0.55f + 0.9f * dot(n, normalize(vec3(-0.6f, 0.8f, -0.4f))) - 0.35f, 0.35f, 1.25f);
           if (h >= WATER_LEVEL) c = c * shade;
@@ -722,7 +754,7 @@ int main(int argc, char** argv) {
     g.init(opt.seed);
     double sx = opt.px, sz = opt.pz;
     if (!opt.posSet) findStart(g, sx, sz);
-    if (opt.mapPath) renderMap(g, sx, sz, opt.mapSize, opt.mapPath);
+    if (opt.mapPath) renderMap(g, sx, sz, opt.mapSize, opt.mapPath, opt.mapHypso);
     if (opt.worldHash) {
       auto t0 = std::chrono::steady_clock::now();
       uint64_t h = worldHash(g, sx, sz);
@@ -1107,12 +1139,12 @@ int main(int argc, char** argv) {
         vec3 w3 = look * ((kF ? 1.f : 0.f) - (kB ? 1.f : 0.f)) + right * ((kR ? 1.f : 0.f) - (kL ? 1.f : 0.f));
         if (kUp) w3.y += 1;
         if (kDown) w3.y -= 1;
-        float sp = run ? 60.0f : 18.0f;
+        float sp = run ? 110.0f : 22.0f;  // the world is vast: fast flight crosses a range in minutes
         vec3 target = (length(w3) > 0 ? normalize(w3) : vec3(0)) * sp;
         pl.vel = lerp(pl.vel, target, std::min(1.0f, dt * 5.0f));
         pl.pos += pl.vel * dt;
         pl.pos.y = std::max(pl.pos.y, std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL - 1.0f) + 0.3f);
-        pl.pos.y = std::min(pl.pos.y, WORLD_MAX_H + 600.0f);
+        pl.pos.y = std::min(pl.pos.y, WORLD_MAX_H + 1500.0f);
         pl.onGround = false;
         pl.swimming = false;
       } else {
@@ -1203,12 +1235,19 @@ int main(int argc, char** argv) {
     // ---------------------------------------------------- streaming & simulation
     cm.vegDensity = S.vegDensity;
     cm.update(absX, absZ, S.viewDistance + 64.0f, S.grassDistance, 6);
-    cm.updateFar(absX, absZ, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f, 2);
+    // distant terrain: 1 km tiles out to the Horizon setting, 4 km tiles to 12-24 km, 16 km tiles to 48 km
+    float farR[FAR_LEVELS] = {0.0f, 0.0f, 0.0f};
+    if (S.horizonDistance > 0) {
+      farR[0] = std::max(S.horizonDistance, S.viewDistance + 1100.0f);
+      farR[1] = clampf(farR[0] * 3.0f, 12000.0f, 24000.0f);
+      farR[2] = 48000.0f;
+    }
+    cm.updateFar(absX, absZ, farR, 2);
+    const float worldEnd = S.horizonDistance > 0 ? farR[2] : S.viewDistance;
     float bw[BI_COUNT];
     cm.biome(absX, absZ, bw);
     for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
-    float fogRange = S.horizonDistance > 0 ? std::max(S.viewDistance * 1.7f, std::min(S.horizonDistance * 0.55f, S.viewDistance * 3.0f)) : S.viewDistance;
-    Atmos at = computeAtmos(hours, smoothBiome, fogRange);
+    Atmos at = computeAtmos(hours, smoothBiome, worldEnd);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
 
@@ -1228,6 +1267,7 @@ int main(int argc, char** argv) {
       vec3 murk = lerp(vec3(0.025f, 0.10f, 0.11f), vec3(0.012f, 0.05f, 0.11f), smoothstepf(6.0f, 60.0f, depthBelow));
       at.fogCol = murk * bright * (0.12f + 0.88f * std::exp(-depthBelow * 0.05f));
       at.fogDensity = 1.0f / lerpf(32.0f, 24.0f, smoothstepf(4.0f, 40.0f, depthBelow));  // clearer near the surface
+      at.fogHeight = 0.0f;  // plain distance murk (no height falloff)
       at.mist = 0;
       at.sunGlow = vec3(0);
     }
@@ -1235,16 +1275,23 @@ int main(int argc, char** argv) {
     vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
     float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
     float aspect = (float)fbw / (float)fbh;
-    float farClip = std::max(S.viewDistance, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f) + 400.0f;
-    mat4 proj = perspective(fov, aspect, 0.1f, farClip);
+    // Two depth ranges: the far tiles (and the sky) are drawn first with their own projection, then the depth
+    // buffer is cleared and the loaded world is drawn with a near projection. Far fragments always lie beyond
+    // the loaded chunks horizontally, so they can never hide them; this keeps depth precision for both.
+    float nearFar = std::sqrt((S.viewDistance + 260.0f) * (S.viewDistance + 260.0f) + 3000.0f * 3000.0f);
+    mat4 proj = perspective(fov, aspect, 0.1f, nearFar);
     mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
     mat4 vp = proj * view;
     Frustum fr;
     fr.fromMatrix(vp);
+    mat4 projFar = perspective(fov, aspect, std::max(S.viewDistance * 0.7f, 10.0f), worldEnd * 1.15f + 6000.0f);
+    mat4 vpFar = projFar * view;
+    Frustum frFar;
+    frFar.fromMatrix(vpFar);
 
     // shadows: the light direction moves in tiny discrete steps so shadow edges do not crawl
     float hq = std::floor(hours / 0.002f) * 0.002f;
-    Atmos atQ = computeAtmos(hq, smoothBiome, fogRange);
+    Atmos atQ = computeAtmos(hq, smoothBiome, worldEnd);
     float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y) * (underwater ? 0.6f : 1.0f);
     bool shadowOn = shadows.n > 0 && shadowW > 0.01f;
     float shadowReachExtra = 60.0f;
@@ -1286,6 +1333,8 @@ int main(int argc, char** argv) {
       p.v3("uSunDir", at.sunDir);
       p.v3("uSunGlow", at.sunGlow);
       p.f1("uFogDensity", at.fogDensity);
+      p.f1("uFogHeight", at.fogHeight);
+      p.f1("uFogEnd", at.fogEnd);
       p.f1("uMist", at.mist);
       p.f1("uExposure", at.exposure);
       p.f1("uNight", at.night);
@@ -1304,6 +1353,7 @@ int main(int argc, char** argv) {
       p.f1("uUnderwater", underwater ? 1.0f : 0.0f);
       p.f1("uWaterY", eyeWater);
       p.f1("uFarCut", 0.0f);
+      p.f1("uFarOuter", 0.0f);
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
@@ -1356,9 +1406,39 @@ int main(int argc, char** argv) {
     glDisable(GL_CULL_FACE);
     shadows.bindForSampling(0);
 
+    // far pass: distant terrain, sky, distant sea
+    if (S.horizonDistance > 0) {
+      setCommon(pTerrain, vpFar);
+      wr.drawFarAll(pTerrain, cm, frFar, eye, originX, originZ, S.viewDistance, false);
+    }
+    {  // sky
+      mat4 viewRot = view;
+      viewRot.at(0, 3) = viewRot.at(1, 3) = viewRot.at(2, 3) = 0;
+      setCommon(pSky, vpFar);
+      pSky.m4("uInvViewRot", inverse(proj * viewRot));  // only the direction matters (better conditioned)
+      pSky.v3("uMoonDir", at.moonDir);
+      pSky.f1("uCloudCover", 0.42f + 0.12f * std::sin((float)simTime * 0.01f + opt.seed) + smoothBiome[BI_MARSH] * 0.1f - smoothBiome[BI_DESERT] * 0.15f);
+      glDepthFunc(GL_LEQUAL);
+      glDepthMask(GL_FALSE);
+      glBindVertexArray(emptyVao);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glDepthFunc(GL_LESS);
+      glDepthMask(GL_TRUE);
+    }
+    if (S.horizonDistance > 0) {
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      glDepthMask(GL_FALSE);
+      setCommon(pWater, vpFar);
+      wr.drawFarAll(pWater, cm, frFar, eye, originX, originZ, S.viewDistance, true);
+      glDisable(GL_BLEND);
+      glDepthMask(GL_TRUE);
+    }
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    // near pass: the loaded world
     setCommon(pTerrain, vp);
     wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
-    if (S.horizonDistance > 0) wr.drawFar(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, farClip, false);
     setCommon(pVeg, vp);
     pVeg.f1("uWind", wind);
     wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
@@ -1367,24 +1447,11 @@ int main(int argc, char** argv) {
     setCommon(pCre, vp);
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
 
-    {  // sky
-      mat4 viewRot = view;
-      viewRot.at(0, 3) = viewRot.at(1, 3) = viewRot.at(2, 3) = 0;
-      setCommon(pSky, vp);
-      pSky.m4("uInvViewRot", inverse(proj * viewRot));
-      pSky.v3("uMoonDir", at.moonDir);
-      pSky.f1("uCloudCover", 0.42f + 0.12f * std::sin((float)simTime * 0.01f + opt.seed) + smoothBiome[BI_MARSH] * 0.1f - smoothBiome[BI_DESERT] * 0.15f);
-      glDepthFunc(GL_LEQUAL);
-      glDepthMask(GL_FALSE);
-      glBindVertexArray(emptyVao);
-      glDrawArrays(GL_TRIANGLES, 0, 3);
-      glDepthFunc(GL_LESS);
-    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);  // water and particles do not write depth
     setCommon(pWater, vp);
     wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
-    if (S.horizonDistance > 0) wr.drawFar(pWater, cm, fr, eye, originX, originZ, S.viewDistance, farClip, true);
     if (particles.active) {
       glBlendFunc(GL_ONE, GL_ONE);
       glEnable(GL_PROGRAM_POINT_SIZE);
@@ -1515,7 +1582,8 @@ int main(int argc, char** argv) {
     }
     bool farReady = true;  // test shots also wait (bounded) for the horizon tiles, or they show half-loaded far terrain
     if (testMode && S.horizonDistance > 0 && frame < std::max(opt.frames, 1) + 600)
-      for (auto& kv : cm.farTiles) farReady = farReady && kv.second.state == 2;
+      for (auto& tiles : cm.farTiles)
+        for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
@@ -1524,8 +1592,12 @@ int main(int argc, char** argv) {
            (shownBiome < 0 || shownBiome >= BI_COUNT) ? "Open sea" : BIOME_NAMES[shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
            underwater ? 1 : 0);
       int farUp = 0;
-      for (auto& kv : cm.farTiles) farUp += kv.second.state == 2;
-      logf("far tiles: %d / %zu uploaded\n", farUp, cm.farTiles.size());
+      size_t farAll = 0;
+      for (auto& tiles : cm.farTiles) {
+        farAll += tiles.size();
+        for (auto& kv : tiles) farUp += kv.second.state == 2;
+      }
+      logf("far tiles: %d / %zu uploaded\n", farUp, farAll);
       logf("glGetError: 0x%x\n", glGetError());
       break;
     }
