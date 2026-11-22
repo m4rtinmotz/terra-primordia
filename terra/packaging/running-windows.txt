@@ -1,0 +1,7 @@
+RUNNING THE GAME
+----------------
+Windows 10 or 11 (64-bit), a graphics card with OpenGL 3.3.
+Unzip the folder anywhere and double-click TerraPrimordia.exe. Nothing to install.
+Each launch creates a new world. Its "seed" is shown in the pause menu: the
+same seed always gives exactly the same landscape.
+

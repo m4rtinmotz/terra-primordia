@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-project(TerraPrimordia CXX C)
+# The game version lives here; package.sh reads it to name the release archives.
+project(TerraPrimordia VERSION 3.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +17,7 @@ add_executable(TerraPrimordia
   src/creatures_extra.cpp src/creatures_sea.cpp src/creatures_land.cpp
   src/audio.cpp src/settings.cpp src/ui.cpp)
 target_include_directories(TerraPrimordia PRIVATE src)
+target_compile_definitions(TerraPrimordia PRIVATE TERRA_VERSION="${PROJECT_VERSION}")
 
 if(MSVC)
   target_compile_options(TerraPrimordia PRIVATE /O2 /W3)
@@ -30,6 +32,9 @@ if(GLFW_ROOT)
     target_link_libraries(TerraPrimordia PRIVATE ${GLFW_ROOT}/lib/libglfw3.a gdi32 user32 shell32 opengl32)
   else()
     target_link_libraries(TerraPrimordia PRIVATE ${GLFW_ROOT}/lib/libglfw3.a dl pthread m)
+    # Self-contained Linux binary: GLFW is linked in (it loads X11/Wayland/libGL at runtime with dlopen),
+    # libstdc++ and libgcc are static, so only glibc and the system graphics stack are needed.
+    target_link_options(TerraPrimordia PRIVATE -static-libgcc -static-libstdc++)
   endif()
 else()
   find_package(glfw3 3.3 REQUIRED)

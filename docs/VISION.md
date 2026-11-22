@@ -46,6 +46,8 @@ is to look, listen and keep walking towards the next horizon.
   change the savanna and the rivers.
 - **A naturalist's notebook** (optional, never mandatory): animals and landmarks you have seen are sketched into a
   journal. A gentle sense of discovery, no completion pressure.
+- **Roguelike mode (planned, design open).** A later, optional mode built on the same world: runs, gentle
+  goals and meaningful choices, while the free contemplative walk stays the heart of the game.
 - **Multiplayer (planned).** A shared seed, a server that owns time of day, weather and fauna; other walkers seen
   as quiet silhouettes; maybe small shared gestures (stacking a cairn stone). The deterministic world keeps the
   bandwidth tiny: only animals, players and weather need to be sent.

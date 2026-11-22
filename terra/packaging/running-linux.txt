@@ -1,0 +1,12 @@
+RUNNING THE GAME
+----------------
+Linux x86-64 (glibc @GLIBC@ or newer), a graphics driver with OpenGL 3.3.
+Extract the archive and run ./TerraPrimordia (from a terminal or a file manager).
+Nothing to install: the libraries below are present on any desktop system.
+  - OpenGL driver (libGL / Mesa or the vendor driver)
+  - X11 (libX11, libXrandr, libXinerama, libXcursor, libXi) or Wayland
+    (libwayland-client, libxkbcommon)
+  - Sound through ALSA, PulseAudio or PipeWire (optional: silent without them)
+Each launch creates a new world. Its "seed" is shown in the pause menu: the
+same seed always gives exactly the same landscape.
+
