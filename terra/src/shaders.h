@@ -536,32 +536,56 @@ void main() {
 [[maybe_unused]] static const char* SH_PART_VS = R"GLSL(
 layout(location = 0) in vec4 aPosSize;
 layout(location = 1) in vec4 aCol;
+layout(location = 2) in vec4 aShape;   // shape (0 additive glow, 1 leaf, 2 dark speck), angle, squash
 uniform mat4 uViewProj;
 uniform float uViewportH;
 out vec4 vCol;
 out vec3 vWPos;
+out vec3 vShape;
 void main() {
   vWPos = aPosSize.xyz;
   vec4 cp = uViewProj * vec4(aPosSize.xyz, 1.0);
   gl_Position = cp;
-  gl_PointSize = clamp(aPosSize.w * uViewportH / max(cp.w, 0.1), 1.0, 64.0);
+  float px = aPosSize.w * uViewportH / max(cp.w, 0.1);
+  gl_PointSize = clamp(px, 1.0, 64.0);
   vCol = aCol;
+  vCol.a *= clamp(px, 0.35, 1.0);   // sub-pixel particles fade instead of turning into full pixels
+  vShape = aShape.xyz;
 }
 )GLSL";
 
+// Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA): glows add light (alpha 0),
+// leaves and specks cover what is behind them.
 [[maybe_unused]] static const char* SH_PART_FS = R"GLSL(
 in vec4 vCol;
 in vec3 vWPos;
+in vec3 vShape;
 out vec4 oColor;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(q, q);
-  if (r2 > 1.0) discard;
-  float a = exp(-r2 * 3.0) * vCol.a;
+  float a, cover = 1.0;
+  vec3 col = vCol.rgb;
+  if (vShape.x < 0.5) {
+    float r2 = dot(q, q);
+    if (r2 > 1.0) discard;
+    a = exp(-r2 * 3.0) * vCol.a;
+    cover = 0.0;
+  } else if (vShape.x < 1.5) {   // leaf: pointed lens, rotated, squashed across when tumbling edge-on
+    float cs = cos(vShape.y), sn = sin(vShape.y);
+    vec2 r = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+    float hw = 0.42 * max(abs(vShape.z), 0.1) * (1.0 - r.y * r.y);
+    if (abs(r.x) > hw || abs(r.y) > 0.98) discard;
+    col *= 0.8 + 0.2 * smoothstep(0.0, 0.35, abs(r.x) / max(hw, 1e-3));   // midrib
+    a = vCol.a;
+  } else {
+    float r2 = dot(q, q);
+    if (r2 > 1.0) discard;
+    a = smoothstep(1.0, 0.2, r2) * vCol.a;
+  }
   float dist = length(vWPos - uCamPos);
   a *= exp(-pow(dist * uFogDensity, 1.7));
-  vec3 c = finalColor(vCol.rgb);
-  oColor = vec4(c * a, a);
+  vec3 c = finalColor(col);
+  oColor = vec4(c * a, a * cover);
 }
 )GLSL";
 

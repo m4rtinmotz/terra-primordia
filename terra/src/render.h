@@ -65,105 +65,284 @@ struct SceneTargets {
   void resolve();
 };
 
-// Pollen by day, fireflies by night, snow flakes in the cold, bubbles under water.
+
+// Ambient particles around the camera (runtime eye candy, not part of the static world): fireflies at dusk and
+// night, pollen and wind-borne seeds, snow flakes, bubbles and marine snow under water, leaves falling from the
+// tree crowns nearby, sunlit dust motes, midge swarms over damp ground, spray on the surf line.
+enum ParticleRole { PR_FIREFLY, PR_POLLEN, PR_SNOW, PR_BUBBLE, PR_LEAF, PR_DUST, PR_MIDGE, PR_SPRAY, PR_COUNT };
+enum LeafPalette { LP_JUNGLE, LP_AUTUMN, LP_GOLDEN, LP_RUST, LP_DRY, LP_COUNT };
+
+// A tree crown that sheds leaves (local frame): centre, radius, palette, shedding rate 0..1.
+struct LeafSource { vec3 c; float r; int pal; float rate; };
+
+struct ParticleEnv {
+  float time = 0, night = 0, snow = 0;
+  bool underwater = false;
+  float waterY = 0, seaLevel = 0;
+  vec3 lightCol, skyAmb;
+  vec3 wind;                    // horizontal wind (m/s)
+  float amount[PR_COUNT] = {};  // 0..1 share of each role's slots in use (bubbles follow 'underwater')
+  float seeds = 0;              // share of the pollen that are fluffy wind-borne seeds
+};
+
 struct Particles {
-  struct P { vec3 p, v; float life, seed; int kind; };
+  struct P {
+    vec3 p, v, dir;
+    float life = -1, age = 0, seed = 0, var = 0, ang = 0, spin = 0;
+    int role = 0, pal = 0;
+    bool landed = false;
+  };
+  static const int NSWARM = 6;
   std::vector<P> ps;
   std::vector<float> gpu;
+  std::vector<LeafSource> leafSources;  // refreshed by the caller every so often
+  vec3 swarm[NSWARM];
+  float swarmT[NSWARM] = {}, swarmL[NSWARM] = {};
+  vec3 sprayAt;
+  float sprayT = 0;
   GLuint vao = 0, vbo = 0;
   Rng rng{77};
   int active = 0;
+  int drawn[PR_COUNT] = {};  // particles drawn last update, per role (logged with test screenshots)
   void init();
   void burstBubbles(vec3 at, int count);
   void shift(float dx, float dz);
+  static vec3 leafColor(int pal, float v);  // linear albedo
   // groundAt(x,z) / waterAt(x,z): local-frame queries
   template <class G, class W>
-  void update(float dt, float time, vec3 cam, float night, float snow, bool underwater, float waterY, vec3 lightCol,
-              vec3 skyAmb, G groundAt, W waterAt);
+  void update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt);
 };
 
 bool saveScreenshot(const char* path, int w, int h);
 
 // ------------------------------------------------------------------ template implementation
 template <class G, class W>
-void Particles::update(float dt, float time, vec3 cam, float night, float snow, bool underwater, float waterY, vec3 lightCol,
-                       vec3 skyAmb, G groundAt, W waterAt) {
+void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt) {
+  static const float RADIUS[PR_COUNT] = {35, 22, 30, 6, 40, 14, 40, 26};
   gpu.clear();
+  for (int r = 0; r < PR_COUNT; r++) drawn[r] = 0;
+  const float day = 1.0f - e.night, t0 = e.time;
+  // midge swarms hover over water or damp ground; re-seeded (with a fade) when left behind or after a while
+  if (e.amount[PR_MIDGE] > 0 && !e.underwater) {
+    for (int k = 0; k < NSWARM; k++) {
+      swarmT[k] -= dt;
+      vec3 d = swarm[k] - cam;
+      if (swarmT[k] > 0 && std::fabs(d.x) < 42.0f && std::fabs(d.z) < 42.0f) continue;
+      for (int tries = 0; tries < 4; tries++) {
+        float x = cam.x + rng.range(-32, 32), z = cam.z + rng.range(-32, 32);
+        float g = groundAt(x, z), w = waterAt(x, z);
+        swarm[k] = vec3(x, std::max(g, w) + rng.range(0.6f, 2.0f), z);
+        if (w > g) break;  // prefer water
+      }
+      swarmL[k] = swarmT[k] = rng.range(25.0f, 70.0f);
+    }
+  }
+  sprayT -= dt;
   for (size_t i = 0; i < ps.size(); i++) {
     P& p = ps[i];
-    // slot roles: 0 fireflies, 1 pollen, 2 snow, 3 bubbles
-    int role = (int)(i % 4);
-    float want = role == 0 ? night * (underwater ? 0 : 1)
-               : role == 1 ? (1.0f - night) * 0.8f * (1.0f - snow) * (underwater ? 0 : 1)
-               : role == 2 ? snow * (underwater ? 0 : 1)
-               : (underwater ? 1.0f : 0.0f);
-    float radius = role == 0 ? 35.0f : (role == 2 ? 30.0f : (role == 3 ? 6.0f : 22.0f));
+    const int role = p.role;
+    float want = e.underwater ? (role == PR_BUBBLE ? 1.0f : role == PR_DUST ? 0.7f : 0.0f)
+                              : (role == PR_BUBBLE ? 0.0f : e.amount[role]);
+    float radius = RADIUS[role];
     vec3 d = p.p - cam;
     bool dead = p.life < 0 || std::fabs(d.x) > radius || std::fabs(d.z) > radius;
-    if (role == 3 && !underwater) dead = true;
-    if (role == 3 && p.life >= 0 && p.p.y > waterY - 0.05f) dead = true;
+    if (role == PR_BUBBLE && (!e.underwater || p.p.y > e.waterY - 0.05f)) dead = true;
+    if (role == PR_MIDGE) dead = p.life < 0 || want <= 0;
+    if (role == PR_DUST && p.life >= 0 && e.underwater != (p.p.y < e.waterY)) dead = true;
     if (dead) {
-      if (p.kind != 3 || !underwater) p.kind = role;
-      if (p.seed > want) { p.life = -1; p.seed = rng.uniform(); continue; }
-      p.kind = role;
-      p.p = cam + vec3(rng.range(-radius, radius), 0, rng.range(-radius, radius));
-      float g = groundAt(p.p.x, p.p.z);
-      float wl = waterAt(p.p.x, p.p.z);
-      float base = std::max(g, wl);
-      if (role == 0) p.p.y = base + rng.range(0.3f, 2.5f);
-      else if (role == 1) p.p.y = base + rng.range(0.5f, 5.0f);
-      else if (role == 2) p.p.y = cam.y + rng.range(-2.0f, 14.0f);
-      else p.p = cam + vec3(rng.range(-3, 3), rng.range(-4.0f, 1.0f), rng.range(-3, 3));
-      p.v = role == 2 ? vec3(rng.range(-0.3f, 0.3f), -rng.range(0.6f, 1.1f), rng.range(-0.3f, 0.3f))
-          : role == 3 ? vec3(0, rng.range(0.4f, 0.9f), 0)
-          : vec3(rng.range(-1, 1), rng.range(-0.2f, 0.2f), rng.range(-1, 1)) * (role == 0 ? 0.6f : 0.3f);
-      p.life = role == 3 ? rng.range(3, 8) : rng.range(6, 20);
+      p.life = -1;
+      if (p.seed >= want) continue;  // a fixed share of the slots: the live count follows 'want'
+      p.age = 0;
+      p.landed = false;
+      p.var = rng.uniform();
+      vec3 r(rng.range(-radius, radius), 0, rng.range(-radius, radius));
+      switch (role) {
+        case PR_FIREFLY: case PR_POLLEN: {
+          p.p = cam + r;
+          float base = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));
+          p.p.y = base + (role == PR_FIREFLY ? rng.range(0.3f, 2.5f) : rng.range(0.5f, 5.0f));
+          p.v = vec3(rng.range(-1, 1), rng.range(-0.2f, 0.2f), rng.range(-1, 1)) * (role == PR_FIREFLY ? 0.6f : 0.3f);
+          p.life = rng.range(6, 20);
+          break;
+        }
+        case PR_SNOW:
+          p.p = cam + r;
+          p.p.y = cam.y + rng.range(-2.0f, 14.0f);
+          p.v = vec3(rng.range(-0.3f, 0.3f), -rng.range(0.6f, 1.1f), rng.range(-0.3f, 0.3f));
+          p.life = rng.range(6, 20);
+          break;
+        case PR_BUBBLE:
+          p.p = cam + vec3(rng.range(-3, 3), rng.range(-4.0f, 1.0f), rng.range(-3, 3));
+          p.v = vec3(0, rng.range(0.4f, 0.9f), 0);
+          p.life = rng.range(3, 8);
+          break;
+        case PR_LEAF: {
+          if (leafSources.empty()) continue;
+          const LeafSource& s = leafSources[rng.next() % leafSources.size()];
+          if (rng.uniform() > s.rate) continue;
+          float a = rng.range(0, 2 * PI), rr = s.r * std::sqrt(rng.uniform());
+          p.p = s.c + vec3(std::cos(a) * rr, rng.range(-0.6f, 0.05f) * s.r, std::sin(a) * rr);
+          if (p.p.y < groundAt(p.p.x, p.p.z) + 1.0f) continue;
+          float th = rng.range(0, 2 * PI);
+          p.dir = vec3(std::cos(th), 0, std::sin(th));
+          p.v = vec3(0);
+          p.ang = rng.range(0, 2 * PI);
+          p.spin = rng.range(-1.6f, 1.6f);
+          p.pal = s.pal;
+          p.life = 60.0f;
+          break;
+        }
+        case PR_DUST:
+          if (e.underwater) {  // marine snow
+            p.p = cam + vec3(rng.range(-10, 10), rng.range(-6.0f, 2.0f), rng.range(-10, 10));
+            if (p.p.y > e.waterY - 0.2f) continue;
+          } else {
+            p.p = cam + vec3(r.x, rng.range(-2.0f, 3.5f), r.z);
+            p.p.y = std::max(p.p.y, std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z)) + 0.2f);
+          }
+          p.v = vec3(rng.range(-0.1f, 0.1f), rng.range(-0.05f, 0.05f), rng.range(-0.1f, 0.1f));
+          p.life = rng.range(6, 14);
+          break;
+        case PR_MIDGE:
+          p.life = rng.range(3, 9);
+          break;
+        case PR_SPRAY: {
+          if (sprayT <= 0 || rng.uniform() < 0.3f) {  // look for the surf line: shallow sea water
+            float x = cam.x + r.x, z = cam.z + r.z;
+            float g = groundAt(x, z), w = waterAt(x, z);
+            if (std::fabs(w - e.seaLevel) > 0.3f || w - g < 0.05f || w - g > 1.0f) continue;
+            sprayAt = vec3(x, w, z);
+            sprayT = rng.range(0.3f, 0.9f);
+          }
+          p.p = sprayAt + vec3(rng.range(-0.9f, 0.9f), 0.05f, rng.range(-0.9f, 0.9f));
+          p.v = e.wind * 0.5f + vec3(rng.range(-0.5f, 0.5f), rng.range(0.9f, 2.3f), rng.range(-0.5f, 0.5f));
+          p.life = rng.range(0.7f, 1.5f);
+          break;
+        }
+        default: continue;
+      }
     }
     p.life -= dt;
-    float t = time + p.seed * 100.0f;
-    if (p.kind == 0) {
-      p.v += vec3(std::sin(t * 0.7f), std::sin(t * 1.3f) * 0.4f, std::cos(t * 0.9f)) * dt * 0.6f;
-      p.v = p.v * (1.0f - dt * 0.3f);
-      float base = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));
-      if (p.p.y < base + 0.2f) p.v.y = std::fabs(p.v.y) + 0.1f;
-      if (p.p.y > base + 4.0f) p.v.y -= dt * 0.5f;
-    } else if (p.kind == 1) {
-      p.v += vec3(0.3f + std::sin(t * 0.3f) * 0.2f, std::sin(t * 0.8f) * 0.1f, std::cos(t * 0.4f) * 0.2f) * dt * 0.3f;
-      p.v = p.v * (1.0f - dt * 0.2f);
-    } else if (p.kind == 2) {
-      p.v.x += std::sin(t * 1.1f) * dt * 0.4f;
-      p.v.z += std::cos(t * 0.9f) * dt * 0.4f;
-      if (p.p.y < groundAt(p.p.x, p.p.z)) p.life = -1;
-    } else {
-      p.v.x = std::sin(t * 6.0f) * 0.08f;
-      p.v.z = std::cos(t * 5.0f) * 0.08f;
+    p.age += dt;
+    float t = t0 + p.seed * 100.0f;
+    float a = 0, size = 0.03f, shape = 0, squash = 1;
+    vec3 c;
+    switch (role) {
+      case PR_FIREFLY: {
+        p.v += vec3(std::sin(t * 0.7f), std::sin(t * 1.3f) * 0.4f, std::cos(t * 0.9f)) * dt * 0.6f;
+        p.v = p.v * (1.0f - dt * 0.3f);
+        float base = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));
+        if (p.p.y < base + 0.2f) p.v.y = std::fabs(p.v.y) + 0.1f;
+        if (p.p.y > base + 4.0f) p.v.y -= dt * 0.5f;
+        float blink = std::pow(std::max(0.0f, std::sin(t * 1.7f + p.seed * 30.0f)), 3.0f);
+        a = blink * e.night;
+        size = 0.09f;
+        c = vec3(2.25f, 3.0f, 0.75f);
+        break;
+      }
+      case PR_POLLEN:
+        if (p.var < e.seeds) {  // fluffy seed: rides the wind, bobs on the air
+          p.v += (e.wind * 0.45f + vec3(std::sin(t * 0.5f) * 0.3f, std::sin(t * 0.7f) * 0.15f - 0.03f, std::cos(t * 0.6f) * 0.3f) - p.v) * dt * 0.6f;
+          a = day * 0.7f;
+          size = 0.05f;
+          c = (e.lightCol * 0.45f + e.skyAmb * 1.4f) * 0.9f;
+        } else {
+          p.v += vec3(0.3f + std::sin(t * 0.3f) * 0.2f, std::sin(t * 0.8f) * 0.1f, std::cos(t * 0.4f) * 0.2f) * dt * 0.3f;
+          p.v = p.v * (1.0f - dt * 0.2f);
+          a = day * 0.55f;
+          c = (e.lightCol * 0.35f + e.skyAmb * 0.6f) * 0.8f;
+        }
+        break;
+      case PR_SNOW:
+        p.v.x += std::sin(t * 1.1f) * dt * 0.4f;
+        p.v.z += std::cos(t * 0.9f) * dt * 0.4f;
+        if (p.p.y < groundAt(p.p.x, p.p.z)) p.life = -1;
+        a = 0.8f;
+        size = 0.05f;
+        c = (e.lightCol * 0.5f + e.skyAmb * 1.2f) * 0.9f + vec3(0.05f);
+        break;
+      case PR_BUBBLE:
+        p.v.x = std::sin(t * 6.0f) * 0.08f;
+        p.v.z = std::cos(t * 5.0f) * 0.08f;
+        a = 0.35f;
+        size = 0.012f;
+        c = e.skyAmb * 2.0f + e.lightCol * 0.2f + vec3(0.05f, 0.08f, 0.08f);
+        break;
+      case PR_LEAF: {
+        float ph = t * (1.1f + p.var * 1.2f);
+        if (!p.landed) {  // tumbling flutter: side-to-side sway, faster drop when edge-on
+          float sw = std::sin(ph);
+          p.v.x = e.wind.x * 0.3f + p.dir.x * sw * 0.75f;
+          p.v.z = e.wind.z * 0.3f + p.dir.z * sw * 0.75f;
+          p.v.y = -(0.35f + 0.55f * std::fabs(std::cos(ph))) * (0.8f + p.var * 0.4f);
+          p.ang += p.spin * dt;
+          squash = std::cos(ph * 0.5f + p.var * 6.0f);
+          float g = groundAt(p.p.x, p.p.z), w = waterAt(p.p.x, p.p.z);
+          if (p.p.y + p.v.y * dt <= std::max(g, w) + 0.03f) {
+            p.landed = true;
+            p.p.y = std::max(g, w) + 0.03f;
+            p.v = w > g ? e.wind * 0.04f : vec3(0);  // floats away slowly on water
+            p.life = std::min(p.life, rng.range(4.0f, 9.0f));
+          }
+        } else {
+          squash = 0.55f;
+        }
+        a = clampf(p.age * 1.5f, 0, 1);
+        size = (p.pal == LP_JUNGLE ? 0.2f : 0.15f) * (0.75f + p.var * 0.5f);
+        float facing = 0.55f + 0.45f * std::fabs(squash);
+        c = leafColor(p.pal, p.var) * (e.lightCol * (0.45f * facing) + e.skyAmb * 1.5f) * (squash < 0 ? 0.8f : 1.0f);
+        shape = 1;
+        break;
+      }
+      case PR_DUST:
+        if (e.underwater) {  // marine snow: slow sinking flecks
+          p.v.y = -0.04f;
+          p.v.x = std::sin(t * 0.4f) * 0.05f;
+          p.v.z = std::cos(t * 0.3f) * 0.05f;
+          a = 0.45f;
+          size = 0.02f;
+          c = e.skyAmb * 1.6f + e.lightCol * 0.15f + vec3(0.02f, 0.04f, 0.04f);
+        } else {  // dust motes glinting in the sun
+          p.v += (vec3(std::sin(t * 0.37f), std::sin(t * 0.23f) * 0.4f, std::cos(t * 0.31f)) * 0.08f + e.wind * 0.05f - p.v) * dt * 0.5f;
+          float glint = 0.55f + 0.45f * std::sin(t * 2.3f + p.seed * 50.0f);
+          a = day * glint * 0.6f;
+          size = 0.02f;
+          c = e.lightCol * 0.3f + e.skyAmb * 0.25f;
+        }
+        break;
+      case PR_MIDGE: {
+        int k = (int)(i % NSWARM);
+        float w = 0.6f + p.var * 0.7f;
+        p.p = swarm[k] + vec3(std::sin(t * (2.1f + p.var * 2.0f) + p.seed * 40.0f) * 0.8f,
+                              std::sin(t * (3.3f + p.var)) * 0.35f + std::sin(t * 7.0f + p.seed * 9.0f) * 0.1f,
+                              std::cos(t * (1.7f + p.var * 2.3f) + p.seed * 17.0f) * 0.8f) * w;
+        p.v = vec3(0);
+        a = 0.8f * clampf(swarmT[k] * 0.5f, 0, 1) * clampf((swarmL[k] - swarmT[k]) * 0.5f, 0, 1);
+        size = 0.016f;
+        c = e.lightCol * 0.06f + e.skyAmb * 0.15f;
+        shape = 2;
+        break;
+      }
+      case PR_SPRAY:
+        p.v.y -= 3.5f * dt;
+        if (p.p.y < sprayAt.y - 0.5f) p.life = -1;
+        a = 0.45f;
+        size = 0.045f;
+        c = e.skyAmb * 1.7f + e.lightCol * 0.45f;
+        break;
+      default: break;
     }
     p.p += p.v * dt;
-    float fade = clampf(p.life, 0, 1) * clampf((20.0f - p.life) * 0.5f, 0, 1);
-    float a = 0, size = 0.03f;
-    vec3 c;
-    if (p.kind == 0) {
-      float blink = std::pow(std::max(0.0f, std::sin(t * 1.7f + p.seed * 30.0f)), 3.0f);
-      a = blink * fade * night;
-      size = 0.09f;
-      c = vec3(2.25f, 3.0f, 0.75f);
-    } else if (p.kind == 1) {
-      a = fade * (1.0f - night) * 0.55f;
-      c = (lightCol * 0.35f + skyAmb * 0.6f) * 0.8f;
-    } else if (p.kind == 2) {
-      a = fade * 0.8f;
-      size = 0.05f;
-      c = (lightCol * 0.5f + skyAmb * 1.2f) * 0.9f + vec3(0.05f);
-    } else {
-      a = fade * 0.35f;
-      size = 0.012f;
-      c = skyAmb * 2.0f + lightCol * 0.2f + vec3(0.05f, 0.08f, 0.08f);
+    if (role != PR_MIDGE) {
+      float fadeIn = (role == PR_LEAF || role == PR_BUBBLE) ? 1.0f : clampf(p.age * (role == PR_SPRAY ? 8.0f : 0.5f), 0, 1);
+      a *= clampf(p.life, 0, 1) * fadeIn;
     }
     if (a < 0.01f) continue;
-    float pp[8] = {p.p.x, p.p.y, p.p.z, size, c.x, c.y, c.z, a};
-    gpu.insert(gpu.end(), pp, pp + 8);
+    drawn[role]++;
+    float pp[12] = {p.p.x, p.p.y, p.p.z, size, c.x, c.y, c.z, a, shape, p.ang, squash, 0};
+    gpu.insert(gpu.end(), pp, pp + 12);
   }
-  active = (int)(gpu.size() / 8);
+  active = (int)(gpu.size() / 12);
   if (active) {
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(gpu.size() * sizeof(float)), gpu.data());

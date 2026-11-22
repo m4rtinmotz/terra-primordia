@@ -72,6 +72,8 @@ struct Flock {
   vec3 home, target;
   float timer = 0, altitude = 50;
   bool alive = false;
+  bool soar = false;          // a few large birds circling high on thermals instead of a flocking group
+  float radius = 60, dir = 1;
   Rng rng{1};
 };
 struct Ptero {
@@ -98,6 +100,7 @@ struct Fauna {
   std::vector<Ptero> pteros;
   std::vector<CreatureInstance> inst[CR_COUNT];
   float accum = 0;
+  float nightLevel = 0;  // 0 day .. 1 night (fewer birds aloft at night)
   int fleeEvents = 0;   // incremented when something starts fleeing (for audio)
 
   void init(const ChunkManager* c, uint32_t worldSeed);
@@ -113,6 +116,7 @@ struct Fauna {
   bool validGround(int type, float x, float z, bool swim = false) const;
   bool inView(float x, float z, float maxDist) const;
   void populate();
+  void populateSmall();
   void spawnSiteAnimals();
   int spawnHerdAt(int type, float x, float z, int count, bool swim);
   void updateAnimal(Animal& a, float dt);
