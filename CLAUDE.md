@@ -6,6 +6,8 @@ sounds) is generated in code. **Closed source**: the GitHub repo is private and 
 
 Start of a session: read `docs/ROADMAP.md` ("Where we are / next steps") to resume. `docs/VISION.md` is the
 one-page direction (mood, long-term: deep time, roguelike, multiplayer); change it only when the direction changes.
+Playtest feedback: the user writes raw notes in `playtest/PLAYTEST.md` with screenshots next to it (git-ignored,
+local only). When asked, read them, sort them into `docs/ROADMAP.md`, then clear the handled entries.
 
 ## Stack
 - C++17, OpenGL 3.3 core, GLFW 3.4, miniaudio (sound is synthesized). Single executable, no asset files.
