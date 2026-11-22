@@ -1,0 +1,149 @@
+#pragma once
+// Infinite world streaming: chunks of 128 m generated on worker threads around the player.
+#include <memory>
+#include <vector>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <unordered_map>
+#include <atomic>
+#include "worldgen.h"
+#include "species.h"
+#include "creature_types.h"
+#include "gl.h"
+
+struct VegInstance {
+  float x, y, z, scale;  // chunk-local position
+  float rot, r, g, b;
+};
+struct TerrainVtx {
+  float x, y, z;  // chunk-local
+  int8_t nx, ny, nz, nw;
+  uint8_t r, g, b, a;
+};
+struct WaterVtx { float x, y, z, depth; };  // chunk-local
+
+static const int CV = CHUNK_CELLS + 1;               // 65 vertices per side
+static const int CHUNK_VERTS = CV * CV + 4 * CV;     // + skirts
+static const int SUB = 4;                            // 4x4 sub-cells of 32 m
+static const int NSUBC = SUB * SUB;
+static const float SUB_SIZE = CHUNK_SIZE / SUB;
+static const int BG = 19;                            // biome grid: 8 m lattice from -8 to 136 m
+static const float BG_STEP = 8.0f;
+
+struct SubRange { int start = 0, count = 0; float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0}; };
+struct Collider { float x, z, r, rank; };           // chunk-local; rank < 0: always solid
+static const int HERD_MAX = 12;
+// Deterministic starting animals: member positions are resolved during chunk generation
+// (pure functions of the seed and coordinates), so every client sees the same layout.
+struct HerdSpawn {
+  int type; float x, z; int count; uint32_t seed;
+  float mx[HERD_MAX], mz[HERD_MAX], myaw[HERD_MAX], mscale[HERD_MAX], mtint[HERD_MAX];  // chunk-local
+};
+
+struct StructPiece {
+  StructureSite site;
+  MeshData mesh;  // chunk-local positions
+  float mn[3], mx[3];
+};
+
+struct ChunkCPU {
+  int64_t cx = 0, cz = 0;
+  double ox = 0, oz = 0;            // absolute origin of the chunk
+  std::vector<float> h;             // CV*CV final heights
+  std::vector<uint8_t> col;         // CV*CV*3 ground colours
+  std::vector<float> biome;         // BG*BG*BI_COUNT
+  float minH = 0, maxH = 0;
+  std::vector<TerrainVtx> tverts;
+  std::vector<WaterVtx> water;      // triangle list
+  std::vector<VegInstance> veg;     // grouped by species, then sub-cell; each sub-cell sorted by rank
+  std::vector<float> rank;
+  SubRange ranges[NSPECIES][NSUBC];
+  std::vector<Collider> colliders[NSUBC];
+  std::vector<Collider> scolliders;   // structure colliders (may extend past the chunk)
+  std::vector<StructPiece> structs;   // structures whose centre lies in this chunk
+  std::vector<StructureSite> sites;   // structures overlapping this chunk
+  std::vector<HerdSpawn> spawns;      // deterministic starting animals of this chunk
+
+  float heightAt(float lx, float lz) const;
+  vec3 normalAt(float lx, float lz) const;
+  void biomeAt(float lx, float lz, float* w) const;
+  vec3 colorAt(float lx, float lz) const;
+};
+
+struct GrassCPU {
+  std::vector<VegInstance> inst;
+  SubRange ranges[NSUBC];
+};
+
+struct GpuStruct { GLuint vao = 0, vbo = 0, ibo = 0, inst = 0; int count = 0; float mn[3], mx[3]; };
+
+struct Chunk {
+  enum State { QUEUED, RUNNING, READY, UPLOADED };
+  State state = QUEUED;
+  int64_t cx = 0, cz = 0;
+  std::shared_ptr<const ChunkCPU> cpu;
+  // GPU
+  GLuint tvao = 0, tvbo = 0, wvao = 0, wvbo = 0, vegVbo = 0;
+  int wcount = 0;
+  std::vector<GpuStruct> structs;
+  int drawCount[NSPECIES][NSUBC];
+  float densityApplied = -1;
+  int spTotal[NSPECIES];                 // drawn instances per species (after density)
+  float spMn[NSPECIES][3], spMx[NSPECIES][3];  // union bounds per species
+  // grass
+  int grassState = 0;  // 0 none, 1 requested, 2 ready (cpu), 3 uploaded
+  std::shared_ptr<const GrassCPU> grass;
+  GLuint grassVbo = 0;
+  float lastSeen = 0;
+};
+
+inline uint64_t chunkKey(int64_t cx, int64_t cz) { return ((uint64_t)(uint32_t)cx) | ((uint64_t)(uint32_t)cz << 32); }
+uint32_t hash64(int64_t x, int64_t z, uint32_t salt);
+
+// CPU generation (pure, deterministic)
+std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t cz);
+std::shared_ptr<GrassCPU> generateGrass(const WorldGen& gen, const ChunkCPU& c);
+
+class ChunkManager {
+ public:
+  const WorldGen* gen = nullptr;
+  std::unordered_map<uint64_t, Chunk> chunks;
+  float vegDensity = 1.0f;
+
+  void init(const WorldGen* g, int threads);
+  void shutdown();
+  // main thread: request / upload / evict. Returns number of chunks uploaded this call.
+  int update(double px, double pz, float loadRadius, float grassRadius, int maxUploads);
+  int pending() const;
+  bool ready(double x, double z, float radius) const;  // all chunks within radius uploaded
+
+  const Chunk* find(int64_t cx, int64_t cz) const;
+  float height(double x, double z) const;   // final terrain height (chunk data, or slow fallback)
+  vec3 normal(double x, double z) const;
+  void biome(double x, double z, float* w) const;
+  float waterLevelAt(double x, double z) const;   // surface y of the water body at (x,z), or -1e9 if none
+  void resolveCollision(double& x, double& z, float radius) const;
+  float clearance(double x, double z, float maxR) const;
+  const StructureSite* nearestSite(double x, double z, float maxDist) const;
+
+  void applyDensity(Chunk& c, float density);
+
+ private:
+  struct Job { int type; int64_t cx, cz; float prio; std::shared_ptr<const ChunkCPU> src; };
+  struct Result { int type; int64_t cx, cz; std::shared_ptr<ChunkCPU> chunk; std::shared_ptr<GrassCPU> grass; };
+  std::vector<std::thread> workers;
+  mutable std::mutex mtx;
+  std::condition_variable cv;
+  std::vector<Job> jobs;
+  std::vector<Result> results;
+  bool quit = false;
+  std::atomic<int> running{0};
+  double lastPx = 1e30, lastPz = 1e30;
+  float time = 0;
+
+  void workerLoop();
+  void upload(Chunk& c);
+  void uploadGrass(Chunk& c);
+  void freeGpu(Chunk& c);
+};

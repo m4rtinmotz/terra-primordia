@@ -1,0 +1,20 @@
+# Build outputs and packages (ZIPs go to GitHub releases, never into the repo)
+build*/
+dist/
+*.zip
+*.exe
+*.o
+*.a
+
+# Third-party dependencies fetched/built locally by build.sh
+deps/
+
+# Local backups and editor settings
+terra_v1_src_backup/
+.vscode/
+
+# Runtime files written next to the executable
+terra_primordia_log.txt
+terra_primordia_settings.ini
+capture_*.bmp
+*.bmp

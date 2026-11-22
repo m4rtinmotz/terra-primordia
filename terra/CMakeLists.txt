@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.16)
+project(TerraPrimordia CXX C)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# GLFW: either an installed package, or a static build pointed to by GLFW_ROOT
+set(GLFW_ROOT "" CACHE PATH "Prefix of a GLFW install (contains include/ and lib/)")
+
+add_executable(TerraPrimordia
+  src/main.cpp src/render.cpp src/gl.cpp src/worldgen.cpp src/chunks.cpp src/species.cpp src/meshes.cpp
+  src/plants_biome.cpp src/structures.cpp src/fauna.cpp src/creatures_extra.cpp
+  src/audio.cpp src/settings.cpp src/ui.cpp)
+target_include_directories(TerraPrimordia PRIVATE src)
+
+if(MSVC)
+  target_compile_options(TerraPrimordia PRIVATE /O2 /W3)
+else()
+  # -ffp-contract=off: no fused multiply-add, so world generation is bit-identical on every machine
+  target_compile_options(TerraPrimordia PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
+endif()
+
+if(GLFW_ROOT)
+  target_include_directories(TerraPrimordia PRIVATE ${GLFW_ROOT}/include)
+  if(WIN32)
+    target_link_libraries(TerraPrimordia PRIVATE ${GLFW_ROOT}/lib/libglfw3.a gdi32 user32 shell32 opengl32)
+  else()
+    target_link_libraries(TerraPrimordia PRIVATE ${GLFW_ROOT}/lib/libglfw3.a dl pthread m)
+  endif()
+else()
+  find_package(glfw3 3.3 REQUIRED)
+  target_link_libraries(TerraPrimordia PRIVATE glfw)
+  if(NOT WIN32)
+    target_link_libraries(TerraPrimordia PRIVATE dl m)
+  endif()
+endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(TerraPrimordia PRIVATE Threads::Threads)
+
+if(WIN32)
+  if(MINGW)
+    # Fully static, windowed (no console) executable
+    target_link_options(TerraPrimordia PRIVATE -static -static-libgcc -static-libstdc++ -mwindows -Wl,--stack,8388608)
+  endif()
+  set_target_properties(TerraPrimordia PROPERTIES WIN32_EXECUTABLE ON)
+endif()

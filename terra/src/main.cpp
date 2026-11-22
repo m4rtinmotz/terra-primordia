@@ -1,0 +1,1196 @@
+// Terra Primordia - contemplative walk in an infinite, procedurally generated prehistoric world.
+// C++17 / OpenGL 3.3 core / GLFW. No external assets: everything is generated in code.
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <cmath>
+#include <string>
+#include <vector>
+#include <unordered_set>
+#include <algorithm>
+#include <chrono>
+#include <thread>
+#include <memory>
+#include <cctype>
+
+#include "gl.h"
+#include "mathx.h"
+#include "worldgen.h"
+#include "chunks.h"
+#include "species.h"
+#include "fauna.h"
+#include "render.h"
+#include "shaders.h"
+#include "settings.h"
+#include "ui.h"
+#include "audio.h"
+#include "structures.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
+extern FILE* gLogFile;
+static const char* SETTINGS_PATH = "terra_primordia_settings.ini";
+static const double REBASE_STEP = 4096.0;  // floating origin moves by multiples of this
+
+// ============================================================== atmosphere / time of day
+struct Atmos {
+  vec3 sunDir, moonDir, lightDir, lightCol, skyAmb, groundAmb, fogCol, zenith, sunGlow;
+  float fogDensity, mist, exposure, night, shadowStrength;
+};
+static vec3 srgbToLin(vec3 c) { return vec3(std::pow(c.x, 2.2f), std::pow(c.y, 2.2f), std::pow(c.z, 2.2f)); }
+
+static Atmos computeAtmos(float hours, const float* bw, float viewDist) {
+  Atmos a;
+  float ang = (hours - 6.0f) / 12.0f * PI;
+  a.sunDir = normalize(vec3(std::cos(ang) * 0.92f, std::sin(ang), 0.38f));
+  a.moonDir = normalize(vec3(-std::cos(ang) * 0.85f, -std::sin(ang) * 0.95f + 0.15f, -0.45f));
+  float e = a.sunDir.y;
+  struct Key { float e; vec3 zen, hor, sun, glow; };
+  static const Key K[] = {
+      {-1.00f, {0.018f, 0.024f, 0.060f}, {0.050f, 0.065f, 0.110f}, {0, 0, 0}, {0, 0, 0}},
+      {-0.25f, {0.020f, 0.028f, 0.070f}, {0.060f, 0.075f, 0.125f}, {0, 0, 0}, {0, 0, 0}},
+      {-0.08f, {0.070f, 0.090f, 0.220f}, {0.360f, 0.260f, 0.320f}, {0, 0, 0}, {0.40f, 0.14f, 0.06f}},
+      {0.00f, {0.180f, 0.290f, 0.540f}, {0.900f, 0.560f, 0.350f}, {1.0f, 0.45f, 0.20f}, {0.95f, 0.45f, 0.18f}},
+      {0.12f, {0.260f, 0.440f, 0.760f}, {0.860f, 0.740f, 0.620f}, {1.0f, 0.78f, 0.55f}, {0.70f, 0.45f, 0.22f}},
+      {0.35f, {0.240f, 0.460f, 0.840f}, {0.690f, 0.790f, 0.900f}, {1.0f, 0.95f, 0.86f}, {0.40f, 0.34f, 0.24f}},
+      {1.00f, {0.200f, 0.420f, 0.820f}, {0.630f, 0.770f, 0.920f}, {1.0f, 0.97f, 0.90f}, {0.32f, 0.30f, 0.22f}},
+  };
+  int n = sizeof(K) / sizeof(K[0]);
+  int k = 0;
+  while (k < n - 2 && e > K[k + 1].e) k++;
+  float t = clampf((e - K[k].e) / (K[k + 1].e - K[k].e), 0, 1);
+  t = t * t * (3 - 2 * t);
+  vec3 zen = lerp(K[k].zen, K[k + 1].zen, t), hor = lerp(K[k].hor, K[k + 1].hor, t);
+  vec3 sun = lerp(K[k].sun, K[k + 1].sun, t), glow = lerp(K[k].glow, K[k + 1].glow, t);
+  // biome ambience: warm dusty haze in dry lands, pale cold air in the tundra, humid green-grey in wetlands
+  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_CONIFER] * 0.3f;
+  float wet = bw[BI_MARSH] + bw[BI_JUNGLE] * 0.6f;
+  hor = lerp(hor, hor * vec3(1.08f, 0.98f, 0.86f), dry * 0.6f);
+  hor = lerp(hor, hor * vec3(0.95f, 1.0f, 1.07f) + vec3(0.03f), cold * 0.5f);
+  hor = lerp(hor, hor * vec3(0.94f, 1.0f, 0.95f), wet * 0.4f);
+  a.zenith = srgbToLin(zen);
+  a.fogCol = srgbToLin(hor);
+  a.sunGlow = srgbToLin(glow) * 1.4f;
+  a.night = 1.0f - smoothstepf(-0.22f, 0.02f, e);
+  float sunI = smoothstepf(-0.04f, 0.10f, e);
+  float moonI = smoothstepf(-0.04f, 0.12f, a.moonDir.y) * a.night;
+  if (e > -0.03f) {
+    a.lightDir = a.sunDir;
+    a.lightCol = srgbToLin(sun) * 3.0f * sunI;
+  } else {
+    a.lightDir = a.moonDir;
+    a.lightCol = srgbToLin(vec3(0.62f, 0.72f, 1.0f)) * 0.42f * moonI;
+  }
+  a.shadowStrength = e > -0.03f ? sunI : moonI * smoothstepf(-0.03f, -0.12f, e);
+  a.skyAmb = a.zenith * 0.9f + a.fogCol * 0.45f + vec3(0.020f, 0.026f, 0.050f) * a.night;
+  a.groundAmb = a.skyAmb * vec3(0.30f, 0.33f, 0.22f) + a.lightCol * 0.03f;
+  float dawn = std::exp(-std::pow((hours - 6.6f) / 1.4f, 2.0f)) + std::exp(-std::pow((hours - 18.6f) / 1.2f, 2.0f)) * 0.5f;
+  a.mist = 0.10f + 0.55f * dawn + 0.18f * a.night + wet * 0.30f + cold * 0.08f;
+  float base = 1.75f / std::max(viewDist, 200.0f);  // fog thick enough to hide the edge of the loaded world
+  a.fogDensity = lerpf(base, base * 1.35f, a.night) * (1.0f + dry * 0.15f) + a.mist * 0.0004f;
+  a.exposure = lerpf(1.0f, 2.1f, a.night);
+  return a;
+}
+
+// ============================================================== app state
+struct Options {
+  uint32_t seed = 0;
+  bool seedSet = false;
+  float startHour = 8.5f;
+  const char* screenshot = nullptr;
+  int frames = 0;
+  bool posSet = false;
+  double px = 0, pz = 0;
+  bool lookSet = false;
+  float yaw = 0, pitch = 0;
+  int width = 0, height = 0;
+  int msaa = -1;
+  bool fullscreen = false;
+  bool flyStart = false;
+  float flyHeight = 0;
+  int biome = -1;
+  bool site = false, dive = false, menu = false;
+  int preset = -1;
+  int peek = -1;
+  float fov = 0;
+  bool audio = false;
+};
+
+struct Player {
+  vec3 pos;  // feet, render-local frame
+  vec3 vel;
+  float yaw = 0, pitch = 0;
+  bool onGround = false, fly = false, swimming = false;
+  float bob = 0, bobAmt = 0, fovBoost = 0;
+};
+
+static GLFWwindow* gWin = nullptr;
+static bool gCaptured = false, gFirstMouse = true;
+static double gLastX = 0, gLastY = 0;
+static float gDX = 0, gDY = 0, gWheel = 0;
+static bool gClicked = false, gFocusLost = false;
+static bool gKeyPrev[GLFW_KEY_LAST + 1] = {};
+static bool gFullscreen = false;
+static int gWinX = 100, gWinY = 100, gWinW = 1280, gWinH = 720;
+
+static void setCapture(bool c) {
+  gCaptured = c;
+  glfwSetInputMode(gWin, GLFW_CURSOR, c ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+  if (glfwRawMouseMotionSupported()) glfwSetInputMode(gWin, GLFW_RAW_MOUSE_MOTION, c ? GLFW_TRUE : GLFW_FALSE);
+  gFirstMouse = true;
+}
+static void cursorCb(GLFWwindow*, double x, double y) {
+  if (!gCaptured) return;
+  if (gFirstMouse) { gLastX = x; gLastY = y; gFirstMouse = false; return; }
+  gDX += (float)(x - gLastX);
+  gDY += (float)(y - gLastY);
+  gLastX = x; gLastY = y;
+}
+static void mouseBtnCb(GLFWwindow*, int button, int action, int) {
+  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gClicked = true;
+}
+static void scrollCb(GLFWwindow*, double, double dy) { gWheel += (float)dy; }
+static void focusCb(GLFWwindow*, int focused) {
+  if (!focused) gFocusLost = true;
+}
+static bool pressed(int key) {
+  bool now = glfwGetKey(gWin, key) == GLFW_PRESS;
+  bool was = gKeyPrev[key];
+  gKeyPrev[key] = now;
+  return now && !was;
+}
+static bool down(int key) { return glfwGetKey(gWin, key) == GLFW_PRESS; }
+
+static void setFullscreen(bool on) {
+  if (on == gFullscreen) return;
+  GLFWmonitor* mon = glfwGetPrimaryMonitor();
+  if (on) {
+    glfwGetWindowPos(gWin, &gWinX, &gWinY);
+    glfwGetWindowSize(gWin, &gWinW, &gWinH);
+    const GLFWvidmode* vm = glfwGetVideoMode(mon);
+    glfwSetWindowMonitor(gWin, mon, 0, 0, vm->width, vm->height, vm->refreshRate);
+  } else {
+    glfwSetWindowMonitor(gWin, nullptr, gWinX, gWinY, gWinW, gWinH, 0);
+  }
+  gFullscreen = on;
+}
+
+// Deterministic start position: first comfortable dry spot on a spiral around the world origin.
+static void findStart(const WorldGen& g, double& sx, double& sz) {
+  for (int i = 0; i < 4000; i++) {
+    float a = i * 0.75f, r = 40.0f + i * 6.0f;
+    double x = std::cos(a) * r, z = std::sin(a) * r;
+    float w[BI_COUNT];
+    g.biomeWeights(x, z, w);
+    if (w[BI_MARSH] + w[BI_DESERT] > 0.5f) continue;
+    float h = g.heightSlow(x, z);
+    if (h < WATER_LEVEL + 1.5f || h > 70.0f) continue;
+    float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);
+    if (std::fabs(hx - h) > 1.2f || std::fabs(hz - h) > 1.2f) continue;
+    sx = x; sz = z;
+    return;
+  }
+  sx = 0; sz = 0;
+}
+
+static Options parseArgs(int argc, char** argv) {
+  Options o;
+  for (int i = 1; i < argc; i++) {
+    std::string a = argv[i];
+    auto next = [&](double def) { return i + 1 < argc ? std::atof(argv[++i]) : def; };
+    if (a == "--seed" && i + 1 < argc) { o.seed = (uint32_t)std::strtoul(argv[++i], nullptr, 10); o.seedSet = true; }
+    else if (a == "--time") o.startHour = (float)next(8.5);
+    else if (a == "--screenshot" && i + 1 < argc) o.screenshot = argv[++i];
+    else if (a == "--frames") o.frames = (int)next(60);
+    else if (a == "--pos") { o.px = next(0); o.pz = next(0); o.posSet = true; }
+    else if (a == "--look") { o.yaw = (float)next(0); o.pitch = (float)next(0); o.lookSet = true; }
+    else if (a == "--size") { o.width = (int)next(1280); o.height = (int)next(720); }
+    else if (a == "--nomsaa") o.msaa = 0;
+    else if (a == "--fullscreen") o.fullscreen = true;
+    else if (a == "--fly") { o.flyStart = true; o.flyHeight = (float)next(60); }
+    else if (a == "--biome") o.biome = (int)next(0);
+    else if (a == "--site") o.site = true;
+    else if (a == "--dive") o.dive = true;
+    else if (a == "--menu") o.menu = true;
+    else if (a == "--preset") o.preset = (int)next(2);
+    else if (a == "--peek") o.peek = (int)next(0);
+    else if (a == "--fov") o.fov = (float)next(75);
+    else if (a == "--audio") o.audio = true;
+  }
+  return o;
+}
+
+static TpGLProc getProc(const char* name) { return (TpGLProc)glfwGetProcAddress(name); }
+static void glfwErr(int code, const char* desc) { logf("GLFW error %d: %s\n", code, desc); }
+
+// ============================================================== rendering of the streamed world
+struct VisChunk { Chunk* c; vec3 off; float dist; };
+
+struct WorldRenderer {
+  GLuint terrainIbo[4] = {0, 0, 0, 0};
+  int terrainCount[4] = {0, 0, 0, 0};
+  GLuint speciesVao[NSPECIES][3];
+  GpuMesh speciesMesh[NSPECIES][3];
+  GLuint grassVao = 0;
+  GpuMesh grassMesh;
+
+  void init(uint32_t seed) {
+    auto gidx = [](int i, int j) { return (uint32_t)(j * CV + i); };
+    auto sidx = [](int side, int t) { return (uint32_t)(CV * CV + side * CV + t); };
+    for (int l = 0; l < 4; l++) {
+      int s = 1 << l;
+      std::vector<uint32_t> idx;
+      for (int j = 0; j < CHUNK_CELLS; j += s)
+        for (int i = 0; i < CHUNK_CELLS; i += s) {
+          uint32_t a = gidx(i, j), b = gidx(i + s, j), c = gidx(i, j + s), d = gidx(i + s, j + s);
+          idx.insert(idx.end(), {a, c, d, a, d, b});
+        }
+      for (int t = 0; t < CHUNK_CELLS; t += s) {
+        uint32_t e[4][2] = {{gidx(t, 0), gidx(t + s, 0)}, {gidx(t, CHUNK_CELLS), gidx(t + s, CHUNK_CELLS)},
+                            {gidx(0, t), gidx(0, t + s)}, {gidx(CHUNK_CELLS, t), gidx(CHUNK_CELLS, t + s)}};
+        for (int side = 0; side < 4; side++) {
+          uint32_t s0 = sidx(side, t), s1 = sidx(side, t + s);
+          idx.insert(idx.end(), {e[side][0], e[side][1], s1, e[side][0], s1, s0});
+        }
+      }
+      glGenBuffers(1, &terrainIbo[l]);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrainIbo[l]);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
+      terrainCount[l] = (int)idx.size();
+    }
+    for (int s = 0; s < NSPECIES; s++)
+      for (int l = 0; l < 3; l++) {
+        speciesMesh[s][l] = uploadMesh(buildSpeciesMesh(s, l, seed));
+        speciesVao[s][l] = makeVegVao(speciesMesh[s][l]);
+      }
+    grassMesh = uploadMesh(buildSpecies(SP_GRASS, 0, seed));
+    grassVao = makeVegVao(grassMesh);
+  }
+
+  static float aabbDist(const float* mn, const float* mx, vec3 off, vec3 from) {
+    float dx = std::max(std::max(mn[0] + off.x - from.x, from.x - (mx[0] + off.x)), 0.0f);
+    float dz = std::max(std::max(mn[2] + off.z - from.z, from.z - (mx[2] + off.z)), 0.0f);
+    return std::sqrt(dx * dx + dz * dz);
+  }
+
+  void drawTerrain(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, vec3 from, float maxDist, int minLod) {
+    for (const VisChunk& v : vis) {
+      const ChunkCPU& d = *v.c->cpu;
+      vec3 mn = v.off + vec3(0, d.minH - 6.0f, 0), mx = v.off + vec3(CHUNK_SIZE, d.maxH, CHUNK_SIZE);
+      float dx = std::max(std::max(mn.x - from.x, from.x - mx.x), 0.0f), dz = std::max(std::max(mn.z - from.z, from.z - mx.z), 0.0f);
+      float dd = std::sqrt(dx * dx + dz * dz);
+      if (dd > maxDist || !f.aabbVisible(mn, mx)) continue;
+      int l = dd < 180.f ? 0 : (dd < 420.f ? 1 : (dd < 800.f ? 2 : 3));
+      l = std::max(l, minLod);
+      p.v3("uOffset", v.off);
+      glBindVertexArray(v.c->tvao);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrainIbo[l]);
+      glDrawElements(GL_TRIANGLES, terrainCount[l], GL_UNSIGNED_INT, (void*)0);
+    }
+  }
+
+  // shadow: shadowLod is the minimum LOD used for the cascade
+  // cascade: -1 for the main pass, else the shadow cascade index
+  void drawVegetation(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, vec3 from, float viewDist, int cascade,
+                      int shadowLod, float shadowMax) {
+    bool shadow = cascade >= 0;
+    float viewScale = viewDist / 1100.0f;
+    for (int s = 0; s < NSPECIES; s++) {
+      const SpeciesDef& def = speciesDef(s);
+      if (s == SP_GRASS) continue;
+      if (shadow && !def.castShadow) continue;
+      if (shadow && cascade > 0 && def.small) continue;  // small casters only matter in the nearest cascade
+      float maxD = shadow ? shadowMax
+                 : def.small ? def.drawDist * std::min(1.0f, 0.6f + 0.4f * viewScale)
+                             : std::min(def.drawDist * std::max(viewScale, 0.6f), viewDist);
+      p.f1("uFadeFar", (!shadow && def.small) ? maxD : 0.0f);
+      p.f1("uSway", def.sway);
+      p.f1("uSSS", def.sss);
+      int bound = -1;
+      for (const VisChunk& v : vis) {
+        const ChunkCPU& d = *v.c->cpu;
+        const SubRange* R = d.ranges[s];
+        int total = v.c->spTotal[s];
+        if (!total) continue;
+        if (v.dist > maxD + 100.0f) continue;
+        bool perSub = def.small || (shadow ? cascade == 0 : v.dist < 140.0f);
+        auto draw = [&](int start, int count, float d) {
+          int lod = d > def.lodDist * 2.0f ? 2 : (d > def.lodDist ? 1 : 0);
+          if (shadow) lod = std::max(lod, shadowLod);
+          if (lod != bound) {
+            glBindVertexArray(speciesVao[s][lod]);
+            bound = lod;
+          }
+          glBindBuffer(GL_ARRAY_BUFFER, v.c->vegVbo);
+          size_t off = (size_t)start * sizeof(VegInstance);
+          glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)off);
+          glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)(off + 16));
+          glDrawElementsInstanced(GL_TRIANGLES, speciesMesh[s][lod].count, GL_UNSIGNED_INT, (void*)0, count);
+        };
+        p.v3("uOffset", v.off);
+        if (perSub) {
+          for (int b = 0; b < NSUBC; b++) {
+            int cnt = v.c->drawCount[s][b];
+            if (!cnt) continue;
+            float d = aabbDist(R[b].mn, R[b].mx, v.off, from);
+            if (d > maxD) continue;
+            vec3 mn = v.off + vec3(R[b].mn[0], R[b].mn[1], R[b].mn[2]), mx = v.off + vec3(R[b].mx[0], R[b].mx[1], R[b].mx[2]);
+            if (!f.aabbVisible(mn, mx)) continue;
+            draw(R[b].start, cnt, d);
+          }
+        } else {
+          // whole chunk in one draw (all sub-cells are contiguous for non-thinned species)
+          const float* mnA = v.c->spMn[s];
+          const float* mxA = v.c->spMx[s];
+          float d = aabbDist(mnA, mxA, v.off, from);
+          if (d > maxD) continue;
+          if (!f.aabbVisible(v.off + vec3(mnA[0], mnA[1], mnA[2]), v.off + vec3(mxA[0], mxA[1], mxA[2]))) continue;
+          draw(R[0].start, total, d);
+        }
+      }
+    }
+  }
+
+  void drawStructures(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, vec3 from, float maxDist) {
+    p.f1("uFadeFar", 0.0f);
+    p.f1("uSway", 0.12f);
+    p.f1("uSSS", 0.25f);
+    for (const VisChunk& v : vis)
+      for (const GpuStruct& g : v.c->structs) {
+        if (aabbDist(g.mn, g.mx, v.off, from) > maxDist) continue;
+        if (!f.aabbVisible(v.off + vec3(g.mn[0], g.mn[1], g.mn[2]), v.off + vec3(g.mx[0], g.mx[1], g.mx[2]))) continue;
+        p.v3("uOffset", v.off);
+        glBindVertexArray(g.vao);
+        glDrawElementsInstanced(GL_TRIANGLES, g.count, GL_UNSIGNED_INT, (void*)0, 1);
+      }
+  }
+
+  void drawGrass(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, vec3 eye, float radius) {
+    if (radius <= 0) return;
+    p.f1("uFadeFar", radius);
+    p.f1("uSway", 0.25f);
+    p.f1("uSSS", 0.6f);
+    glBindVertexArray(grassVao);
+    for (const VisChunk& v : vis) {
+      if (v.c->grassState != 3 || !v.c->grassVbo || v.dist > radius) continue;
+      p.v3("uOffset", v.off);
+      glBindBuffer(GL_ARRAY_BUFFER, v.c->grassVbo);
+      for (int b = 0; b < NSUBC; b++) {
+        const SubRange& R = v.c->grass->ranges[b];
+        if (!R.count) continue;
+        if (aabbDist(R.mn, R.mx, v.off, eye) > radius) continue;
+        if (!f.aabbVisible(v.off + vec3(R.mn[0], R.mn[1], R.mn[2]), v.off + vec3(R.mx[0], R.mx[1], R.mx[2]))) continue;
+        size_t off = (size_t)R.start * sizeof(VegInstance);
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)off);
+        glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)(off + 16));
+        glDrawElementsInstanced(GL_TRIANGLES, grassMesh.count, GL_UNSIGNED_INT, (void*)0, R.count);
+      }
+    }
+  }
+
+  void drawWater(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, float maxDist) {
+    for (const VisChunk& v : vis) {
+      if (!v.c->wcount || v.dist > maxDist) continue;
+      const ChunkCPU& d = *v.c->cpu;
+      vec3 mn = v.off + vec3(-40, std::min(d.minH, WATER_LEVEL) - 1.0f, -40), mx = v.off + vec3(CHUNK_SIZE + 40, d.maxH + 1.0f, CHUNK_SIZE + 40);
+      if (!f.aabbVisible(mn, mx)) continue;
+      p.v3("uOffset", v.off);
+      glBindVertexArray(v.c->wvao);
+      glDrawArrays(GL_TRIANGLES, 0, v.c->wcount);
+    }
+  }
+};
+
+// ============================================================== main
+int main(int argc, char** argv) {
+  gLogFile = fopen("terra_primordia_log.txt", "w");
+  Options opt = parseArgs(argc, argv);
+  bool testMode = opt.screenshot != nullptr;
+  if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
+  logf("Terra Primordia v2 - seed %u\n", opt.seed);
+
+  Settings S;
+  bool settingsLoaded = !testMode && loadSettings(S, SETTINGS_PATH);
+  if (opt.preset >= 0) applyPreset(S, opt.preset);
+  if (opt.msaa >= 0) S.msaa = opt.msaa;
+  if (opt.fullscreen) S.fullscreen = true;
+  if (opt.fov > 0) S.fov = opt.fov;
+  clampSettings(S);
+
+  glfwSetErrorCallback(glfwErr);
+  if (!glfwInit()) fatal("Impossible d'initialiser GLFW.");
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+  glfwWindowHint(GLFW_SAMPLES, 0);  // anti-aliasing happens in an off-screen MSAA target
+  glfwWindowHint(GLFW_DEPTH_BITS, 24);
+  int ww = opt.width, wh = opt.height;
+  GLFWmonitor* mon = glfwGetPrimaryMonitor();
+  const GLFWvidmode* vm = mon ? glfwGetVideoMode(mon) : nullptr;
+  if (!ww || !wh) {
+    ww = vm ? (int)(vm->width * 0.8f) : 1280;
+    wh = vm ? (int)(vm->height * 0.8f) : 720;
+    if (!testMode) glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);
+  }
+  if (testMode) glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+  gWin = glfwCreateWindow(ww, wh, "Terra Primordia", nullptr, nullptr);
+  if (!gWin) fatal("Impossible de creer une fenetre OpenGL 3.3.\nVerifiez que les pilotes de la carte graphique sont a jour.");
+  glfwMakeContextCurrent(gWin);
+  const char* missing = tpLoadGL(getProc);
+  if (missing[0]) fatal(std::string("Fonction OpenGL manquante : ") + missing);
+  logf("GL_VENDOR: %s\nGL_RENDERER: %s\nGL_VERSION: %s\n", (const char*)glGetString(GL_VENDOR),
+       (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
+  if (!settingsLoaded && !testMode && opt.preset < 0) {
+    // first launch: pick a preset that suits the GPU (integrated / software -> Moyen or Faible)
+    std::string r = (const char*)glGetString(GL_RENDERER);
+    std::string v = (const char*)glGetString(GL_VENDOR);
+    for (auto& ch : r) ch = (char)std::tolower((unsigned char)ch);
+    for (auto& ch : v) ch = (char)std::tolower((unsigned char)ch);
+    int preset = PRESET_HIGH;
+    if (r.find("llvmpipe") != std::string::npos || r.find("basic render") != std::string::npos ||
+        r.find("software") != std::string::npos)
+      preset = PRESET_LOW;
+    else if (v.find("intel") != std::string::npos || r.find("intel") != std::string::npos ||
+             r.find("radeon(tm) graphics") != std::string::npos || r.find("vega") != std::string::npos ||
+             r.find("uhd") != std::string::npos || r.find("iris") != std::string::npos)
+      preset = PRESET_MEDIUM;
+    applyPreset(S, preset);
+    if (opt.msaa >= 0) S.msaa = opt.msaa;
+    clampSettings(S);
+    if (!testMode) saveSettings(S, SETTINGS_PATH);
+    logf("first launch: preset %d for '%s'\n", preset, r.c_str());
+  }
+  glfwSetCursorPosCallback(gWin, cursorCb);
+  glfwSetMouseButtonCallback(gWin, mouseBtnCb);
+  glfwSetScrollCallback(gWin, scrollCb);
+  glfwSetWindowFocusCallback(gWin, focusCb);
+  glfwSwapInterval(testMode ? 0 : (S.vsync ? 1 : 0));
+  if (S.fullscreen) setFullscreen(true);
+
+  Ui ui;
+  if (!ui.init()) fatal("Impossible d'initialiser l'interface.");
+  SettingsMenu menu;
+
+  // audio is optional: the game runs silently without a device
+  bool audioOk = (!testMode || opt.audio) && audio::init();
+  if (audioOk) audio::setMasterVolume(S.volume);
+  logf("audio: %s\n", audioOk ? "ok" : "off");
+
+  // ---------------------------------------------------- world
+  WorldGen gen;
+  gen.init(opt.seed);
+  double startX = opt.px, startZ = opt.pz;
+  if (!opt.posSet) findStart(gen, startX, startZ);
+  if (opt.biome >= 0 && opt.biome < BI_COUNT) {  // test helper: go to a spot dominated by that biome
+    for (int i = 0; i < 20000; i++) {
+      float a = i * 0.61f, r = 100.0f + i * 9.0f;
+      double x = startX + std::cos(a) * r, z = startZ + std::sin(a) * r;
+      float w[BI_COUNT];
+      gen.biomeWeights(x, z, w);
+      if (w[opt.biome] < 0.85f) continue;
+      if (gen.heightSlow(x, z) < WATER_LEVEL + 1.0f) continue;
+      startX = x; startZ = z;
+      break;
+    }
+  }
+  bool hasSite = false;
+  StructureSite site{};
+  if (opt.site) {  // test helper: nearest structure
+    double best = 1e30;
+    int64_t rx0 = structRegionOf(startX), rz0 = structRegionOf(startZ);
+    for (int64_t rz = rz0 - 6; rz <= rz0 + 6; rz++)
+      for (int64_t rx = rx0 - 6; rx <= rx0 + 6; rx++) {
+        StructureSite s;
+        if (!gen.siteForRegion(rx, rz, s)) continue;
+        double d = (s.x - startX) * (s.x - startX) + (s.z - startZ) * (s.z - startZ);
+        if (d < best) { best = d; site = s; hasSite = true; }
+      }
+    if (hasSite) {
+      float back = site.radius + 14.0f;
+      startX = site.x - back * 0.7;
+      startZ = site.z - back * 0.7;
+      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES_FR[site.type], site.x, site.z);
+    }
+  }
+  double originX = std::floor(startX / REBASE_STEP) * REBASE_STEP, originZ = std::floor(startZ / REBASE_STEP) * REBASE_STEP;
+
+  ChunkManager cm;
+  unsigned hw = std::thread::hardware_concurrency();
+  int nThreads = (int)std::max(1u, std::min(6u, hw > 2 ? hw - 2 : 1u));
+  cm.init(&gen, nThreads);
+  cm.vegDensity = S.vegDensity;
+
+  WorldRenderer wr;
+  wr.init(opt.seed);
+  CreatureGpu creGpu[CR_COUNT];
+  for (int t = 0; t < CR_COUNT; t++) creGpu[t].init(buildCreature(t, opt.seed));
+  Particles particles;
+  particles.init();
+  Shadows shadows;
+  shadows.create(S.shadowQuality);
+  SceneTargets scene;
+  GLuint emptyVao;
+  glGenVertexArrays(1, &emptyVao);
+
+  Program pTerrain = makeProgram(SH_TERRAIN_VS, SH_TERRAIN_FS, false, "terrain");
+  Program pTerrainS = makeProgram(SH_TERRAIN_VS, SH_TERRAIN_FS, true, "terrain_shadow");
+  Program pVeg = makeProgram(SH_VEG_VS, SH_VEG_FS, false, "vegetation");
+  Program pVegS = makeProgram(SH_VEG_VS, SH_VEG_FS, true, "vegetation_shadow");
+  Program pCre = makeProgram(SH_CREATURE_VS, SH_CREATURE_FS, false, "creature");
+  Program pCreS = makeProgram(SH_CREATURE_VS, SH_CREATURE_FS, true, "creature_shadow");
+  Program pWater = makeProgram(SH_WATER_VS, SH_WATER_FS, false, "water");
+  Program pSky = makeProgram(SH_SKY_VS, SH_SKY_FS, false, "sky");
+  Program pPart = makeProgram(SH_PART_VS, SH_PART_FS, false, "particles");
+  Program pPost = makeProgram(SH_POST_VS, SH_POST_FS, false, "post", false);
+  Program* allProgs[] = {&pTerrain, &pTerrainS, &pVeg, &pVegS, &pCre, &pCreS, &pWater, &pSky, &pPart};
+  for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); }
+  pPost.use();
+  pPost.i1("uScene", 2);
+
+  // ---------------------------------------------------- loading screen until the surroundings exist
+  auto frameSize = [&](int& w, int& h) { glfwGetFramebufferSize(gWin, &w, &h); };
+  {
+    auto t0 = std::chrono::steady_clock::now();
+    int lf = 0;
+    while (!glfwWindowShouldClose(gWin)) {
+      cm.update(startX, startZ, S.viewDistance + 64.0f, S.grassDistance, 24);
+      if (cm.ready(startX, startZ, 300.0f) && lf > 2) break;
+      int fw, fh;
+      frameSize(fw, fh);
+      if (fw > 0 && fh > 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, fw, fh);
+        glClearColor(0.42f, 0.50f, 0.52f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        float sc = fh / 900.0f;
+        ui.begin(fw, fh, sc);
+        const char* title = "Terra Primordia";
+        float ts = 64 * sc;
+        ui.text((fw - ui.textWidth(title, ts)) * 0.5f, fh * 0.40f, title, ts, 0.95f, 0.93f, 0.85f, 1);
+        char buf[160];
+        int dots = (lf / 10) % 4;
+        snprintf(buf, sizeof buf, "Naissance du monde%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
+        float bs = 24 * sc;
+        ui.text((fw - ui.textWidth("Naissance du monde...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
+        snprintf(buf, sizeof buf, "graine %u", opt.seed);
+        ui.text((fw - ui.textWidth(buf, 16 * sc)) * 0.5f, fh * 0.58f, buf, 16 * sc, 0.8f, 0.8f, 0.75f, 0.6f);
+        ui.end();
+        glfwSwapBuffers(gWin);
+      }
+      glfwPollEvents();
+      lf++;
+      if (!testMode) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    logf("world ready in %.2fs (%zu chunks)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), cm.chunks.size());
+  }
+
+  // ---------------------------------------------------- player
+  Player pl;
+  auto groundL = [&](float x, float z) { return cm.height(originX + x, originZ + z); };
+  auto waterL = [&](float x, float z) { return cm.waterLevelAt(originX + x, originZ + z); };
+  pl.pos = vec3((float)(startX - originX), 0, (float)(startZ - originZ));
+  pl.pos.y = groundL(pl.pos.x, pl.pos.z);
+  if (opt.lookSet) { pl.yaw = opt.yaw * PI / 180.0f; pl.pitch = opt.pitch * PI / 180.0f; }
+  else {
+    float bestH = 1e9f;  // face the most open view
+    for (int k = 0; k < 16; k++) {
+      float a = k * PI / 8, hs = 0;
+      for (int d = 1; d <= 6; d++) hs += groundL(pl.pos.x + std::cos(a) * d * 40, pl.pos.z + std::sin(a) * d * 40);
+      if (hs < bestH) { bestH = hs; pl.yaw = a; }
+    }
+    pl.pitch = -0.05f;
+  }
+  if (hasSite) {
+    vec3 to((float)(site.x - originX) - pl.pos.x, 0, (float)(site.z - originZ) - pl.pos.z);
+    pl.yaw = std::atan2(to.z, to.x);
+    pl.pitch = -0.12f;
+  }
+  if (opt.dive) {  // test helper: nearest deep water, 2.5 m under the surface
+    for (int i = 0; i < 6000; i++) {
+      float a = i * 0.61f, r = 10.0f + i * 2.0f;
+      float x = pl.pos.x + std::cos(a) * r, z = pl.pos.z + std::sin(a) * r;
+      float wl = waterL(x, z), g = groundL(x, z);
+      if (wl - g < 2.3f) continue;
+      pl.pos = vec3(x, std::max(g + 0.1f, wl - 1.1f - 1.7f), z);
+      pl.swimming = true;
+      break;
+    }
+  }
+  if (opt.flyStart) { pl.fly = true; pl.pos.y += opt.flyHeight; }
+
+  Fauna fauna;
+  fauna.originX = originX;
+  fauna.originZ = originZ;
+  fauna.init(&cm, opt.seed);
+  fauna.playerPos = pl.pos;
+  if (opt.peek >= 0 && opt.peek < CR_COUNT) {
+    for (int i = 0; i < 60; i++) fauna.update(1.0f / 30.0f, pl.pos, vec3(1, 0, 0), 0.0f);
+    float best = 1e9f;
+    vec3 tgt = pl.pos;
+    for (const auto& c : fauna.inst[opt.peek]) {
+      float d = length(vec3(c.x, 0, c.z) - vec3(pl.pos.x, 0, pl.pos.z));
+      if (d < best) { best = d; tgt = vec3(c.x, c.y, c.z); }
+    }
+    if (best < 1e8f) {
+      const CreatureParams& P = creatureParams(opt.peek);
+      float dist = P.flying ? 4.0f : std::max(5.0f, P.flee + 3.0f);
+      if (opt.peek == CR_SAUROPOD || opt.peek == CR_MAMMOTH) dist = 40.0f;
+      if (opt.peek == CR_BIRD || opt.peek == CR_PTERO) dist = 0;
+      vec3 dir = normalize(vec3(pl.pos.x - tgt.x, 0, pl.pos.z - tgt.z));
+      if (dist > 0) { pl.pos = tgt + dir * dist; pl.pos.y = groundL(pl.pos.x, pl.pos.z); }
+      vec3 to = tgt + vec3(0, 0.4f, 0) - (pl.pos + vec3(0, 1.7f, 0));
+      pl.yaw = std::atan2(to.z, to.x);
+      pl.pitch = std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
+      logf("peek: type %d at %.1f m\n", opt.peek, length(to));
+    } else logf("peek: no creature of type %d nearby\n", opt.peek);
+  }
+
+  float hours = opt.startHour;
+  const float timeRate = 24.0f / (20.0f * 60.0f);  // a full day lasts 20 minutes
+  bool timePaused = false;
+  double simTime = 0, lastT = glfwGetTime();
+  int frame = 0;
+  double fpsAccum = 0;
+  int fpsFrames = 0;
+  float fps = 0;
+  if (!testMode) setCapture(true);
+  if (opt.menu) { menu.open(); setCapture(false); }
+  float smoothBiome[BI_COUNT];
+  cm.biome(originX + pl.pos.x, originZ + pl.pos.z, smoothBiome);
+  std::string noteText;
+  float noteTime = -100;
+  int shownBiome = -1, candBiome = -1;
+  float candTime = 0;
+  std::unordered_set<uint64_t> seenSites;
+  float helpTimer = testMode ? 0.0f : 14.0f;
+  bool wasUnder = false, wasOnGround = true;
+  float lastVelY = 0;
+  int lastFlee = 0;
+  float fleeCooldown = 0;
+
+  while (!glfwWindowShouldClose(gWin)) {
+    double now = glfwGetTime();
+    float dt = (float)(now - lastT);
+    lastT = now;
+    if (testMode) dt = 1.0f / 30.0f;
+    dt = std::min(dt, 0.1f);
+    fpsAccum += dt; fpsFrames++;
+    if (fpsAccum > 0.5) { fps = (float)(fpsFrames / fpsAccum); fpsAccum = 0; fpsFrames = 0; }
+    gDX = gDY = 0;
+    gWheel = 0;
+    gClicked = false;
+    glfwPollEvents();
+    int fbw, fbh;
+    frameSize(fbw, fbh);
+    if (fbw <= 0 || fbh <= 0) { glfwWaitEvents(); continue; }
+
+    // ---------------------------------------------------- menu & input
+    bool escP = pressed(GLFW_KEY_ESCAPE);
+    if (gFocusLost) {
+      gFocusLost = false;
+      if (!menu.isOpen() && !testMode) { menu.open(); setCapture(false); }
+    }
+    if (menu.isOpen()) {
+      UiInput in;
+      double mx, my;
+      glfwGetCursorPos(gWin, &mx, &my);
+      int winW, winH;
+      glfwGetWindowSize(gWin, &winW, &winH);
+      in.mx = mx * fbw / std::max(1, winW);
+      in.my = my * fbh / std::max(1, winH);
+      in.mouseDown = glfwGetMouseButton(gWin, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+      in.clicked = gClicked;
+      in.wheel = gWheel;
+      in.up = pressed(GLFW_KEY_UP) | pressed(GLFW_KEY_W);
+      in.down = pressed(GLFW_KEY_DOWN) | pressed(GLFW_KEY_S);
+      in.left = pressed(GLFW_KEY_LEFT) | pressed(GLFW_KEY_A);
+      in.right = pressed(GLFW_KEY_RIGHT) | pressed(GLFW_KEY_D);
+      in.enter = pressed(GLFW_KEY_ENTER) | pressed(GLFW_KEY_KP_ENTER) | pressed(GLFW_KEY_SPACE);
+      in.back = escP;
+      in.fbw = fbw; in.fbh = fbh;
+      unsigned changed = 0;
+      int prevSel = menu.selection();
+      MenuAction act = menu.update(in, S, changed);
+      if (audioOk && menu.selection() != prevSel) audio::event(AE_MENU_MOVE);
+      if (audioOk && (changed || in.clicked || in.enter)) audio::event(AE_MENU_SELECT);
+      if (changed) {
+        if (changed & CH_SHADOWS) shadows.create(S.shadowQuality);
+        if (changed & CH_VEG) cm.vegDensity = S.vegDensity;
+        if (changed & CH_MSAA) scene.destroy();
+        if (changed & CH_VSYNC) glfwSwapInterval(S.vsync ? 1 : 0);
+        if ((changed & CH_VOLUME) && audioOk) audio::setMasterVolume(S.volume);
+        if (changed & CH_FULLSCREEN) setFullscreen(S.fullscreen);
+        if (!testMode) saveSettings(S, SETTINGS_PATH);
+      }
+      if (act == MA_RESUME) { menu.close(); setCapture(true); }
+      if (act == MA_QUIT) glfwSetWindowShouldClose(gWin, 1);
+    } else {
+      if (escP && !testMode) { menu.open(); setCapture(false); }
+      if (gClicked && !gCaptured && !testMode) setCapture(true);
+    }
+    bool paused = menu.isOpen();
+    if (!paused) {
+      if (pressed(GLFW_KEY_F11)) { S.fullscreen = !S.fullscreen; setFullscreen(S.fullscreen); if (!testMode) saveSettings(S, SETTINGS_PATH); }
+      if (pressed(GLFW_KEY_F)) { pl.fly = !pl.fly; pl.vel = vec3(0); }
+      if (pressed(GLFW_KEY_P)) timePaused = !timePaused;
+    }
+    bool shotKey = pressed(GLFW_KEY_F12);
+    if (!paused) {
+      simTime += dt;
+      float timeMul = down(GLFW_KEY_T) ? 60.0f : (down(GLFW_KEY_R) ? -60.0f : 0.0f);
+      hours += dt * timeRate * ((timePaused ? 0.0f : 1.0f) + timeMul);
+      hours = std::fmod(hours + 24.0f, 24.0f);
+      if (gCaptured) {
+        float sens = 0.0022f * S.mouseSens;
+        pl.yaw += gDX * sens;
+        pl.pitch -= gDY * sens * (S.invertY ? -1.0f : 1.0f);
+        pl.pitch = clampf(pl.pitch, -1.53f, 1.53f);
+      }
+    }
+    if (helpTimer > 0 && !paused) helpTimer -= dt;
+
+    // ---------------------------------------------------- player physics
+    bool ctl = (gCaptured || testMode) && !paused;
+    float ground = groundL(pl.pos.x, pl.pos.z);
+    float wl = waterL(pl.pos.x, pl.pos.z);
+    bool runKey = ctl && (down(GLFW_KEY_LEFT_SHIFT) || down(GLFW_KEY_RIGHT_SHIFT));
+    if (!paused) {
+      vec3 fwd(std::cos(pl.yaw), 0, std::sin(pl.yaw));
+      vec3 right(-fwd.z, 0, fwd.x);
+      vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
+      bool kF = ctl && (down(GLFW_KEY_W) || down(GLFW_KEY_UP)), kB = ctl && (down(GLFW_KEY_S) || down(GLFW_KEY_DOWN));
+      bool kR = ctl && (down(GLFW_KEY_D) || down(GLFW_KEY_RIGHT)), kL = ctl && (down(GLFW_KEY_A) || down(GLFW_KEY_LEFT));
+      bool kUp = ctl && down(GLFW_KEY_SPACE), kDown = ctl && (down(GLFW_KEY_C) || down(GLFW_KEY_LEFT_CONTROL));
+      bool run = runKey;
+      if (pl.fly) {
+        vec3 w3 = look * ((kF ? 1.f : 0.f) - (kB ? 1.f : 0.f)) + right * ((kR ? 1.f : 0.f) - (kL ? 1.f : 0.f));
+        if (kUp) w3.y += 1;
+        if (kDown) w3.y -= 1;
+        float sp = run ? 60.0f : 18.0f;
+        vec3 target = (length(w3) > 0 ? normalize(w3) : vec3(0)) * sp;
+        pl.vel = lerp(pl.vel, target, std::min(1.0f, dt * 5.0f));
+        pl.pos += pl.vel * dt;
+        pl.pos.y = std::max(pl.pos.y, std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL - 1.0f) + 0.3f);
+        pl.pos.y = std::min(pl.pos.y, 600.0f);
+        pl.onGround = false;
+        pl.swimming = false;
+      } else {
+        bool deep = wl > ground + 1.3f;
+        bool wasSwim = pl.swimming;
+        pl.swimming = deep && pl.pos.y < wl - 1.15f;
+        if (pl.swimming) {
+          // swim in 3D: forward follows the gaze (look down to dive), Space rises, C/Ctrl sinks
+          if (!wasSwim) {
+            if (pl.vel.y < -3.0f && audioOk) audio::event(AE_SPLASH);
+            pl.vel.y = std::max(pl.vel.y * 0.3f, -1.5f);
+          }
+          vec3 w3 = look * ((kF ? 1.f : 0.f) - (kB ? 1.f : 0.f)) + right * ((kR ? 1.f : 0.f) - (kL ? 1.f : 0.f));
+          if (kUp) w3.y += 1;
+          if (kDown) w3.y -= 1;
+          float sp = run ? 3.4f : 2.1f;
+          vec3 target = (length(w3) > 0 ? normalize(w3) : vec3(0)) * sp;
+          pl.vel = lerp(pl.vel, target, std::min(1.0f, dt * 2.5f));
+          if (!kDown && w3.y <= 0.01f && !(kF && look.y < -0.2f)) pl.vel.y += 1.6f * dt;  // gentle buoyancy
+          pl.pos += pl.vel * dt;
+          float maxFeet = wl - 1.45f;  // head just above the surface
+          if (pl.pos.y > maxFeet) { pl.pos.y = maxFeet; pl.vel.y = std::min(pl.vel.y, 0.0f); }
+          double ax = originX + pl.pos.x, az = originZ + pl.pos.z;
+          cm.resolveCollision(ax, az, 0.35f);
+          pl.pos.x = (float)(ax - originX); pl.pos.z = (float)(az - originZ);
+          ground = groundL(pl.pos.x, pl.pos.z);
+          if (pl.pos.y < ground) { pl.pos.y = ground; pl.vel.y = std::max(pl.vel.y, 0.0f); }
+          pl.onGround = false;
+        } else {
+          vec3 wish = fwd * ((kF ? 1.f : 0.f) - (kB ? 1.f : 0.f)) + right * ((kR ? 1.f : 0.f) - (kL ? 1.f : 0.f));
+          if (length(wish) > 0) wish = normalize(wish);
+          float speed = run ? 9.0f : 4.3f;
+          if (wl > pl.pos.y + 0.3f) speed *= 0.6f;  // wading
+          vec3 target = wish * speed;
+          float accel = pl.onGround ? 10.0f : 2.0f;
+          pl.vel.x += (target.x - pl.vel.x) * std::min(1.0f, dt * accel);
+          pl.vel.z += (target.z - pl.vel.z) * std::min(1.0f, dt * accel);
+          vec3 np = pl.pos + vec3(pl.vel.x, 0, pl.vel.z) * dt;
+          float nh = groundL(np.x, np.z);
+          float step = length(vec3(pl.vel.x, 0, pl.vel.z)) * dt;
+          if (pl.onGround && step > 1e-4f && (nh - ground) / step > 1.6f) {
+            pl.vel.x *= 0.2f; pl.vel.z *= 0.2f;
+            np = pl.pos + vec3(pl.vel.x, 0, pl.vel.z) * dt;
+          }
+          pl.pos.x = np.x; pl.pos.z = np.z;
+          if (pl.onGround && kUp) {
+            pl.vel.y = 6.5f;
+            pl.onGround = false;
+            if (audioOk) audio::event(AE_JUMP);
+          }
+          pl.vel.y -= 20.0f * dt;
+          pl.pos.y += pl.vel.y * dt;
+          double ax = originX + pl.pos.x, az = originZ + pl.pos.z;
+          cm.resolveCollision(ax, az, 0.35f);
+          pl.pos.x = (float)(ax - originX); pl.pos.z = (float)(az - originZ);
+          ground = groundL(pl.pos.x, pl.pos.z);
+          if (pl.pos.y <= ground) {
+            if (!wasOnGround && lastVelY < -7.0f && audioOk) audio::event(wl > ground + 0.3f ? AE_SPLASH : AE_LAND);
+            pl.pos.y = ground;
+            if (pl.vel.y < 0) pl.vel.y = 0;
+            pl.onGround = true;
+          } else if (pl.pos.y > ground + 0.25f || pl.vel.y > 0) {
+            pl.onGround = false;
+          } else if (pl.onGround) {
+            pl.pos.y = ground;
+          }
+        }
+      }
+      wasOnGround = pl.onGround;
+      lastVelY = pl.vel.y;
+      float hs = length(vec3(pl.vel.x, 0, pl.vel.z));
+      if (pl.onGround && hs > 0.5f) pl.bob += dt * hs * 1.9f;
+      pl.bobAmt += ((pl.onGround && hs > 0.5f ? 1.0f : 0.0f) - pl.bobAmt) * std::min(1.0f, dt * 6.0f);
+      pl.fovBoost += ((run && hs > 6.0f && !pl.swimming ? 1.0f : 0.0f) - pl.fovBoost) * std::min(1.0f, dt * 4.0f);
+    }
+
+    // ---------------------------------------------------- floating origin
+    if (std::fabs(pl.pos.x) > REBASE_STEP * 0.75 || std::fabs(pl.pos.z) > REBASE_STEP * 0.75) {
+      float sx = (float)(std::round(pl.pos.x / REBASE_STEP) * REBASE_STEP), sz = (float)(std::round(pl.pos.z / REBASE_STEP) * REBASE_STEP);
+      originX += sx; originZ += sz;
+      pl.pos.x -= sx; pl.pos.z -= sz;
+      fauna.rebase(sx, sz);
+      particles.shift(sx, sz);
+      logf("origin rebased to %.0f %.0f\n", originX, originZ);
+    }
+    double absX = originX + pl.pos.x, absZ = originZ + pl.pos.z;
+
+    // ---------------------------------------------------- streaming & simulation
+    cm.vegDensity = S.vegDensity;
+    cm.update(absX, absZ, S.viewDistance + 64.0f, S.grassDistance, 6);
+    float bw[BI_COUNT];
+    cm.biome(absX, absZ, bw);
+    for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
+    Atmos at = computeAtmos(hours, smoothBiome, S.viewDistance);
+    vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
+    if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
+
+    vec3 eye = pl.pos + vec3(0, 1.7f + std::sin(pl.bob * 2.0f) * 0.045f * pl.bobAmt, 0);
+    if (pl.swimming && pl.pos.y > wl - 1.6f) eye.y += std::sin((float)simTime * 1.6f) * 0.05f;
+    float eyeWater = waterL(eye.x, eye.z);
+    bool underwater = eye.y < eyeWater - 0.02f;
+    float depthBelow = underwater ? eyeWater - eye.y : 0.0f;
+    if (underwater != wasUnder && !paused) {
+      if (audioOk) audio::event(underwater ? AE_DIVE : AE_SURFACE);
+      if (underwater) particles.burstBubbles(eye + vec3(0, -0.3f, 0), 24);
+      wasUnder = underwater;
+    }
+    if (underwater) {  // murky water: short teal fog, no sky glow
+      float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
+      at.fogCol = vec3(0.025f, 0.10f, 0.11f) * bright * std::exp(-depthBelow * 0.06f);
+      at.fogDensity = 1.0f / 24.0f;
+      at.mist = 0;
+      at.sunGlow = vec3(0);
+    }
+
+    vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
+    float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
+    float aspect = (float)fbw / (float)fbh;
+    mat4 proj = perspective(fov, aspect, 0.1f, S.viewDistance + 400.0f);
+    mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
+    mat4 vp = proj * view;
+    Frustum fr;
+    fr.fromMatrix(vp);
+
+    // shadows: the light direction moves in tiny discrete steps so shadow edges do not crawl
+    float hq = std::floor(hours / 0.002f) * 0.002f;
+    Atmos atQ = computeAtmos(hq, smoothBiome, S.viewDistance);
+    float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y) * (underwater ? 0.6f : 1.0f);
+    bool shadowOn = shadows.n > 0 && shadowW > 0.01f;
+    float shadowReachExtra = 60.0f;
+    if (shadowOn) {
+      vec3 L = atQ.lightDir;
+      if (L.y < 0.06f) L = normalize(vec3(L.x, 0, L.z) * std::sqrt(1.0f - 0.06f * 0.06f) / std::max(1e-4f, std::sqrt(L.x * L.x + L.z * L.z)) + vec3(0, 0.06f, 0));
+      vec3 rightV = normalize(cross(look, vec3(0, 1, 0)));
+      vec3 upV = cross(rightV, look);
+      // fit cascades with a constant FOV (the sprint FOV animation must not resize them)
+      shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
+      shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
+    }
+    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f;
+    float noiseOffX = (float)std::fmod(originX, 65536.0), noiseOffZ = (float)std::fmod(originZ, 65536.0);
+
+    std::vector<VisChunk> vis;
+    for (auto& kv : cm.chunks) {
+      Chunk& c = kv.second;
+      if (c.state != Chunk::UPLOADED) continue;
+      vec3 off((float)(c.cpu->ox - originX), 0, (float)(c.cpu->oz - originZ));
+      float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + CHUNK_SIZE)), 0.0f);
+      float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + CHUNK_SIZE)), 0.0f);
+      float dd = std::sqrt(dx * dx + dz * dz);
+      if (dd > S.viewDistance + 64.0f) continue;  // eviction ring: loaded but not shown
+      vis.push_back({&c, off, dd});
+    }
+
+    auto setCommon = [&](Program& p, const mat4& viewProj) {
+      p.use();
+      p.m4("uViewProj", viewProj);
+      p.v3("uCamPos", eye);
+      p.f1("uTime", (float)simTime);
+      p.v3("uLightDir", at.lightDir);
+      p.v3("uLightCol", at.lightCol);
+      p.v3("uSkyAmb", at.skyAmb);
+      p.v3("uGroundAmb", at.groundAmb);
+      p.v3("uFogCol", at.fogCol);
+      p.v3("uZenith", at.zenith);
+      p.v3("uSunDir", at.sunDir);
+      p.v3("uSunGlow", at.sunGlow);
+      p.f1("uFogDensity", at.fogDensity);
+      p.f1("uMist", at.mist);
+      p.f1("uExposure", at.exposure);
+      p.f1("uNight", at.night);
+      p.v3("uOffset", vec3(0));
+      p.v2("uNoiseOffset", noiseOffX, noiseOffZ);
+      p.i1("uCascadeCount", shadowOn ? shadows.n : 0);
+      p.i1("uPcf", shadows.pcf);
+      p.f1("uShadowOn", shadowOn ? shadowW : 0.0f);
+      p.f1("uShadowFar", S.shadowDistance);
+      if (shadows.n) {
+        glUniformMatrix4fv(p.loc("uShadowMats[0]"), shadows.n, GL_FALSE, shadows.mats[0].m);
+        p.v4("uCascadeEnds", shadows.ends);
+        p.v4("uCascadeTexel", shadows.texelW);
+        p.v4("uCascadeBias", shadows.bias);
+      }
+      p.f1("uUnderwater", underwater ? 1.0f : 0.0f);
+      p.f1("uWaterY", eyeWater);
+    };
+
+    for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
+    if (!paused)
+      particles.update(dt, (float)simTime, eye, at.night, smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), underwater, eyeWater,
+                       at.lightCol, at.skyAmb, groundL, waterL);
+
+    // ---------------------------------------------------- shadow cascades
+    if (shadowOn) {
+      glBindFramebuffer(GL_FRAMEBUFFER, shadows.fbo);
+      glViewport(0, 0, shadows.res, shadows.res);
+      glEnable(GL_DEPTH_TEST);
+      glDepthFunc(GL_LESS);
+      glDepthMask(GL_TRUE);
+      glDisable(GL_CULL_FACE);
+      glEnable(GL_POLYGON_OFFSET_FILL);
+      glPolygonOffset(1.6f, 2.0f);
+      for (int i = 0; i < shadows.n; i++) {
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadows.tex, 0, i);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        const Frustum& lf = shadows.fr[i];
+        float reach = shadows.ends[i] + shadowReachExtra;
+        setCommon(pTerrainS, shadows.mats[i]);
+        wr.drawTerrain(pTerrainS, vis, lf, eye, reach, 1);
+        setCommon(pVegS, shadows.mats[i]);
+        pVegS.f1("uWind", wind);
+        wr.drawVegetation(pVegS, vis, lf, eye, S.viewDistance, i, (i == 0 && shadows.n > 1) ? 0 : 1, reach);
+        wr.drawStructures(pVegS, vis, lf, eye, reach);
+        if (i < 3) {
+          setCommon(pCreS, shadows.mats[i]);
+          for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
+        }
+      }
+      glDisable(GL_POLYGON_OFFSET_FILL);
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // ---------------------------------------------------- main pass into the scene target
+    if (scene.w != fbw || scene.h != fbh || scene.fbo == 0) scene.create(fbw, fbh, S.msaa);
+    glBindFramebuffer(GL_FRAMEBUFFER, scene.drawFbo());
+    glViewport(0, 0, fbw, fbh);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_CULL_FACE);
+    shadows.bindForSampling(0);
+
+    setCommon(pTerrain, vp);
+    wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+    setCommon(pVeg, vp);
+    pVeg.f1("uWind", wind);
+    wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
+    wr.drawStructures(pVeg, vis, fr, eye, S.viewDistance);
+    wr.drawGrass(pVeg, vis, fr, eye, S.grassDistance);
+    setCommon(pCre, vp);
+    for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
+
+    {  // sky
+      mat4 viewRot = view;
+      viewRot.at(0, 3) = viewRot.at(1, 3) = viewRot.at(2, 3) = 0;
+      setCommon(pSky, vp);
+      pSky.m4("uInvViewRot", inverse(proj * viewRot));
+      pSky.v3("uMoonDir", at.moonDir);
+      pSky.f1("uCloudCover", 0.42f + 0.12f * std::sin((float)simTime * 0.01f + opt.seed) + smoothBiome[BI_MARSH] * 0.1f - smoothBiome[BI_DESERT] * 0.15f);
+      glDepthFunc(GL_LEQUAL);
+      glDepthMask(GL_FALSE);
+      glBindVertexArray(emptyVao);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glDepthFunc(GL_LESS);
+    }
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    setCommon(pWater, vp);
+    wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
+    if (particles.active) {
+      glBlendFunc(GL_ONE, GL_ONE);
+      glEnable(GL_PROGRAM_POINT_SIZE);
+      setCommon(pPart, vp);
+      pPart.f1("uViewportH", (float)fbh);
+      glBindVertexArray(particles.vao);
+      glDrawArrays(GL_POINTS, 0, particles.active);
+      glDisable(GL_PROGRAM_POINT_SIZE);
+    }
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+
+    // ---------------------------------------------------- post-process to the window, then UI
+    scene.resolve();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, fbw, fbh);
+    glDisable(GL_DEPTH_TEST);
+    pPost.use();
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, scene.colorTex);
+    glActiveTexture(GL_TEXTURE0);
+    pPost.f1("uUnderwater", underwater ? 1.0f : 0.0f);
+    pPost.f1("uDepthBelow", depthBelow);
+    pPost.f1("uTime", (float)simTime);
+    pPost.f1("uMenuDim", paused ? 1.0f : 0.0f);
+    glBindVertexArray(emptyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glEnable(GL_DEPTH_TEST);
+
+    // notes: biome names and discoveries
+    if (!paused) {
+      int dom = 0;
+      for (int b = 1; b < BI_COUNT; b++)
+        if (bw[b] > bw[dom]) dom = b;
+      if (bw[dom] > 0.6f) {
+        if (dom != candBiome) { candBiome = dom; candTime = 0; }
+        candTime += dt;
+        if (dom != shownBiome && (candTime > 3.0f || shownBiome < 0)) {
+          shownBiome = dom;
+          noteText = BIOME_NAMES_FR[dom];
+          noteTime = (float)simTime;
+        }
+      }
+      const StructureSite* ns = cm.nearestSite(absX, absZ, 120.0f);
+      if (ns) {
+        double dd = std::sqrt((ns->x - absX) * (ns->x - absX) + (ns->z - absZ) * (ns->z - absZ));
+        uint64_t sid = chunkKey((int64_t)std::floor(ns->x), (int64_t)std::floor(ns->z));
+        if (dd < ns->radius * 0.8 + 10.0 && !seenSites.count(sid)) {
+          seenSites.insert(sid);
+          noteText = STRUCTURE_NAMES_FR[ns->type];
+          noteTime = (float)simTime;
+        }
+      }
+      if (fauna.fleeEvents != lastFlee) {
+        if (audioOk && fleeCooldown <= 0) { audio::event(AE_ANIMAL_FLEE); fleeCooldown = 1.0f; }
+        lastFlee = fauna.fleeEvents;
+      }
+      fleeCooldown -= dt;
+    }
+    {
+      float sc = fbh / 900.0f;
+      ui.begin(fbw, fbh, sc);
+      float age = (float)simTime - noteTime;
+      if (!noteText.empty() && age < 6.0f && !paused) {
+        float a = smoothstepf(0.0f, 1.0f, age) * (1.0f - smoothstepf(4.5f, 6.0f, age));
+        ui.text(40 * sc, fbh - 90 * sc, noteText.c_str(), 30 * sc, 0.96f, 0.94f, 0.86f, a * 0.9f);
+      }
+      if (helpTimer > 0 && !paused) {
+        float a = std::min(1.0f, helpTimer / 2.0f) * 0.8f;
+        const char* h1 = "\xC3\x89" "chap : pause et r\xC3\xA9glages   \xC2\xB7   ZQSD + souris : marcher   \xC2\xB7   Maj : courir";
+        const char* h2 = "Espace : sauter / remonter   \xC2\xB7   C : plonger   \xC2\xB7   F : vol libre   \xC2\xB7   T : avancer le temps";
+        float ts = 17 * sc;
+        ui.text((fbw - ui.textWidth(h1, ts)) * 0.5f, 30 * sc, h1, ts, 0.95f, 0.95f, 0.9f, a);
+        ui.text((fbw - ui.textWidth(h2, ts)) * 0.5f, 56 * sc, h2, ts, 0.95f, 0.95f, 0.9f, a);
+      }
+      if (S.showFps && !paused) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "%.0f FPS", fps);
+        ui.text(fbw - 110 * sc, 20 * sc, buf, 16 * sc, 0.9f, 0.95f, 0.85f, 0.85f);
+      }
+      if (paused) {
+        char footer[200];
+        int hh = (int)hours, mm = (int)((hours - hh) * 60);
+        int domNow = 0;
+        for (int b = 1; b < BI_COUNT; b++)
+          if (bw[b] > bw[domNow]) domNow = b;
+        snprintf(footer, sizeof footer, "Graine %u   \xC2\xB7   %02dh%02d   \xC2\xB7   %s", opt.seed, hh, mm, BIOME_NAMES_FR[domNow]);
+        menu.draw(ui, S, fbw, fbh, footer);
+      }
+      ui.end();
+    }
+
+    // ---------------------------------------------------- audio
+    if (audioOk) {
+      AudioState as;
+      for (int b = 0; b < BI_COUNT; b++) as.biome[b] = smoothBiome[b];
+      as.night = at.night;
+      as.underwater = underwater ? 1.0f : 0.0f;
+      float nearW = (wl > ground) ? 1.0f : 0.0f;
+      for (int k = 0; k < 8 && nearW < 1; k++) {
+        float a = k * PI / 4;
+        float x = pl.pos.x + std::cos(a) * 7, z = pl.pos.z + std::sin(a) * 7;
+        if (waterL(x, z) > groundL(x, z)) nearW = 1;
+      }
+      as.waterNear = nearW;
+      as.wind = clampf(wind - 0.4f, 0, 1);
+      as.altitude = eye.y - groundL(eye.x, eye.z);
+      as.speed = paused ? 0 : length(vec3(pl.vel.x, 0, pl.vel.z));
+      as.onGround = pl.onGround;
+      as.swimming = pl.swimming;
+      as.running = runKey;
+      as.depth = depthBelow;
+      audio::setMasterVolume(paused ? S.volume * 0.5f : S.volume);
+      audio::update(as, dt);
+    }
+
+    // ---------------------------------------------------- screenshots / test mode
+    frame++;
+    if (shotKey) {
+      char name[128];
+      time_t tt = time(nullptr);
+      struct tm* lt = localtime(&tt);
+      strftime(name, sizeof name, "capture_%Y%m%d_%H%M%S.bmp", lt);
+      if (saveScreenshot(name, fbw, fbh)) logf("screenshot saved: %s\n", name);
+    }
+    if (testMode && frame >= std::max(opt.frames, 1)) {
+      glFinish();
+      bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
+      logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
+           opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
+           BIOME_NAMES_FR[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
+           underwater ? 1 : 0);
+      logf("glGetError: 0x%x\n", glGetError());
+      break;
+    }
+    glfwSwapBuffers(gWin);
+  }
+
+  if (!testMode) saveSettings(S, SETTINGS_PATH);
+  if (audioOk) audio::shutdown();
+  cm.shutdown();
+  ui.shutdown();
+  glfwDestroyWindow(gWin);
+  glfwTerminate();
+  if (gLogFile) fclose(gLogFile);
+  return 0;
+}

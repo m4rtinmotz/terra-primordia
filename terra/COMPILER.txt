@@ -1,0 +1,46 @@
+COMPILER TERRA PRIMORDIA
+========================
+
+Organisation du code (dossier src/)
+  main.cpp          boucle de jeu, joueur (marche, nage, plongée, vol), origine flottante,
+                    menu, notes à l'écran, passes de rendu, état audio
+  render.*          programmes GLSL, ombres en cascades, cible MSAA + post-traitement, particules
+  shaders.h         tous les shaders GLSL
+  worldgen.*        monde infini déterministe : climat -> 8 biomes, relief, rivières, sites
+  chunks.*          génération par morceaux de 128 m sur des threads : terrain, eau,
+                    végétation, structures, herbe, animaux de départ ; requêtes (hauteur, eau,
+                    collisions)
+  species.*         catalogue des plantes + règles de placement par biome
+  meshes.*, plants_biome.*   modèles 3D procéduraux des plantes et rochers
+  structures.*      lieux à découvrir (ruines, cercle de pierres, carcasse, campement,
+                    arbre géant, grotte, mare)
+  fauna.*, creatures_extra.*   animaux (modèles, comportements, nuées, ptérosaures)
+  audio.*           sons 100 % synthétisés (miniaudio pour la sortie audio)
+  settings.*, ui.*  réglages, préréglages, menu pause et texte à l'écran
+  gl.*              mini chargeur OpenGL 3.3
+  thirdparty/       miniaudio.h et stb_easy_font.h (domaine public)
+
+Déterminisme : la génération n'utilise que la graine et les coordonnées (aucun hasard
+lié au temps ou aux threads, pas de FMA : -ffp-contract=off). Même graine + mêmes
+coordonnées = même terrain, mêmes plantes, mêmes structures, mêmes animaux de départ.
+
+Depuis Linux (Debian/Ubuntu) -> .exe Windows autonome + version Linux
+  sudo apt install build-essential cmake git zip mingw-w64 libglfw3-dev
+  ./build.sh
+  => build-win/TerraPrimordia.exe (statique, aucune DLL) et build-linux/TerraPrimordia
+
+Depuis Windows avec MSYS2 (MinGW64)
+  pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-glfw make
+  cmake -S . -B build -G "MinGW Makefiles"
+  cmake --build build
+
+Depuis Windows avec Visual Studio + vcpkg
+  vcpkg install glfw3
+  cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
+  cmake --build build --config Release
+
+Options utiles pour le développement
+  --seed N  --time H  --size W H  --pos X Z  --look LACET TANGAGE  --fly HAUTEUR
+  --frames N --screenshot fichier.bmp   (rendu de N images puis capture et sortie)
+  --biome 0..7   --site   --dive   --menu   --preset 0..3   --audio
+  --peek TYPE --fov F                    (cadre l'animal le plus proche, TYPE 0..12)

@@ -1,0 +1,519 @@
+#pragma once
+// GLSL sources. Each program = "#version 330 core" + optional defines + COMMON + body.
+
+[[maybe_unused]] static const char* SH_COMMON = R"GLSL(
+uniform vec3 uCamPos;
+uniform float uTime;
+uniform vec3 uLightDir;     // direction towards main light (sun or moon)
+uniform vec3 uLightCol;     // linear radiance of main light
+uniform vec3 uSkyAmb;
+uniform vec3 uGroundAmb;
+uniform vec3 uFogCol;       // horizon color
+uniform vec3 uZenith;
+uniform vec3 uSunDir;
+uniform vec3 uSunGlow;
+uniform float uFogDensity;
+uniform float uMist;
+uniform float uExposure;
+uniform float uNight;
+uniform vec3 uOffset;        // chunk origin relative to the render origin
+uniform vec2 uNoiseOffset;   // render origin (mod 65536) so procedural patterns stay continuous
+// cascaded shadow maps
+uniform sampler2DArrayShadow uShadowMap;
+uniform mat4 uShadowMats[4];
+uniform vec4 uCascadeEnds;   // distance from the camera where each cascade ends
+uniform vec4 uCascadeTexel;  // world size of one texel per cascade (normal offset)
+uniform vec4 uCascadeBias;   // depth bias per cascade (depth units)
+uniform int uCascadeCount;
+uniform int uPcf;            // filter radius in texels (1 = 3x3, 2 = 5x5)
+uniform float uShadowOn;     // 0..1 weight
+uniform float uShadowFar;
+
+vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x),
+             mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+}
+// value noise whose lattice repeats every 'period' cells: (local + uNoiseOffset) * f stays
+// continuous when the origin offset wraps at 65536 m, as long as 65536 * f is a whole number.
+float vnoiseP(vec2 p, float period) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 i0 = mod(i, period), i1 = mod(i + 1.0, period);
+  return mix(mix(hash12(i0), hash12(vec2(i1.x, i0.y)), u.x),
+             mix(hash12(vec2(i0.x, i1.y)), hash12(i1), u.x), u.y);
+}
+float fbm2(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+  return s;
+}
+
+vec3 fogColorDir(vec3 d) {
+  float s = max(dot(d, uSunDir), 0.0);
+  return uFogCol + uSunGlow * (pow(s, 8.0) * 0.6 + pow(s, 48.0) * 0.4);
+}
+vec3 applyFog(vec3 c, vec3 wp) {
+  vec3 dv = wp - uCamPos;
+  float dist = length(dv);
+  vec3 d = dv / max(dist, 1e-3);
+  float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
+  float m = uMist * mh * (1.0 - exp(-dist * 0.008));
+  f = clamp(f + m * (1.0 - f), 0.0, 1.0);
+  return mix(c, fogColorDir(d), f);
+}
+float sampleCascade(int i, vec3 wp, vec3 n) {
+  vec3 p = wp + n * (uCascadeTexel[i] * 1.5);
+  vec3 c = (uShadowMats[i] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
+  float texel = 1.0 / float(textureSize(uShadowMap, 0).x);
+  float z = c.z - uCascadeBias[i];
+  float sum = 0.0, cnt = 0.0;
+  for (int y = -uPcf; y <= uPcf; y++)
+    for (int x = -uPcf; x <= uPcf; x++) {
+      // tent weights give a soft, stable penumbra (hardware PCF adds bilinear smoothing)
+      float w = (float(uPcf) + 1.0 - abs(float(x)) * 0.5) * (float(uPcf) + 1.0 - abs(float(y)) * 0.5);
+      sum += w * texture(uShadowMap, vec4(c.xy + vec2(float(x), float(y)) * texel, float(i), z));
+      cnt += w;
+    }
+  return sum / cnt;
+}
+float shadowFactor(vec3 wp, vec3 n) {
+  if (uShadowOn <= 0.0 || uCascadeCount == 0) return 1.0;
+  float d = length(wp - uCamPos);
+  if (d > uShadowFar) return 1.0;
+  int i = 0;
+  for (; i < uCascadeCount - 1; i++)
+    if (d < uCascadeEnds[i]) break;
+  float s = sampleCascade(i, wp, n);
+  float end = uCascadeEnds[i];
+  float start = i > 0 ? uCascadeEnds[i - 1] : 0.0;
+  float zone = (end - start) * 0.15;
+  if (i < uCascadeCount - 1 && d > end - zone) s = mix(s, sampleCascade(i + 1, wp, n), smoothstep(end - zone, end, d));
+  float fade = smoothstep(uShadowFar * 0.82, uShadowFar, d);
+  return mix(1.0, mix(s, 1.0, fade), uShadowOn);
+}
+vec3 shade(vec3 albedo, vec3 n, vec3 wp, float ao, float sss) {
+  float ndl = dot(n, uLightDir);
+  float diff = max(ndl, 0.0);
+  float wrap = max((ndl + sss) / (1.0 + sss), 0.0);  // soft wrap lighting for foliage
+  float sh = shadowFactor(wp, n);
+  vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
+  return albedo * (amb * ao + uLightCol * mix(diff, wrap, step(0.001, sss)) * sh);
+}
+vec3 finalColor(vec3 c) {
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, vec3(lum), 0.12);                                   // tame saturation
+  c = mix(c, lum * vec3(0.55, 0.72, 1.0) * 1.1, uNight * 0.6);  // scotopic night vision
+  c *= uExposure;
+  c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+  return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+)GLSL";
+
+// ------------------------------------------------------------------ terrain
+[[maybe_unused]] static const char* SH_TERRAIN_VS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+uniform mat4 uViewProj;
+out vec3 vWPos;
+out vec3 vNrm;
+out vec3 vCol;
+void main() {
+  vWPos = aPos + uOffset;
+  vNrm = aNrm;
+  vCol = toLinear(aCol);
+  gl_Position = uViewProj * vec4(vWPos, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_TERRAIN_FS = R"GLSL(
+in vec3 vWPos;
+in vec3 vNrm;
+in vec3 vCol;
+out vec4 oColor;
+uniform float uUnderwater;
+uniform float uWaterY;
+void main() {
+#ifdef SHADOW
+  oColor = vec4(1.0);
+#else
+  vec3 n = normalize(vNrm);
+  vec2 np = vWPos.xz + uNoiseOffset;
+  float d1 = vnoiseP(np * 0.5, 32768.0);
+  float d2 = vnoiseP(np * 2.0, 131072.0);
+  float d3 = vnoiseP(np * 0.0625, 4096.0);
+  vec3 alb = vCol * (0.78 + 0.28 * d1 + 0.16 * d2) * (0.9 + 0.2 * d3);
+  // grassy speckles on flat ground
+  float flatK = smoothstep(0.75, 0.95, n.y);
+  alb = mix(alb, alb * vec3(0.85, 1.12, 0.8), flatK * step(0.62, d2) * 0.6);
+  // wet darkening near water line
+  alb *= mix(0.65, 1.0, smoothstep(9.6, 10.6, vWPos.y));
+  // underwater caustics
+  if (uUnderwater > 0.5 && vWPos.y < uWaterY) {
+    vec2 cp = np * 0.34375 + vec2(uTime * 0.13, uTime * 0.09);
+    float cst = pow(1.0 - abs(vnoiseP(cp, 22528.0) - vnoiseP(cp * 1.75 + 3.1, 39424.0)), 6.0);
+    alb *= 0.8 + 0.9 * cst * exp(-(uWaterY - vWPos.y) * 0.3);
+  }
+  vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
+  c = applyFog(c, vWPos);
+  oColor = vec4(finalColor(c), 1.0);
+#endif
+}
+)GLSL";
+
+// ------------------------------------------------------------------ vegetation (instanced)
+[[maybe_unused]] static const char* SH_VEG_VS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 3) in float aFlex;
+layout(location = 4) in vec4 iPosScale;
+layout(location = 5) in vec4 iRotTint;
+uniform mat4 uViewProj;
+uniform float uWind;
+uniform float uSway;
+uniform float uFadeFar;   // >0 : shrink with distance
+out vec3 vWPos;
+out vec3 vNrm;
+out vec3 vCol;
+void main() {
+  float c = cos(iRotTint.x), s = sin(iRotTint.x);
+  vec3 p = aPos * iPosScale.w;
+  p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+  vec3 n = vec3(c * aNrm.x - s * aNrm.z, aNrm.y, s * aNrm.x + c * aNrm.z);
+  if (uFadeFar > 0.0) {
+    float d = length(iPosScale.xz + uOffset.xz - uCamPos.xz);
+    p *= 1.0 - smoothstep(uFadeFar * 0.6, uFadeFar, d);
+  }
+  vec3 wp = iPosScale.xyz + uOffset + p;
+  float ph = dot(iPosScale.xz + uOffset.xz + uNoiseOffset, vec2(0.110255, 0.169696));
+  float w = sin(uTime * 1.1 + ph) * 0.55 + sin(uTime * 2.3 + ph * 1.9) * 0.3 + sin(uTime * 4.7 + ph * 3.1 + aPos.y * 2.0) * 0.15;
+  float gust = 0.6 + 0.4 * sin(uTime * 0.23 + (iPosScale.x + uOffset.x + uNoiseOffset.x) * 0.0099709);
+  wp.xz += vec2(0.8, 0.55) * (w * aFlex * uWind * uSway * gust * iPosScale.w);
+  wp.y -= abs(w) * aFlex * uWind * uSway * 0.15 * iPosScale.w;
+  vWPos = wp;
+  vNrm = n;
+  // tint: rgb in iRotTint.yzw (around 1.0)
+  vCol = toLinear(aCol) * iRotTint.yzw;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_VEG_FS = R"GLSL(
+in vec3 vWPos;
+in vec3 vNrm;
+in vec3 vCol;
+out vec4 oColor;
+uniform float uSSS;
+void main() {
+#ifdef SHADOW
+  oColor = vec4(1.0);
+#else
+  vec3 n = normalize(vNrm);
+  if (!gl_FrontFacing) n = normalize(vec3(-n.x, abs(n.y), -n.z));
+  vec3 c = shade(vCol, n, vWPos, 1.0, uSSS);
+  c = applyFog(c, vWPos);
+  oColor = vec4(finalColor(c), 1.0);
+#endif
+}
+)GLSL";
+
+// ------------------------------------------------------------------ creatures (instanced, part-animated)
+[[maybe_unused]] static const char* SH_CREATURE_VS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 3) in vec3 aPivot;
+layout(location = 4) in float aPart;
+layout(location = 5) in vec4 iPosYaw;   // xyz, yaw
+layout(location = 6) in vec4 iAnim;     // scale, phase, amplitude, headDown
+layout(location = 7) in vec4 iTilt;     // pitch, roll, bodyLift, tint
+uniform mat4 uViewProj;
+out vec3 vWPos;
+out vec3 vNrm;
+out vec3 vCol;
+
+mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1, 0, 0, 0, c, s, 0, -s, c); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0, -s, 0, 1, 0, s, 0, c); }
+mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0, -s, c, 0, 0, 0, 1); }
+
+void main() {
+  int part = int(aPart + 0.5);
+  float ph = iAnim.y, amp = iAnim.z;
+  mat3 R = mat3(1.0);
+  if (part == 1 || part == 4) R = rotX(sin(ph) * 0.75 * amp);
+  else if (part == 2 || part == 3) R = rotX(sin(ph + 3.14159) * 0.75 * amp);
+  else if (part == 5) R = rotY(sin(ph * 0.5 + 1.0) * (0.12 + 0.25 * amp)) * rotX(0.05 * sin(ph));
+  else if (part == 6) R = rotX(iAnim.w + sin(ph * 2.0) * 0.04 * amp);
+  else if (part == 7) R = rotZ(sin(ph) * amp);
+  else if (part == 8) R = rotZ(-sin(ph) * amp);
+  vec3 p = aPivot + R * (aPos - aPivot);
+  vec3 n = R * aNrm;
+  if (part == 0 || part == 5 || part == 6) p.y += abs(sin(ph)) * 0.04 * amp;
+  mat3 M = rotY(-iPosYaw.w + 1.5707963) * rotX(-iTilt.x) * rotZ(iTilt.y);
+  p = M * (p * iAnim.x);
+  n = M * n;
+  vec3 wp = iPosYaw.xyz + p + vec3(0.0, iTilt.z, 0.0);
+  vWPos = wp;
+  vNrm = n;
+  vCol = toLinear(aCol) * (0.85 + 0.3 * iTilt.w);
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_CREATURE_FS = R"GLSL(
+in vec3 vWPos;
+in vec3 vNrm;
+in vec3 vCol;
+out vec4 oColor;
+void main() {
+#ifdef SHADOW
+  oColor = vec4(1.0);
+#else
+  vec3 n = normalize(vNrm);
+  if (!gl_FrontFacing) n = -n;
+  vec3 c = shade(vCol, n, vWPos, 1.0, 0.0);
+  // rim light for readability
+  vec3 v = normalize(uCamPos - vWPos);
+  c += vCol * uSkyAmb * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.6;
+  c = applyFog(c, vWPos);
+  oColor = vec4(finalColor(c), 1.0);
+#endif
+}
+)GLSL";
+
+// ------------------------------------------------------------------ water
+[[maybe_unused]] static const char* SH_WATER_VS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in float aDepth;
+uniform mat4 uViewProj;
+out vec3 vWPos;
+out float vDepth;
+void main() {
+  vWPos = aPos + uOffset;
+  vDepth = aDepth;
+  gl_Position = uViewProj * vec4(vWPos, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_WATER_FS = R"GLSL(
+in vec3 vWPos;
+in float vDepth;
+out vec4 oColor;
+uniform float uUnderwater;
+
+float wavesH(vec2 p, float t) {
+  float h = 0.0;
+  // frequencies are whole multiples of 2*pi/4096 so the pattern tiles seamlessly every 4096 m
+  h += sin(dot(p, vec2(0.360486, 0.219359)) + t * 1.3) * 0.05;
+  h += sin(dot(p, vec2(-0.210155, 0.469398)) + t * 1.7) * 0.04;
+  h += sin(dot(p, vec2(0.829880, -0.610528)) + t * 2.6) * 0.02;
+  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06;
+  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03;
+  return h;
+}
+void main() {
+  float depth = vDepth;
+  if (depth < -0.05) discard;
+  float t = uTime;
+  vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
+  float e = 0.15;
+  float h0 = wavesH(p, t), hx = wavesH(p + vec2(e, 0.0), t), hz = wavesH(p + vec2(0.0, e), t);
+  vec3 n = normalize(vec3(h0 - hx, e, h0 - hz));
+  vec3 v = normalize(uCamPos - vWPos);
+  float dist = length(uCamPos - vWPos);
+  if (uUnderwater > 0.5) {
+    // seen from below: bright Snell window overhead, total internal reflection at grazing angles
+    float cosT = clamp(-v.y, 0.0, 1.0);
+    float window = smoothstep(0.62, 0.72, cosT);
+    vec3 above = mix(uFogCol, uZenith, 0.5) * 1.6 + uLightCol * 0.3;
+    vec3 col = mix(uFogCol * 0.9, above, window);
+    col += uLightCol * pow(max(dot(-v, uLightDir), 0.0), 60.0) * 0.8 * window;
+    col = applyFog(col, vWPos);
+    oColor = vec4(finalColor(col), 0.92);
+    return;
+  }
+  n = normalize(mix(n, vec3(0, 1, 0), smoothstep(30.0, 300.0, dist)));
+  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  vec3 r = reflect(-v, n);
+  r.y = abs(r.y);
+  vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
+  float spec = pow(max(dot(r, uLightDir), 0.0), 350.0) * 6.0;
+  vec3 refl = sky + uLightCol * spec * shadowFactor(vWPos, vec3(0, 1, 0));
+  vec3 deep = toLinear(vec3(0.05, 0.16, 0.17));
+  vec3 shallow = toLinear(vec3(0.22, 0.36, 0.28));
+  float dk = 1.0 - exp(-max(depth, 0.0) * 0.45);
+  vec3 body = mix(shallow, deep, dk) * (uSkyAmb * 0.9 + uLightCol * max(uLightDir.y, 0.0) * 0.35);
+  vec3 col = mix(body, refl, fres);
+  float alpha = mix(clamp(dk * 1.3, 0.0, 1.0) * 0.85 + 0.1, 1.0, fres);
+  float foamN = vnoiseP(p * 2.0 + vec2(t * 0.3, 0.0), 8192.0);
+  float foam = (1.0 - smoothstep(0.0, 0.35, depth)) * smoothstep(0.35, 0.8, foamN);
+  col = mix(col, (uSkyAmb + uLightCol * 0.5) * 0.8, foam * 0.6);
+  alpha = max(alpha, foam * 0.7);
+  alpha *= smoothstep(-0.05, 0.08, depth);
+  col = applyFog(col, vWPos);
+  float fogK = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  alpha = mix(alpha, 1.0, fogK);
+  oColor = vec4(finalColor(col), alpha);
+}
+)GLSL";
+
+// ------------------------------------------------------------------ sky
+[[maybe_unused]] static const char* SH_SKY_VS = R"GLSL(
+out vec2 vNdc;
+void main() {
+  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  vNdc = p;
+  gl_Position = vec4(p, 1.0, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_SKY_FS = R"GLSL(
+in vec2 vNdc;
+out vec4 oColor;
+uniform mat4 uInvViewRot;   // inverse(proj * viewRotationOnly)
+uniform vec3 uMoonDir;
+uniform float uCloudCover;
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+void main() {
+  vec4 w = uInvViewRot * vec4(vNdc, 1.0, 1.0);
+  vec3 d = normalize(w.xyz / w.w);
+  float y = d.y;
+  vec3 hor = fogColorDir(d);
+  vec3 col = mix(hor, uZenith, pow(clamp(y, 0.0, 1.0), 0.45));
+  if (y < 0.0) col = mix(hor, hor * 0.7, clamp(-y * 3.0, 0.0, 1.0));
+
+  // stars
+  if (uNight > 0.01 && y > 0.0) {
+    vec3 sp = d * 180.0;
+    vec3 cell = floor(sp);
+    float h = hash13(cell);
+    if (h > 0.986) {
+      vec3 jitter = vec3(hash13(cell + 1.7), hash13(cell + 5.3), hash13(cell + 9.1));
+      vec3 sd = normalize(cell + jitter);
+      float a = max(dot(d, sd), 0.0);
+      float star = smoothstep(0.999996, 1.0, a) + 0.3 * smoothstep(0.99999, 1.0, a);
+      float tw = 0.6 + 0.4 * sin(uTime * (2.0 + h * 10.0) + h * 100.0);
+      vec3 sc = mix(vec3(1.0, 0.8, 0.6), vec3(0.7, 0.8, 1.0), hash13(cell + 3.3));
+      col += sc * star * tw * uNight * (0.5 + 2.5 * fract(h * 97.0)) * smoothstep(0.0, 0.2, y);
+    }
+    // faint milky band
+    float bd = dot(d, normalize(vec3(0.3, 0.2, 1.0))) * 3.0;
+    float band = exp(-bd * bd);
+    col += vec3(0.04, 0.045, 0.07) * band * fbm2(d.xz * 6.0 / (y + 0.3)) * uNight;
+  }
+  // sun
+  float sd = dot(d, uSunDir);
+  col += uSunGlow * 25.0 * smoothstep(0.9993, 0.9997, sd) * smoothstep(-0.05, 0.02, uSunDir.y);
+  // moon
+  float md = dot(d, uMoonDir);
+  if (md > 0.9985) {
+    vec3 mt = normalize(cross(uMoonDir, vec3(0, 1, 0)));
+    vec2 mp = vec2(dot(d, mt), dot(d, cross(mt, uMoonDir))) * 400.0;
+    float crater = 0.75 + 0.25 * vnoise(mp * 1.5) - 0.15 * vnoise(mp * 4.0);
+    col = mix(col, vec3(0.9, 0.92, 1.0) * crater * 1.4, smoothstep(0.9988, 0.9992, md) * smoothstep(-0.1, 0.05, uMoonDir.y));
+  }
+  col += vec3(0.6, 0.7, 1.0) * 0.08 * pow(max(md, 0.0), 300.0) * uNight;
+
+  // clouds
+  if (y > 0.0) {
+    vec2 uv = d.xz / (y + 0.12) * 1.4 + vec2(uTime * 0.004, uTime * 0.0015);
+    float c = fbm2(uv * 1.1);
+    c += 0.5 * fbm2(uv * 3.0 + c);
+    float cover = smoothstep(1.0 - uCloudCover, 1.0 - uCloudCover + 0.35, c * 0.68);
+    float thick = fbm2(uv * 2.0 + vec2(5.0, 1.0));
+    vec3 lit = uLightCol * 0.55 + uSkyAmb * 1.3 + uSunGlow * pow(max(sd, 0.0), 4.0) * 0.6;
+    vec3 shadowC = uSkyAmb * 0.9 + uFogCol * 0.25;
+    vec3 cc = mix(lit, shadowC, smoothstep(0.3, 0.8, thick));
+    float fade = smoothstep(0.0, 0.25, y);
+    col = mix(col, cc, cover * fade * 0.92);
+  }
+  oColor = vec4(finalColor(col), 1.0);
+}
+)GLSL";
+
+// ------------------------------------------------------------------ particles (fireflies / pollen)
+[[maybe_unused]] static const char* SH_PART_VS = R"GLSL(
+layout(location = 0) in vec4 aPosSize;
+layout(location = 1) in vec4 aCol;
+uniform mat4 uViewProj;
+uniform float uViewportH;
+out vec4 vCol;
+out vec3 vWPos;
+void main() {
+  vWPos = aPosSize.xyz;
+  vec4 cp = uViewProj * vec4(aPosSize.xyz, 1.0);
+  gl_Position = cp;
+  gl_PointSize = clamp(aPosSize.w * uViewportH / max(cp.w, 0.1), 1.0, 64.0);
+  vCol = aCol;
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_PART_FS = R"GLSL(
+in vec4 vCol;
+in vec3 vWPos;
+out vec4 oColor;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(q, q);
+  if (r2 > 1.0) discard;
+  float a = exp(-r2 * 3.0) * vCol.a;
+  float dist = length(vWPos - uCamPos);
+  a *= exp(-pow(dist * uFogDensity, 1.7));
+  vec3 c = finalColor(vCol.rgb);
+  oColor = vec4(c * a, a);
+}
+)GLSL";
+
+// ------------------------------------------------------------------ post-process (underwater look)
+[[maybe_unused]] static const char* SH_POST_VS = R"GLSL(
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+)GLSL";
+
+[[maybe_unused]] static const char* SH_POST_FS = R"GLSL(
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uScene;
+uniform float uUnderwater;   // 0..1
+uniform float uDepthBelow;   // metres below the surface
+uniform float uTime;
+uniform float uMenuDim;      // 0..1 darkening when the pause menu is open
+void main() {
+  vec2 uv = vUv;
+  if (uUnderwater > 0.0) {
+    uv += uUnderwater * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
+  }
+  vec3 c = texture(uScene, uv).rgb;
+  if (uUnderwater > 0.0) {
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    vec3 tint = mix(vec3(0.20, 0.55, 0.55), vec3(0.08, 0.28, 0.36), clamp(uDepthBelow / 12.0, 0.0, 1.0));
+    vec3 uw = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
+    float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
+    uw *= mix(0.55, 1.0, vig);
+    c = mix(c, uw, uUnderwater);
+  }
+  c *= 1.0 - 0.45 * uMenuDim;
+  oColor = vec4(c, 1.0);
+}
+)GLSL";
