@@ -15,7 +15,7 @@ CONTROLS
   Space                   jump  /  in water: swim up
   C or Ctrl               in water: dive (you can also look down and move)
   F                       free flight on/off (Space = up, C = down,
-                          Shift = fast flight)
+                          Shift = fast flight, ~400 km/h)
   T (hold)                speed up time      R (hold): turn time back
   P                       pause the day/night cycle
   F11                     fullscreen on/off
@@ -26,23 +26,33 @@ A full day lasts 20 minutes.
 
 THE WORLD
 ---------
-The world has no edge. Continents and seas, beaches and sea cliffs, rolling
-plains, forested hills and ridges, jungle haystack hills, rugged taiga, savanna
-tablelands cut by dry canyons, desert dune seas, mesas and red buttes,
-marshlands, tundra dotted with kettle lakes, and long mountain ranges with
-forested valleys, passes and snowy summits where snow falls. Biomes blend smoothly into each other, each with its own relief, two
-signature trees, ground cover, colours, animals and sounds.
+The world has no edge, and it is vast: a biome can take an hour to cross on
+foot. Continents and seas, beaches and sea cliffs, coastal lowlands rising to
+inland uplands and plateaus, rolling plains, forested hills and ridges, a
+layered jungle of giant emergent trees over steep tower-karst hills, rugged
+taiga, savanna tablelands cut by canyons, desert seas of great dunes with mesas
+and buttes, marshlands, tundra dotted with kettle lakes, and the deep sea with
+its shelf, canyons and abyss.
+
+Mountain ranges run for tens of kilometres and are 20-30 km wide: you climb for
+a long time through foothills and forested valleys, up glacial valleys and
+passes, past alpine lakes, scree and cairns, to glaciers and snowy summits
+nearly 3 km high, where snow falls and birds of prey circle on the thermals.
+Their peaks show on the horizon from tens of kilometres away.
 
 Landmarks break the walk now and then: sea stacks, termite mounds, granite
-kopjes, hoodoos, erratic boulders, and rarer sites such as ruins, stone
-circles, caves, giant trees, watering holes and more.
+kopjes, hoodoos, erratic boulders, and rarer sites in many styles: ruins and
+stone circles, dolmens, an overgrown jungle temple, caves, natural arches,
+oases, alpine tarns, and long-abandoned camps (bone huts, stilt huts, a painted
+rock shelter, a fishing camp, a fallen watchtower...).
 
 Animals: small dinosaurs, herds of herbivores (ceratopsians, hadrosaurs,
 stegosaurs, sauropods, mammoths), runners, ibexes on the mountain slopes,
 sail-backed reptiles basking in the desert, crocodiles and frogs in the
 marshes, crabs and sea turtles on the beaches, fish schools and plesiosaurs
-in the sea, bird flocks and soaring pterosaurs. Shy animals flee if you get
-too close. Animals come and go: they are not part of the fixed landscape.
+in the sea, bird flocks, soaring pterosaurs and birds of prey. Shy animals
+flee if you get too close. Animals come and go: they are not part of the
+fixed landscape. Leaves fall, fireflies glow at dusk, pollen and dust drift.
 
 SETTINGS
 --------

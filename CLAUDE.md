@@ -24,7 +24,7 @@ terra/CMakeLists.txt project + VERSION (single source of the game version)
 terra/build.sh       builds deps + release binaries      terra/package.sh   release archives
 terra/cmake/         mingw-toolchain.cmake (the only copy)
 terra/packaging/     player README template + per-platform "running the game" sections
-terra/tools/         dev tools: shots.sh (visual regression screenshots)
+terra/tools/         dev tools: shots.sh (visual regression screenshots), audiolevels.cpp (offline sound levels)
 terra/src/           all sources (flat), terra/src/thirdparty/ (miniaudio.h, stb_easy_font.h: single headers)
 deps/                git-ignored, created by build.sh: glfw-src (clone of GLFW 3.4, not vendored),
                      glfw-build-{win,linux}, glfw-{win,linux} (static installs)
@@ -38,8 +38,10 @@ cd terra
 cmake --build build-linux -j8        # quick incremental Linux build (after one ./build.sh linux)
 cmake --build build-win -j8          # quick incremental Windows build
 ```
-Packages needed (already installed here): `build-essential cmake git zip pkg-config mingw-w64 libx11-dev
-libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols`.
+Packages needed: `build-essential cmake git zip pkg-config mingw-w64 libx11-dev libxrandr-dev libxinerama-dev
+libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols`, plus for headless checks `xvfb imagemagick
+libgl1-mesa-dri libglx-mesa0` (after an environment reset: `sudo apt-get install -y` all of them). Git identity is
+repo-local (`git config user.name/user.email` as in `git log`); set it again after a reset.
 Pitfalls: GLFW's Linux configure needs `pkg-config`; if `deps/glfw-*` gets stale, delete it and rerun build.sh.
 `build-linux` must be configured with `-DGLFW_ROOT=../deps/glfw-linux` (build.sh does it) or it links the
 system `libglfw.so` and the shipped binary would require it.
@@ -47,22 +49,31 @@ system `libglfw.so` and the shipped binary would require it.
 ## Screenshots and visual checks (headless)
 Mesa llvmpipe renders under Xvfb, ~10 s per 960x540 shot. Start `Xvfb :99 -ac -screen 0 1600x900x24 &` once.
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
-  mountains near/far, marsh water, a site, underwater, sunset), PNGs in OUTDIR. Use it before/after any visual
+  mountain valley/slope/summit/inside/far/flight/dusk, sea from high above, deep sea, marsh water, a site, underwater,
+  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 3).
+  Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
 - Single shot: `DISPLAY=:99 timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
   --screenshot out.bmp` (+ `--pos X Z`, `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--dive`, `--time H`,
   `--preset 0..3`, `--peek CREATURE_TYPE`). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
-- `--map out.bmp [SIZE_M]` top-down overview; `--worldhash` prints a hash of the static world (determinism check:
+- `--map out.bmp [SIZE_M]` top-down overview (`--maph`: coloured by height, best to judge relief); `--sitestats R`
+  site counts/spacing/cost; `--sitetype N` / `--siten N` go to a site; `--worldhash` prints a hash of the static world (determinism check:
   must be identical across runs and between builds that do not intend to change the world).
 - Asset preview: `--model plant|species|creature ID [--detail 0..2] [--yaw DEG] --screenshot f.bmp` renders one
   mesh from two angles next to a 1.8 m red reference pole and logs its vertex count and bounds.
-- llvmpipe is CPU heavy (8 cores): run at most 2-3 renders in parallel.
+- llvmpipe is CPU heavy: on this 16-core machine run at most 4-5 renders in parallel (the full shots.sh set takes ~5 min).
+- Sound: `g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl -lm`
+  prints RMS levels (total / low band / high band) per listening context; verify sound changes with it.
 
 ## Code map (`terra/src`)
 - `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, render passes, notes, asset preview.
-- `worldgen.*` deterministic world: continents and oceans, climate -> biomes, relief per biome, rivers, ground colour.
+- `worldgen.*` deterministic world: continents (~25 km) and oceans, climate -> biomes (~10 km regions), regional
+  uplands, relief per biome, mountain ranges (`rangeHeight`, summits to ~2.9 km, snow line 1.45-1.9 km), rivers,
+  surface materials (ground colour, rock, snow, glaciers, sand).
 - `chunks.*` 128 m chunks generated on worker threads: terrain, water, vegetation, structures, grass; queries.
-- `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes.
+  Distant terrain: three nested far-tile levels (1/4/16 km tiles) out to 48 km, drawn in a separate depth range.
+- `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes
+  (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark and mountain props).
 - `structures.*` rare landmark sites; `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour).
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 
@@ -101,4 +112,4 @@ Mesa llvmpipe renders under Xvfb, ~10 s per 960x540 shot. Start `Xvfb :99 -ac -s
 `gh` is authenticated for the private repo `terra-primordia`. Claude may commit, push, open branches and
 pull requests, and publish releases (both platform archives attached) on its own judgment. Never force-push
 or rewrite published history. Never make the repo public. Unfinished work lives on `wip-*` branches
-(e.g. `wip-landmark-sites`: per-biome landmark sites, not merged).
+(none open after v3.3.0); delete branches once merged, locally and on GitHub.

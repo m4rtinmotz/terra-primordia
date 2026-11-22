@@ -45,25 +45,37 @@
   reefs and sand ripples on the shelf; depth-tinted underwater haze.
 - Kelp stands, sea fans/whip corals, sponges and anemones; a second reef fish species and a lone big fish.
 
+### v3.3: mountains and a vast world
+- Mountain ranges 20-30 km wide: long climb through foothills and forested valleys, 9 km massifs, ridges, horns,
+  passes, high plateaus, U-shaped glacial trunk valleys, glaciers, alpine tarns, scree and cairns; summits ~1.8-2.9 km,
+  snow line 1.45-1.9 km; falling snow at altitude; birds of prey circling on thermals; alpine birds and raptor cries.
+- World scale x3-4: ~25 km continents, ~10 km biome regions, regional uplands and plateaus (land no longer at one
+  average height), bigger landforms in every biome (tower-karst jungle hills, draa dunes, tall mesas, tablelands).
+- Far terrain in three nested levels out to 48 km with its own depth range; exponential height haze (summits stand
+  clear, seen from 30+ km).
+- Ground, sand and shore materials rebuilt (warped multi-scale noise, soft thresholds, distance fade, sand ripples,
+  rolling shore foam): no more "QR code" look.
+- Soundscape unified and measured (tools/audiolevels.cpp): no rushing air in flight or under water, calmer nights.
+- Merged the v3.2 WIP work: Amazon-like layered jungle, 20 site types in varied styles (rarer, spaced), falling
+  leaves and biome particles, denser fauna, more birds.
+- Fixes: sea chunks vanishing from altitude (water AABB below the surface), snowy tree flicker (z-fighting snow
+  shell, LOD mismatch), snowy trees only in the mountain snow zone, clean cursor/focus on Alt-Tab.
+
 ## Where we are / next steps
-- v3.2.0 released (2026-11-22). `main` is clean.
-- Unfinished work from the v3.2 session, saved on branches (not merged, not verified; merge `main` into each,
-  finish, check with screenshots, then merge):
-  - `wip-jungle`: Amazon-like jungle (emergents, layered canopy, dense understory, green humid light/mist).
-  - `wip-structures`: contains `wip-landmark-sites` + more abandoned camps/ruins in varied styles per biome.
-  - `wip-life`: falling leaves, biome particles (pollen, dust, fireflies, midges), denser fauna, more birds.
-  User requests still open: all three above (jungle, structures, ambient life + more birds in the sky).
-- Known glitch: from the abyssal floor, looking sideways, a bright blue strip can show (water surface or far tiles
-  seen from below).
-- shots.sh: some framings fall inside geometry (forest_ground, site); add jungle_ground and deep-sea views.
-- Older ideas: distance haze hides ranges beyond ~3-4 km; chunk generation ~30 % slower since v3.0 (cache macro()
-  per chunk in surface()); Linux needs glibc >= 2.38; wind tuned by measurement only, get player feedback.
+- v3.3.0 released (2026-11-22). `main` is clean; all WIP branches merged and deleted.
+- Not reproducible any more: the "bright blue strip from the abyssal floor" (6 views checked after the culling fix).
+- Ideas / known limits after v3.3:
+  - Rivers still flow at sea level only: they fade out where their valley rises (no upland rivers, no waterfalls).
+  - Distant mountain forests read lighter than they should once trees are no longer drawn (impostors would help).
+  - Very high plateaus can be large blank snowfields; cirques are only suggested by tarn basins.
+  - Steep cliffs show a sawtooth outline at a distance (coarse terrain LODs); a slope-aware LOD would help.
+  - Chunk generation ~11 ms/chunk; with fast flight (110 m/s) streaming may lag at the horizon on slow CPUs.
+  - Falling leaves / particles verified only briefly in headless shots; player feedback welcome.
 
 ## Next
-- [ ] Landmark sites per biome: natural arches, oases, jungle temple, cairns, sunken ruins, dolmens (started, not merged).
 - [ ] Several mesh variants per animal type (mixed fish schools).
 - [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the mountains; wet ground.
-- [ ] Rivers that flow downhill from the mountains (today rivers follow the sea level), waterfalls.
+- [ ] Rivers that flow downhill from the mountains (today rivers follow the sea level), waterfalls, mountain streams.
 - [ ] Shore waves and foam on sea beaches, underwater light shafts.
 - [ ] Biome-specific ambient sound for coasts (surf, gulls) and mountains (wind gusts, echoing calls).
 - [ ] Impostors for distant forests on the horizon tiles.
