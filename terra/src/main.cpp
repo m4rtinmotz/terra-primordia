@@ -1005,7 +1005,8 @@ int main(int argc, char** argv) {
       if (opt.peek == CR_SAUROPOD || opt.peek == CR_MAMMOTH) dist = 40.0f;
       if (opt.peek == CR_BIRD || opt.peek == CR_PTERO) dist = 0;
       vec3 dir = normalize(vec3(pl.pos.x - tgt.x, 0, pl.pos.z - tgt.z));
-      if (dist > 0) { pl.pos = tgt + dir * dist; pl.pos.y = groundL(pl.pos.x, pl.pos.z); }
+      if (opt.peek == CR_RAPTOR) { pl.pos = tgt + dir * 9.0f - vec3(0, 1.7f, 0); pl.fly = true; }  // meet it in the air
+      else if (dist > 0) { pl.pos = tgt + dir * dist; pl.pos.y = groundL(pl.pos.x, pl.pos.z); }
       vec3 to = tgt + vec3(0, 0.4f, 0) - (pl.pos + vec3(0, 1.7f, 0));
       pl.yaw = std::atan2(to.z, to.x);
       pl.pitch = std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
@@ -1359,7 +1360,10 @@ int main(int argc, char** argv) {
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
     // light snowfall in the tundra and over snowy ground (high mountains)
     snowNear += (cm.material(absX, absZ, 1) - snowNear) * std::min(1.0f, dt * 0.3f);
-    float snowFall = std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear));
+    // ... and in the air of the high mountains, around and above the snow line
+    float snowLineHere = WorldGen::snowLine(gen.macro(absX, absZ).temp);
+    float snowAlt = smoothstepf(snowLineHere - 250.0f, snowLineHere + 150.0f, eye.y) * (1.0f - smoothstepf(WORLD_MAX_H, WORLD_MAX_H + 800.0f, eye.y));
+    float snowFall = std::max(std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear)), snowAlt * 0.8f);
     if (!paused)
       particles.update(dt, (float)simTime, eye, at.night, snowFall, underwater, eyeWater,
                        at.lightCol, at.skyAmb, groundL, waterL);

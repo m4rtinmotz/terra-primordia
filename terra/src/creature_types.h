@@ -26,6 +26,7 @@ enum CreatureType {
   // --- v3.2: more sea life (meshes in creatures_sea.cpp)
   CR_FISH2,      // second reef fish species: schools in a colour scheme different from CR_FISH
   CR_BIGFISH,    // large lone fish (~1.5 m, grouper / coelacanth-like) cruising over shelves and reefs
+  CR_RAPTOR,     // large soaring bird of prey circling over mountains and cliffs
   CR_COUNT
 };
 // small schooling fish (CR_FISH, CR_FISH2) and every fish-bodied swimmer (+ CR_BIGFISH)

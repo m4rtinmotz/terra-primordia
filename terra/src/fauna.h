@@ -96,6 +96,7 @@ struct Fauna {
   std::vector<Bird> birds;
   std::vector<Flock> flocks;
   std::vector<Ptero> pteros;
+  std::vector<Ptero> raptors;  // soaring birds of prey (same circling model)
   std::vector<CreatureInstance> inst[CR_COUNT];
   float accum = 0;
   int fleeEvents = 0;   // incremented when something starts fleeing (for audio)

@@ -280,16 +280,16 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         // the tundra or in lowland forests, whatever their snow patches); green conifers yield to them there.
         if (R.flags & (PF_SNOWY | PF_GREEN)) {
           float tl = WorldGen::treeLine(c.temp);
-          float alpine = smoothstepf(tl - 70.0f, tl - 35.0f, h);
+          float alpine = smoothstepf(tl - 180.0f, tl - 100.0f, h);
           float snowy = above > 0 ? smoothstepf(0.18f, 0.42f, mSnow) * alpine : 0.0f;
           dens *= (R.flags & PF_SNOWY) ? snowy : 1.0f - snowy;
           if (dens <= 0.0005f) continue;
         }
         if (R.flags & (PF_TREE | PF_ALPINE)) {
           float tl = WorldGen::treeLine(c.temp);
-          if (R.flags & PF_SNOWY) dens *= 1.0f - smoothstepf(tl - 10.0f, tl + 22.0f, h);  // krummholz above the line
-          else if (R.flags & PF_TREE) dens *= 1.0f - smoothstepf(tl - 30.0f, tl + 5.0f, h);
-          if (R.flags & PF_ALPINE) dens *= smoothstepf(tl - 50.0f, tl - 10.0f, h);
+          if (R.flags & PF_SNOWY) dens *= 1.0f - smoothstepf(tl - 40.0f, tl + 50.0f, h);  // krummholz above the line
+          else if (R.flags & PF_TREE) dens *= 1.0f - smoothstepf(tl - 110.0f, tl + 10.0f, h);
+          if (R.flags & PF_ALPINE) dens *= smoothstepf(tl - 120.0f, tl - 30.0f, h);
           if (dens <= 0.0005f) continue;
         }
         if (R.flags & PF_BEACH) {
@@ -301,6 +301,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         }
         if (R.flags & PF_SLOPE) dens *= clampf(0.4f + 2.5f * (slope - 0.12f), 0.3f, 2.0f);
         if (R.flags & PF_REEF) dens *= 0.35f + 1.6f * mRock;  // sea floor life gathers on the rocky reefs
+        if ((R.flags & PF_ROCKY) && (dens *= smoothstepf(0.35f, 0.70f, mRock)) <= 0.0005f) continue;
         if (R.flags & (PF_FOREST | PF_OPEN)) {
           float fm = gen.forestMask(ax, az);
           if (R.flags & PF_FOREST) dens *= 0.2f + 0.8f * fm;

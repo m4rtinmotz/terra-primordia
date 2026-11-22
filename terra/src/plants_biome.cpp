@@ -43,6 +43,8 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"kelp",           160.f, 55.f,  false, 0.0f,  1.2f,  11.0f, 0.30f, 0.50f},
   {"sea_fans",       120.f, 45.f,  false, 0.0f,  1.4f,  2.0f,  0.04f, 0.35f},
   {"sponges",        110.f, 40.f,  false, 0.0f,  1.2f,  1.2f,  0.0f,  0.10f},
+  {"scree",          300.f, 80.f,  true,  0.0f,  2.6f,  0.9f,  0.0f,  0.0f},
+  {"cairn",          500.f, 130.f, true,  0.45f, 0.7f,  1.7f,  0.0f,  0.0f},
 };
 
 namespace {
@@ -1094,6 +1096,8 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_KELP: buildKelpStand(out, r, detail); break;
     case PL_SEA_FANS: buildSeaFans(out, r, detail); break;
     case PL_SPONGES: buildSponges(out, r, detail); break;
+    case PL_SCREE: buildScree(out, r, detail); break;
+    case PL_CAIRN: buildCairn(out, r, detail); break;
     default: break;
   }
 }

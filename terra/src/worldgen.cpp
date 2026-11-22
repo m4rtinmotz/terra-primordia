@@ -497,7 +497,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
       {0.28f, 0.34f, 0.15f},  // marsh: dark olive
       {0.78f, 0.53f, 0.31f},  // desert: dune sand
       {0.40f, 0.44f, 0.29f},  // tundra: grey-green moss and lichen
-      {0.37f, 0.47f, 0.22f},  // mountains: alpine meadow
+      {0.33f, 0.42f, 0.21f},  // mountains: alpine meadow
   };
   static const vec3 PATCH[BI_COUNT] = {
       {0.55f, 0.58f, 0.24f},  // plains: dry yellowish swathes
@@ -557,8 +557,8 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   rockK = std::max(rockK, (w[BI_DESERT] + w[BI_SAVANNA] * 0.7f) * smoothstepf(0.12f, 0.30f, slope) * (1.0f - dune));
   // above the tree line: alpine meadows give way to scree and bare rock
   float tl = treeLine(M.temp);
-  float alpine = smoothstepf(tl + 20.0f, tl + 180.0f, h + var * 40.0f);
-  rockK = std::max(rockK, alpine * (0.45f + 0.55f * smoothstepf(0.10f, 0.30f, slope)));
+  float alpine = smoothstepf(tl - 20.0f, tl + 150.0f, h + var * 40.0f);
+  rockK = std::max(rockK, alpine * (0.62f + 0.38f * smoothstepf(0.08f, 0.26f, slope)));
   rockK = clampf(rockK, 0.0f, 1.0f);
   // scree: pale, grey talus fans on the moderately steep slopes of the high mountains
   float scree = alpine * smoothstepf(0.12f, 0.24f, slope) * (1.0f - smoothstepf(0.40f, 0.55f, slope)) *
@@ -574,7 +574,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   float dustK = smoothstepf(tl - 60.0f, tl + 60.0f, hs);
   if (dustK > 0.0f) {
     float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
-    snow = std::max(snow, dustK * smoothstepf(0.03f, 0.13f, pn + dustK * 0.15f - 0.12f) * 0.6f);
+    snow = std::max(snow, dustK * smoothstepf(0.06f, 0.16f, pn + dustK * 0.12f - 0.12f) * 0.45f);
   }
   // glaciers: ice fills the floors of the high valleys and flows down the trunk valleys below the snow line
   float glacier = 0.0f;
@@ -600,7 +600,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   // distance, also beyond the tree draw distance and on the distant tiles (mountain slopes are wooded below
   // the tree line)
   float mwood = w[BI_MOUNTAIN] * (0.3f + 0.6f * (1.0f - smoothstepf(tl - 120.0f, tl, h)));
-  float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + mwood) * fr * (1.0f - rockK) *
+  float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + mwood) * (0.3f + 0.7f * fr) * (1.0f - rockK) *
                 (1.0f - snow) * (h > WATER_LEVEL + 0.5f ? 1.0f : 0.0f);
   c = lerp(c, c * vec3(0.55f, 0.66f, 0.62f), clampf(woods, 0.0f, 1.0f) * 0.75f);
 

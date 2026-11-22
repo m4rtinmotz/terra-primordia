@@ -34,7 +34,7 @@ VIEWS=(
   "mount_dusk|--pos 15940 15630 --time 17.6 --look 0 6"
   "sea_high|--pos 17300 -36000 --time 11 --fly 900 --look 200 -35"
   "sea_dive|--time 12 --dive"
-  "deep_sea|--pos 36000 10000 --time 12 --dive 60 --look 90 -10"
+  "deep_sea|--pos 36000 10000 --time 12 --dive 30 --look 90 -10"
   "site|--site --time 10"
   "sunset|--biome 0 --time 17.9 --fly 80 --look 270 -5"
 )

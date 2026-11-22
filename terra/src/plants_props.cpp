@@ -1458,3 +1458,55 @@ void buildSponges(MeshData& m, Rng& r, int detail) {
       }
   }
 }
+
+// ---------------------------------------------------------------- scree: a talus patch of angular stones
+void buildScree(MeshData& m, Rng& r, int detail) {
+  const int N = 22;
+  struct St { vec3 p; float sz; float tone; };
+  St st[N];
+  float ax = r.range(0, 2 * PI), ca = std::cos(ax), sa = std::sin(ax);
+  for (int i = 0; i < N; i++) {  // an elongated fan: a few blocks, many small stones
+    float u = r.range(-1.0f, 1.0f), v = r.range(-1.0f, 1.0f) * 0.55f;
+    float sz = i < 2 ? r.range(0.55f, 0.95f) : (i < 8 ? r.range(0.22f, 0.45f) : r.range(0.09f, 0.22f));
+    st[i] = {vec3((u * ca - v * sa) * 2.1f, 0, (u * sa + v * ca) * 2.1f), sz, r.range(-0.06f, 0.06f)};
+  }
+  int n = detail == 0 ? N : (detail == 1 ? 10 : 4);
+  for (int i = 0; i < n; i++) {
+    RockShape s;
+    float sz = st[i].sz;
+    s.rad = vec3(sz * r.range(0.9f, 1.4f), sz * r.range(0.45f, 0.75f), sz * r.range(0.8f, 1.2f));
+    s.center = st[i].p + vec3(0, s.rad.y * 0.35f, 0);
+    s.draw(r, r.irange(4, 7), 0.45f, 0.8f, 0, 0.0f);  // sharp, freshly broken faces
+    vec3 base(0.53f + st[i].tone, 0.52f + st[i].tone, 0.50f + st[i].tone * 0.6f);
+    rockMesh(m, s, i < 2 && detail == 0 ? 1 : 0, -0.05f, [&](vec3, vec3 nn, vec3) {
+      return base * r.range(0.85f, 1.08f) * (0.8f + 0.2f * nn.y);
+    });
+  }
+}
+
+// ---------------------------------------------------------------- cairn: stacked flat stones
+void buildCairn(MeshData& m, Rng& r, int detail) {
+  int n = r.irange(6, 9);
+  float y = 0.0f, rad = r.range(0.55f, 0.7f);
+  vec3 off(0);
+  vec3 lichen(0.62f, 0.60f, 0.38f);
+  for (int i = 0; i < n; i++) {
+    RockShape s;
+    float th = rad * r.range(0.32f, 0.45f);
+    s.rad = vec3(rad * r.range(0.95f, 1.15f), th, rad * r.range(0.85f, 1.05f));
+    off += vec3(r.range(-0.06f, 0.06f), 0, r.range(-0.06f, 0.06f));
+    s.center = off + vec3(0, y + th * 0.8f, 0);
+    s.draw(r, r.irange(4, 6), 0.55f, 0.85f, 0, 0.0f);
+    float tone = r.range(-0.05f, 0.05f);
+    vec3 grey(0.50f + tone, 0.49f + tone, 0.46f + tone);
+    bool lich = r.uniform() < 0.4f;
+    rockMesh(m, s, detail == 0 ? 1 : 0, -0.1f, [&](vec3, vec3 nn, vec3) {
+      vec3 c = grey * r.range(0.88f, 1.06f);
+      if (lich && nn.y > 0.3f) c = lerp(c, lichen, 0.35f);
+      return c * (0.78f + 0.22f * nn.y);
+    });
+    y += th * 1.55f;
+    rad *= r.range(0.74f, 0.86f);
+    if (detail == 2 && i >= 3) break;
+  }
+}

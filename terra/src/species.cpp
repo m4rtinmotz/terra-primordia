@@ -101,6 +101,9 @@ static const PlaceRule RULES[] = {
   // deeper sea floor: kelp stands on cool shelves, gorgonian gardens on warm reefs, sponges everywhere
   {plantSpecies(PL_KELP),       7.0f, {0.200f, 0.220f, 0.000f, 0.260f, 0.000f, 0.050f, 0.000f, 0.220f, 0.200f},  -26.0f,   -5.0f, 0.45f, 0.70f, 1.30f, PF_SAND_OK|PF_REEF, 0.10f},
   {plantSpecies(PL_SEA_FANS),  11.0f, {0.030f, 0.000f, 0.250f, 0.000f, 0.200f, 0.000f, 0.200f, 0.000f, 0.000f},  -40.0f,   -3.0f, 0.70f, 0.70f, 1.40f, PF_SAND_OK|PF_REEF, 0.05f},
+  // mountain props: talus on the rocky slopes, cairns on open alpine ground
+  {plantSpecies(PL_SCREE),      7.0f, {0.000f, 0.000f, 0.000f, 0.030f, 0.010f, 0.000f, 0.010f, 0.030f, 0.420f},    0.5f, 4000.0f, 0.80f, 0.70f, 1.50f, PF_SLOPE|PF_SNOW_OK|PF_ROCKY|PF_SAND_OK, 0.10f},
+  {plantSpecies(PL_CAIRN),    140.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.010f, 0.120f},    0.5f, 4000.0f, 0.22f, 0.85f, 1.20f, PF_ALPINE|PF_SNOW_OK|PF_SLOPE, 0.10f},
   {plantSpecies(PL_SPONGES),   14.0f, {0.080f, 0.080f, 0.120f, 0.080f, 0.100f, 0.040f, 0.100f, 0.060f, 0.060f},  -90.0f,   -6.0f, 0.80f, 0.70f, 1.40f, PF_SAND_OK|PF_REEF, 0.08f},
 };
 
