@@ -853,10 +853,10 @@ int main(int argc, char** argv) {
   pPost.i1("uScene", 2);
   if (opt.modelKind >= 0) {
     runModelPreview(opt, pVeg, pCre);
-    glfwDestroyWindow(gWin);
-    glfwTerminate();
+    // one-shot tool: skip the GL teardown (it can stall on some software drivers)
     if (gLogFile) fclose(gLogFile);
-    return 0;
+    std::fflush(stdout);
+    std::_Exit(0);
   }
 
   // ---------------------------------------------------- loading screen until the surroundings exist

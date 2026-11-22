@@ -21,7 +21,7 @@
   stone pine) and per-biome ground cover; open plains.
 - Landmark props: sea stacks, termite mounds, kopjes, hoodoos, glacial erratics, driftwood, beach grass,
   seaweed and coral on the sea floor.
-- Landmark sites per biome (see structures): natural arches, oases, jungle temple, cairns, sunken ruins, dolmens.
+
 - Fauna moved to a **runtime population manager** (not seeded): per-biome herds, shore animals (crabs, turtles),
   sea animals (fish schools, plesiosaurs, turtles), runtime bird flocks and pterosaurs (more over coasts and
   mountains). New animals: fish, plesiosaur, sea turtle, crab, ceratopsian, sailback, ibex, hadrosaur.
@@ -30,6 +30,8 @@
 - Vegetation density setting is purely visual (colliders never depend on settings).
 
 ## Next
+- [ ] Landmark sites per biome: natural arches, oases, jungle temple, cairns, sunken ruins, dolmens (started, not merged).
+- [ ] Several mesh variants per animal type (mixed fish schools).
 - [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the mountains; wet ground.
 - [ ] Rivers that flow downhill from the mountains (today rivers follow the sea level), waterfalls.
 - [ ] Shore waves and foam on sea beaches, underwater light shafts.
