@@ -479,7 +479,7 @@ void Fauna::populate() {
       spawnHerdAt(ft, x, z, rt.irange(P.groupMin, P.groupMax), true);
     }
   }
-  for (int attempt = 0; attempt < 3; attempt++) {
+  for (int attempt = 0; attempt < 4; attempt++) {
     float a = rt.range(0, 2 * PI), d = rt.range(110.0f, 330.0f);
     float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
     if (d < 200.0f && inView(x, z, 1e9f)) continue;  // do not pop up in front of the player
@@ -495,7 +495,7 @@ void Fauna::populate() {
       if (depth > 8.0f && cont < -0.02f) rows.push_back({CR_PLESIO, 0.6f});
       swim = true;
     } else {
-      if (landHerds >= 5) continue;
+      if (landHerds >= 8) continue;
       float sand = cm->material(ax, az, 2);
       bool shore = depth < 0.3f && g < WATER_LEVEL + 3.0f && sand > 0.4f && cm->gen->continent(ax, az) < 0.1f;
       if (shore) {
@@ -517,7 +517,7 @@ void Fauna::populate() {
     float pick = rt.uniform() * tot;
     int type = rows.back().type;
     for (auto& r : rows) { if (pick < r.w) { type = r.type; break; } pick -= r.w; }
-    if (perType[type] >= 2) continue;                                          // variety over crowds
+    if (perType[type] >= 3) continue;                                          // variety over crowds
     if ((type == CR_SAUROPOD || type == CR_MAMMOTH || type == CR_PLESIO) && rt.uniform() < 0.4f) continue;  // giants are rarer
     if (!validGround(type, x, z, swim)) continue;
     const CreatureParams& P = creatureParams(type);
@@ -526,6 +526,48 @@ void Fauna::populate() {
       if (swim) sea++; else landHerds++;
     }
   }
+}
+
+// Small life close by (lizards, frogs, dragonflies, crabs, little dinosaurs): a few groups within ~170 m,
+// so walking around one keeps meeting something, without herds of big animals everywhere.
+namespace {
+bool smallLife(int t) {
+  return t == CR_COMPY || t == CR_LIZARD || t == CR_FROG || t == CR_DRAGONFLY || t == CR_CRAB || t == CR_HOPPER;
+}
+}  // namespace
+void Fauna::populateSmall() {
+  int small = 0;
+  for (const Herd& h : herds) {
+    if (!h.alive || !smallLife(h.type)) continue;
+    float dx = h.center.x - playerPos.x, dz = h.center.z - playerPos.z;
+    if (dx * dx + dz * dz < 170.0f * 170.0f) small++;
+  }
+  if (small >= 3) return;
+  float a = rt.range(0, 2 * PI), d = rt.range(45.0f, 150.0f);
+  float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
+  if (d < 90.0f && inView(x, z, 1e9f)) return;
+  double ax = originX + x, az = originZ + z;
+  float g = groundH(x, z), depth = waterH(x, z) - g;
+  if (depth > 0.3f) return;
+  std::vector<SpawnRow> rows, tab;
+  float sand = cm->material(ax, az, 2);
+  if (g < WATER_LEVEL + 3.0f && sand > 0.4f && cm->gen->continent(ax, az) < 0.1f) rows.push_back({CR_CRAB, 1.0f});
+  float w[BI_COUNT];
+  cm->biome(ax, az, w);
+  for (int b = 0; b < BI_COUNT; b++) {
+    if (w[b] < 0.02f) continue;
+    landTable(b, tab);
+    for (auto& t : tab) if (smallLife(t.type)) rows.push_back({t.type, t.w * w[b]});
+  }
+  float tot = 0;
+  for (auto& r : rows) tot += r.w;
+  if (tot <= 0) return;
+  float pick = rt.uniform() * tot;
+  int type = rows.back().type;
+  for (auto& r : rows) { if (pick < r.w) { type = r.type; break; } pick -= r.w; }
+  if (!validGround(type, x, z, false)) return;
+  const CreatureParams& P = creatureParams(type);
+  spawnHerdAt(type, x, z, rt.irange(P.groupMin, std::max(P.groupMin, P.groupMax)), false);
 }
 
 // Structures suggest animals (a pond attracts drinkers, a carcass scavengers...). The engine decides at
@@ -841,29 +883,38 @@ void Fauna::manageFlocks() {
     flocks.swap(nf);
     for (auto& b : birds) b.flock = remap[b.flock];
   }
-  int alive = 0;
-  for (auto& f : flocks) alive += f.alive;
-  if (alive < 2 && rt.uniform() < 0.25f) {
-    float a = rt.range(0, 2 * PI), d = rt.range(350.0f, 700.0f);
+  // by day: three or four flocks (some of them high and far), plus a couple of big birds soaring on thermals
+  int alive = 0, soaring = 0;
+  for (auto& f : flocks) { alive += f.alive && !f.soar; soaring += f.alive && f.soar; }
+  bool dayTime = nightLevel < 0.5f;
+  int wantFlocks = dayTime ? 4 : 1, wantSoar = dayTime ? 2 : 0;
+  bool soar = soaring < wantSoar && (alive >= wantFlocks || rt.uniform() < 0.4f);
+  if ((alive < wantFlocks || soar) && rt.uniform() < 0.3f) {
+    bool high = !soar && rt.uniform() < 0.3f;
+    float a = rt.range(0, 2 * PI), d = soar ? rt.range(150.0f, 450.0f) : high ? rt.range(300.0f, 800.0f) : rt.range(250.0f, 650.0f);
     Flock f;
     f.region = nextId++;
     f.rng = Rng(rt.next() + 777u);
     f.home = vec3(playerPos.x + std::cos(a) * d, 0, playerPos.z + std::sin(a) * d);
-    f.altitude = f.rng.range(30, 60);
+    f.soar = soar;
+    f.altitude = soar ? f.rng.range(70, 140) : high ? f.rng.range(90, 160) : f.rng.range(30, 60);
+    f.radius = f.rng.range(35, 70);
+    f.dir = f.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     f.target = f.home;
     f.target.y = std::max(groundH(f.home.x, f.home.z), WATER_LEVEL) + f.altitude;
     f.timer = f.rng.range(5, 20);
     f.alive = true;
     int idx = (int)flocks.size();
     flocks.push_back(f);
-    int n = f.rng.irange(12, 22);
+    int n = soar ? f.rng.irange(1, 3) : high ? f.rng.irange(8, 16) : f.rng.irange(14, 26);
     for (int k = 0; k < n; k++) {
       Bird b;
       b.flock = idx;
-      b.pos = f.target + vec3(f.rng.range(-15, 15), f.rng.range(-5, 5), f.rng.range(-15, 15));
+      float spread = soar ? f.radius : 15.0f;
+      b.pos = f.target + vec3(f.rng.range(-spread, spread), f.rng.range(-5, 5), f.rng.range(-spread, spread));
       b.vel = vec3(f.rng.range(-1, 1), 0, f.rng.range(-1, 1)) * 8.0f;
       b.phase = f.rng.range(0, 10);
-      b.scale = f.rng.range(1.4f, 1.9f);
+      b.scale = soar ? f.rng.range(2.3f, 2.9f) : f.rng.range(1.4f, 1.9f);
       b.tint = f.rng.uniform();
       birds.push_back(b);
     }
@@ -920,6 +971,26 @@ void Fauna::updateBirds(float dt) {
   }
   for (size_t i = 0; i < birds.size(); i++) {
     Bird& b = birds[i];
+    Flock& fl = flocks[b.flock];
+    if (fl.soar) {  // circle on a thermal: mostly gliding, banked
+      vec3 rel = b.pos - fl.target;
+      float rl = std::sqrt(rel.x * rel.x + rel.z * rel.z) + 0.01f;
+      vec3 tang = vec3(-rel.z, 0, rel.x) * (fl.dir / rl);
+      vec3 radial = vec3(rel.x, 0, rel.z) * (clampf(fl.radius - rl, -6.0f, 6.0f) * 0.25f / rl);
+      vec3 desired = tang * 10.0f + radial + vec3(0, clampf(fl.target.y - b.pos.y, -3.0f, 3.0f) * 0.4f, 0);
+      vec3 acc = (desired - b.vel) * 0.8f;
+      b.vel += acc * dt;
+      b.pos += b.vel * dt;
+      float gNow = std::max(groundH(b.pos.x, b.pos.z), WATER_LEVEL);
+      if (b.pos.y < gNow + 20.0f) b.vel.y = std::max(b.vel.y, 2.0f);
+      b.glideTimer -= dt;
+      if (b.glideTimer <= 0) { b.glideTimer = fl.rng.range(3.0f, 9.0f); b.flap = fl.rng.uniform() < 0.15f ? 1.0f : 0.0f; }
+      b.phase += dt * (b.flap > 0.5f ? 9.0f : 1.5f);
+      vec3 fwd = normalize(b.vel);
+      float bank = clampf((-rel.x * -fwd.z - rel.z * fwd.x) / rl * 0.45f, -0.6f, 0.6f);  // lean into the turn
+      b.roll += (bank - b.roll) * std::min(1.0f, dt * 2.0f);
+      continue;
+    }
     vec3 sep, ali, coh;
     int n = 0;
     for (size_t j = 0; j < birds.size(); j++) {
@@ -999,11 +1070,12 @@ void Fauna::update(float dt, vec3 player, vec3 viewDir, float night) {
 }
 
 void Fauna::step(float dt, float night) {
-  (void)night;
   static int tick = 0;
   tick++;
   clock += dt;
+  nightLevel = night;
   if (tick % 15 == 0) populate();
+  if (tick % 15 == 7) populateSmall();
   if (tick % 45 == 0) spawnSiteAnimals();
   if (tick % 30 == 0) manageFlocks();
   // forget herds that are far away and that nobody is looking at

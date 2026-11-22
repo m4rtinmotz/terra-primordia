@@ -159,6 +159,85 @@ static bool gKeyPrev[GLFW_KEY_LAST + 1] = {};
 static bool gFullscreen = false;
 static int gWinX = 100, gWinY = 100, gWinW = 1280, gWinH = 720;
 
+// ------------------------------------------------------------------ ambient particles: falling leaves
+// Which species shed leaves (palette, rate). Tree species not listed here shed green leaves when they mostly grow
+// in the jungle and autumn-coloured ones otherwise, so new trees get falling leaves for free.
+struct LeafStyle { int pal = -1; float rate = 0; };
+static const std::vector<LeafStyle>& leafStyles() {
+  static const std::vector<LeafStyle> st = [] {
+    std::vector<LeafStyle> v(NSPECIES);
+    int n = 0;
+    const PlaceRule* rules = placeRules(n);
+    for (int i = 0; i < n; i++) {
+      const PlaceRule& r = rules[i];
+      if (!(r.flags & PF_TREE) || speciesDef(r.species).boundHeight < 4.0f) continue;
+      float other = 0;
+      for (int b = 0; b < BI_COUNT; b++) if (b != BI_JUNGLE) other = std::max(other, r.dens[b]);
+      v[r.species] = {r.dens[BI_JUNGLE] > other ? LP_JUNGLE : LP_AUTUMN, 0.7f};
+    }
+    auto set = [&](int sp, int pal, float rate) { v[sp] = {pal, rate}; };
+    set(SP_BROADLEAF_A, LP_AUTUMN, 1.0f);
+    set(SP_BROADLEAF_B, LP_AUTUMN, 1.0f);
+    set(plantSpecies(PL_GINKGO), LP_GOLDEN, 0.9f);
+    set(plantSpecies(PL_JUNGLE_GIANT), LP_JUNGLE, 1.0f);
+    set(plantSpecies(PL_ACACIA), LP_DRY, 0.5f);
+    set(plantSpecies(PL_BAOBAB), LP_DRY, 0.4f);
+    set(plantSpecies(PL_CYPRESS), LP_RUST, 0.6f);
+    set(plantSpecies(PL_BIRCH), LP_GOLDEN, 0.7f);
+    set(plantSpecies(PL_LARCH), LP_GOLDEN, 0.4f);
+    set(plantSpecies(PL_PALM), LP_JUNGLE, 0.3f);
+    set(SP_TREEFERN_A, LP_JUNGLE, 0.25f);
+    set(SP_TREEFERN_B, LP_JUNGLE, 0.25f);
+    for (int sp : {(int)SP_CONIFER_A, (int)SP_CONIFER_B, (int)SP_ARAUCARIA, (int)SP_CYCAD, plantSpecies(PL_SNOW_PINE), plantSpecies(PL_STONE_PINE), plantSpecies(PL_SCALE_TREE),
+                   plantSpecies(PL_DRAGON_TREE)})
+      v[sp] = {};
+    return v;
+  }();
+  return st;
+}
+
+// Collects the leaf-shedding crowns within 'radius' of the eye (local frame, at most MAXSRC kept by reservoir
+// sampling) and returns the summed shedding weight of all of them.
+static float gatherLeafSources(const ChunkManager& cm, double ox, double oz, vec3 eye, float radius,
+                               std::vector<LeafSource>& out, Rng& rng) {
+  const size_t MAXSRC = 160;
+  out.clear();
+  const auto& st = leafStyles();
+  double ax = ox + eye.x, az = oz + eye.z;
+  float total = 0;
+  uint32_t seen = 0;
+  for (int64_t cz = (int64_t)std::floor((az - radius) / CHUNK_SIZE); cz <= (int64_t)std::floor((az + radius) / CHUNK_SIZE); cz++)
+    for (int64_t cx = (int64_t)std::floor((ax - radius) / CHUNK_SIZE); cx <= (int64_t)std::floor((ax + radius) / CHUNK_SIZE); cx++) {
+      const Chunk* c = cm.find(cx, cz);
+      if (!c || !c->cpu) continue;
+      const ChunkCPU& d = *c->cpu;
+      float lx = (float)(ax - d.ox), lz = (float)(az - d.oz);
+      for (int sp = 0; sp < NSPECIES; sp++) {
+        if (st[sp].rate <= 0) continue;
+        const SpeciesDef& def = speciesDef(sp);
+        for (int b = 0; b < NSUBC; b++) {
+          const SubRange& R = d.ranges[sp][b];
+          if (!R.count || lx < R.mn[0] - radius || lx > R.mx[0] + radius || lz < R.mn[2] - radius || lz > R.mx[2] + radius) continue;
+          for (int k = 0; k < R.count; k++) {
+            const VegInstance& in = d.veg[R.start + k];
+            float dx = in.x - lx, dz = in.z - lz;
+            if (dx * dx + dz * dz > radius * radius) continue;
+            LeafSource s;
+            s.c = vec3((float)(d.ox + in.x - ox), in.y + def.boundHeight * in.scale * 0.72f, (float)(d.oz + in.z - oz));
+            s.r = std::max(def.boundRadius * in.scale * 0.6f, 1.0f);
+            s.pal = st[sp].pal;
+            s.rate = clampf(st[sp].rate * s.r / 4.0f, 0.1f, 1.0f);  // big crowns shed more
+            total += s.rate;
+            seen++;
+            if (out.size() < MAXSRC) out.push_back(s);
+            else { uint32_t j = rng.next() % seen; if (j < MAXSRC) out[j] = s; }
+          }
+        }
+      }
+    }
+  return total;
+}
+
 // Mouse capture (hidden, locked cursor for mouse look). Never captured while the window has no focus:
 // the OS owns the cursor then, and a capture requested in the background makes it vanish on return.
 static void setCapture(bool c) {
@@ -1030,6 +1109,9 @@ int main(int argc, char** argv) {
   float noteTime = -100;
   int shownBiome = -1, candBiome = -1;
   float snowNear = 0;
+  float leafTimer = 0, leafWeight = 0;
+  bool nearSea = false;
+  Rng particleRng(4242);
   float candTime = 0;
   std::unordered_set<uint64_t> seenSites;
   float helpTimer = testMode ? 0.0f : 14.0f;
@@ -1364,9 +1446,46 @@ int main(int argc, char** argv) {
     float snowLineHere = WorldGen::snowLine(gen.macro(absX, absZ).temp);
     float snowAlt = smoothstepf(snowLineHere - 250.0f, snowLineHere + 150.0f, eye.y) * (1.0f - smoothstepf(WORLD_MAX_H, WORLD_MAX_H + 800.0f, eye.y));
     float snowFall = std::max(std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear)), snowAlt * 0.8f);
-    if (!paused)
-      particles.update(dt, (float)simTime, eye, at.night, snowFall, underwater, eyeWater,
-                       at.lightCol, at.skyAmb, groundL, waterL);
+    if (!paused) {
+      // every half second: tree crowns that shed leaves, and whether the surf line is near
+      leafTimer -= dt;
+      if (leafTimer <= 0) {
+        leafTimer = 0.5f;
+        leafWeight = gatherLeafSources(cm, originX, originZ, eye, 36.0f, particles.leafSources, particleRng);
+        nearSea = false;
+        for (int k = 0; k < 9 && !nearSea; k++) {
+          float an = k * (2 * PI / 8), rr = k == 8 ? 0.0f : 22.0f;
+          float x = eye.x + std::cos(an) * rr, z = eye.z + std::sin(an) * rr;
+          float w = waterL(x, z);
+          nearSea = std::fabs(w - WATER_LEVEL) < 0.3f && w > groundL(x, z) && w - groundL(x, z) < 3.0f;
+        }
+      }
+      const float* sb = smoothBiome;
+      float day = 1.0f - at.night, sun = clampf(at.lightCol.x * 0.5f, 0.0f, 1.0f) * day;
+      ParticleEnv pe;
+      pe.time = (float)simTime;
+      pe.night = at.night;
+      pe.snow = snowFall;
+      pe.underwater = underwater;
+      pe.waterY = eyeWater;
+      pe.seaLevel = WATER_LEVEL;
+      pe.lightCol = at.lightCol;
+      pe.skyAmb = at.skyAmb;
+      pe.wind = vec3(0.8f, 0, 0.55f) * (wind * 1.4f);
+      float warm = 1.0f - snowFall;
+      pe.amount[PR_FIREFLY] = clampf(0.3f + sb[BI_FOREST] * 0.55f + sb[BI_JUNGLE] * 0.7f + sb[BI_MARSH] * 0.7f + sb[BI_PLAINS] * 0.15f -
+                                     sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.3f - sb[BI_MOUNTAIN] * 0.2f, 0.0f, 1.0f) * warm;
+      pe.amount[PR_POLLEN] = clampf(0.3f + sb[BI_PLAINS] * 0.6f + sb[BI_FOREST] * 0.25f + sb[BI_JUNGLE] * 0.35f + sb[BI_MARSH] * 0.3f +
+                                    sb[BI_MOUNTAIN] * 0.3f - sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.15f, 0.0f, 1.0f) * day * 0.85f * warm;
+      pe.seeds = clampf(0.08f + sb[BI_PLAINS] * 0.4f + sb[BI_SAVANNA] * 0.25f + sb[BI_MOUNTAIN] * 0.25f, 0.0f, 0.6f);
+      pe.amount[PR_SNOW] = snowFall;
+      pe.amount[PR_LEAF] = clampf(leafWeight * 8.0f / 300.0f, 0.0f, 0.9f) * (0.6f + 0.4f * clampf(wind, 0.0f, 1.0f)) * (0.4f + 0.6f * warm);
+      pe.amount[PR_DUST] = clampf(sb[BI_SAVANNA] * 0.9f + sb[BI_DESERT] * 0.9f + sb[BI_JUNGLE] * 0.5f + sb[BI_FOREST] * 0.3f +
+                                  sb[BI_PLAINS] * 0.15f, 0.0f, 1.0f) * sun;
+      pe.amount[PR_MIDGE] = clampf(sb[BI_MARSH] * 0.95f + sb[BI_JUNGLE] * 0.5f + sb[BI_FOREST] * 0.15f, 0.0f, 1.0f) * (1.0f - at.night * 0.6f) * warm;
+      pe.amount[PR_SPRAY] = nearSea ? 0.6f + 0.4f * clampf(wind - 0.5f, 0.0f, 1.0f) : 0.0f;
+      particles.update(dt, eye, pe, groundL, waterL);
+    }
 
     // ---------------------------------------------------- shadow cascades
     if (shadowOn) {
@@ -1457,7 +1576,7 @@ int main(int argc, char** argv) {
     setCommon(pWater, vp);
     wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
     if (particles.active) {
-      glBlendFunc(GL_ONE, GL_ONE);
+      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied: glows add, leaves and specks cover
       glEnable(GL_PROGRAM_POINT_SIZE);
       setCommon(pPart, vp);
       pPart.f1("uViewportH", (float)fbh);
@@ -1592,6 +1711,10 @@ int main(int argc, char** argv) {
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
+      logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d\n",
+           particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],
+           particles.drawn[PR_LEAF], particles.leafSources.size(), particles.drawn[PR_DUST], particles.drawn[PR_MIDGE],
+           particles.drawn[PR_SPRAY]);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
            (shownBiome < 0 || shownBiome >= BI_COUNT) ? "Open sea" : BIOME_NAMES[shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
