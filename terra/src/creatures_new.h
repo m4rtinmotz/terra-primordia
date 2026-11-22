@@ -1,0 +1,28 @@
+#pragma once
+// v3 creatures: procedural low-poly meshes for the sea, the coasts and new land herbivores.
+// Same conventions as creatures_extra.h / fauna.cpp / SH_CREATURE_VS:
+//   local space +Z forward, +Y up, ground at y = 0 (swimmers: centred on their swimming axis, y = 0
+//   is the body centre line), +X = left side; parts: 0 body, 1 front-left / left leg, 2 front-right /
+//   right leg, 3 back-left, 4 back-right, 5 tail, 6 neck+head (pitch, headDown > 0 lowers it),
+//   7 left wing / flipper(s), 8 right wing / flipper(s).
+// Meshes are built at real-world size (instance scale ~1) unless creatureMeshUnitNew() says otherwise
+// (small animals are stored at 10x size and drawn with an instance scale of ~0.1).
+// Everything depends only on the seed.
+#include <cstdint>
+#include "creature_types.h"
+
+struct CMesh;
+
+CMesh buildFish(uint32_t seed);      // ~0.35 m reef fish (x10 mesh), centred on its body axis
+CMesh buildPlesio(uint32_t seed);    // ~9 m plesiosaur, body axis at y = 0 (surface swimmer), 4 flippers
+CMesh buildTurtle(uint32_t seed);    // ~3 m giant sea turtle, ground at y = 0 (also used while swimming)
+CMesh buildCrab(uint32_t seed);      // ~0.3 m crab (x10 mesh), ground at y = 0
+CMesh buildCeratops(uint32_t seed);  // ~2.4 m at the hips, ~7 m long frilled quadruped
+CMesh buildSailback(uint32_t seed);  // ~3 m long sail-backed synapsid, low sprawling quadruped
+CMesh buildIbex(uint32_t seed);      // ~0.9 m at the shoulder goat-antelope with curved horns
+CMesh buildDuckbill(uint32_t seed);  // ~3.5 m at the hips crested hadrosaur, ~9 m long
+
+// World metres per mesh unit at instance scale 1 (0.1 for fish and crab, 1 otherwise).
+float creatureMeshUnitNew(int type);
+// Dispatcher for CR_FISH..CR_DUCKBILL (returns an empty mesh for other types).
+CMesh buildCreatureNew(int type, uint32_t seed);

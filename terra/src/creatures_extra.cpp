@@ -562,13 +562,13 @@ CMesh buildCreatureExtra(int type, uint32_t seed) {
 // clang-format off
 const CreatureHint CREATURE_HINTS_EXTRA[CREATURE_HINTS_EXTRA_COUNT] = {
   // type          name                          walk   run    flee  strideK turn  minH    slope grpMin grpMax scMin  scMax  wander flying flyH
-  {CR_RUNNER,    "Ornithomime",                  1.6f,  9.0f,  22.f, 2.6f,  3.0f,  0.30f,  0.45f, 3, 7,  0.90f, 1.10f, 25.f, false, 0.0f},
-  {CR_STEGO,     "St\xC3\xA9gosaure",            0.9f,  2.2f,  7.0f, 2.0f,  0.8f,  0.30f,  0.38f, 1, 3,  0.85f, 1.10f, 30.f, false, 0.0f},
+  {CR_RUNNER,    "Ornithomimus",                 1.6f,  9.0f,  22.f, 2.6f,  3.0f,  0.30f,  0.45f, 3, 7,  0.90f, 1.10f, 25.f, false, 0.0f},
+  {CR_STEGO,     "Stegosaurus",                  0.9f,  2.2f,  7.0f, 2.0f,  0.8f,  0.30f,  0.38f, 1, 3,  0.85f, 1.10f, 30.f, false, 0.0f},
   {CR_DRAGONFLY, "M\xC3\xA9ganeura",             2.5f,  6.0f,  3.0f, 0.0f,  5.0f,  0.00f,  1.00f, 1, 2,  0.090f, 0.115f, 12.f, true,  1.3f},
-  {CR_CROC,      "Crocodilien",                  0.6f,  3.5f,  7.0f, 6.0f,  1.0f, -0.60f,  0.30f, 1, 2,  0.85f, 1.15f, 10.f, false, 0.0f},
+  {CR_CROC,      "Crocodilian",                  0.6f,  3.5f,  7.0f, 6.0f,  1.0f, -0.60f,  0.30f, 1, 2,  0.85f, 1.15f, 10.f, false, 0.0f},
   {CR_LIZARD,    "L\xC3\xA9zard",                0.6f,  3.0f,  5.0f, 4.0f,  8.0f,  0.50f,  0.70f, 1, 1,  0.090f, 0.120f,  6.f, false, 0.0f},
-  {CR_MAMMOTH,   "Mammouth laineux",             1.0f,  3.0f,  12.f, 1.6f,  0.6f,  0.30f,  0.40f, 3, 6,  0.85f, 1.10f, 40.f, false, 0.0f},
-  {CR_FROG,      "Grenouille",                   0.3f,  1.6f,  2.5f, 1.5f,  6.0f, -0.15f,  0.35f, 1, 3,  0.090f, 0.125f,  3.f, false, 0.0f},
+  {CR_MAMMOTH,   "Woolly mammoth",               1.0f,  3.0f,  12.f, 1.6f,  0.6f,  0.30f,  0.40f, 3, 6,  0.85f, 1.10f, 40.f, false, 0.0f},
+  {CR_FROG,      "Frog",                         0.3f,  1.6f,  2.5f, 1.5f,  6.0f, -0.15f,  0.35f, 1, 3,  0.090f, 0.125f,  3.f, false, 0.0f},
 };
 // clang-format on
 

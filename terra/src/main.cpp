@@ -75,7 +75,7 @@ static Atmos computeAtmos(float hours, const float* bw, float viewDist) {
   vec3 zen = lerp(K[k].zen, K[k + 1].zen, t), hor = lerp(K[k].hor, K[k + 1].hor, t);
   vec3 sun = lerp(K[k].sun, K[k + 1].sun, t), glow = lerp(K[k].glow, K[k + 1].glow, t);
   // biome ambience: warm dusty haze in dry lands, pale cold air in the tundra, humid green-grey in wetlands
-  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_CONIFER] * 0.3f;
+  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_MOUNTAIN] * 0.7f + bw[BI_CONIFER] * 0.3f;
   float wet = bw[BI_MARSH] + bw[BI_JUNGLE] * 0.6f;
   hor = lerp(hor, hor * vec3(1.08f, 0.98f, 0.86f), dry * 0.6f);
   hor = lerp(hor, hor * vec3(0.95f, 1.0f, 1.07f) + vec3(0.03f), cold * 0.5f);
@@ -122,10 +122,17 @@ struct Options {
   float flyHeight = 0;
   int biome = -1;
   bool site = false, dive = false, menu = false;
+  int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
   int preset = -1;
   int peek = -1;
   float fov = 0;
   bool audio = false;
+  // --model plant|species|creature ID: renders one mesh on a neutral stage (asset preview)
+  int modelKind = -1, modelId = 0, modelDetail = 0;
+  const char* mapPath = nullptr;  // --map file.bmp SIZE_M: top-down overview of the world, then exit
+  float mapSize = 16000;
+  bool worldHash = false;         // --worldhash: hash of the static content around the start, then exit
+  float modelYaw = 35;
 };
 
 struct Player {
@@ -192,11 +199,13 @@ static void findStart(const WorldGen& g, double& sx, double& sz) {
   for (int i = 0; i < 4000; i++) {
     float a = i * 0.75f, r = 40.0f + i * 6.0f;
     double x = std::cos(a) * r, z = std::sin(a) * r;
+    Macro m = g.macro(x, z);
+    if (m.cont < 0.12f) continue;  // inland, away from the sea
     float w[BI_COUNT];
-    g.biomeWeights(x, z, w);
-    if (w[BI_MARSH] + w[BI_DESERT] > 0.5f) continue;
+    g.biomeWeightsFrom(m, w);
+    if (w[BI_MARSH] + w[BI_DESERT] + w[BI_MOUNTAIN] > 0.5f) continue;
     float h = g.heightSlow(x, z);
-    if (h < WATER_LEVEL + 1.5f || h > 70.0f) continue;
+    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 60.0f) continue;
     float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);
     if (std::fabs(hx - h) > 1.2f || std::fabs(hz - h) > 1.2f) continue;
     sx = x; sz = z;
@@ -222,12 +231,22 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--fly") { o.flyStart = true; o.flyHeight = (float)next(60); }
     else if (a == "--biome") o.biome = (int)next(0);
     else if (a == "--site") o.site = true;
+    else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
     else if (a == "--dive") o.dive = true;
     else if (a == "--menu") o.menu = true;
     else if (a == "--preset") o.preset = (int)next(2);
     else if (a == "--peek") o.peek = (int)next(0);
     else if (a == "--fov") o.fov = (float)next(75);
     else if (a == "--audio") o.audio = true;
+    else if (a == "--model" && i + 2 < argc) {
+      std::string k = argv[++i];
+      o.modelKind = k == "species" ? 0 : (k == "plant" ? 1 : (k == "creature" ? 2 : -1));
+      o.modelId = std::atoi(argv[++i]);
+    }
+    else if (a == "--detail") o.modelDetail = (int)next(0);
+    else if (a == "--map" && i + 1 < argc) { o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
+    else if (a == "--worldhash") o.worldHash = true;
+    else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
   return o;
 }
@@ -400,6 +419,36 @@ struct WorldRenderer {
     }
   }
 
+  // distant terrain tiles (and their sea), beyond 'cut' metres
+  void drawFar(Program& p, ChunkManager& cm, const Frustum& f, vec3 eye, double ox, double oz, float cut, float maxDist, bool water) {
+    p.f1("uFarCut", cut);
+    for (auto& kv : cm.farTiles) {
+      const FarTile& t = kv.second;
+      if (t.state != 2) continue;
+      if (water && !t.wcount) continue;
+      vec3 off((float)(t.ox - ox), 0, (float)(t.oz - oz));
+      float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + FAR_TILE)), 0.0f);
+      float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + FAR_TILE)), 0.0f);
+      float dd = std::sqrt(dx * dx + dz * dz);
+      if (dd > maxDist) continue;
+      // tiles completely inside the loaded area are hidden anyway
+      float fx = std::max(std::fabs(off.x - eye.x), std::fabs(off.x + FAR_TILE - eye.x));
+      float fz = std::max(std::fabs(off.z - eye.z), std::fabs(off.z + FAR_TILE - eye.z));
+      if (std::sqrt(fx * fx + fz * fz) < cut) continue;
+      vec3 mn = off + vec3(0, std::min(t.minH, WATER_LEVEL) - 42.0f, 0), mx = off + vec3(FAR_TILE, std::max(t.maxH, WATER_LEVEL) + 1.0f, FAR_TILE);
+      if (!f.aabbVisible(mn, mx)) continue;
+      p.v3("uOffset", off);
+      if (water) {
+        glBindVertexArray(t.wvao);
+        glDrawArrays(GL_TRIANGLES, 0, t.wcount);
+      } else {
+        glBindVertexArray(t.vao);
+        glDrawElements(GL_TRIANGLES, cm.farIdxCount, GL_UNSIGNED_INT, (void*)0);
+      }
+    }
+    p.f1("uFarCut", 0.0f);
+  }
+
   void drawWater(Program& p, const std::vector<VisChunk>& vis, const Frustum& f, float maxDist) {
     for (const VisChunk& v : vis) {
       if (!v.c->wcount || v.dist > maxDist) continue;
@@ -413,13 +462,254 @@ struct WorldRenderer {
   }
 };
 
+// ============================================================== world tools (--map, --worldhash)
+static bool writeBmp(const char* path, int w, int h, const std::vector<uint8_t>& rgb) {
+  FILE* f = fopen(path, "wb");
+  if (!f) return false;
+  int row = (w * 3 + 3) & ~3, size = 54 + row * h;
+  uint8_t hd[54] = {'B', 'M'};
+  auto put32 = [&](int o, uint32_t v) { for (int k = 0; k < 4; k++) hd[o + k] = (uint8_t)(v >> (8 * k)); };
+  put32(2, size); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
+  hd[26] = 1; hd[28] = 24;
+  fwrite(hd, 1, 54, f);
+  std::vector<uint8_t> line(row, 0);
+  for (int y = h - 1; y >= 0; y--) {
+    for (int x = 0; x < w; x++)
+      for (int k = 0; k < 3; k++) line[x * 3 + k] = rgb[(y * w + x) * 3 + (2 - k)];
+    fwrite(line.data(), 1, row, f);
+  }
+  fclose(f);
+  return true;
+}
+
+// Top-down map centred on (cx, cz): ground colour with hill shading, water in blue tones.
+static void renderMap(const WorldGen& g, double cx, double cz, float size, const char* path) {
+  const int N = 1024;
+  float step = size / N;
+  std::vector<float> hm((size_t)N * N);
+  std::vector<uint8_t> rgb((size_t)N * N * 3);
+  std::vector<std::thread> th;
+  unsigned nt = std::max(1u, std::thread::hardware_concurrency());
+  for (unsigned t = 0; t < nt; t++)
+    th.emplace_back([&, t]() {
+      for (int y = (int)t; y < N; y += (int)nt)
+        for (int x = 0; x < N; x++) hm[(size_t)y * N + x] = g.baseHeight(cx + (x - N / 2) * step, cz + (y - N / 2) * step, nullptr, nullptr);
+    });
+  for (auto& t : th) t.join();
+  th.clear();
+  for (unsigned t = 0; t < nt; t++)
+    th.emplace_back([&, t]() {
+      for (int y = (int)t; y < N; y += (int)nt)
+        for (int x = 0; x < N; x++) {
+          double ax = cx + (x - N / 2) * step, az = cz + (y - N / 2) * step;
+          float h = hm[(size_t)y * N + x];
+          float hx = hm[(size_t)y * N + std::min(x + 1, N - 1)], hz = hm[(size_t)std::min(y + 1, N - 1) * N + x];
+          vec3 n = normalize(vec3(h - hx, step, h - hz));
+          float w[BI_COUNT];
+          g.biomeWeights(ax, az, w);
+          vec3 nn = normalize(vec3((h - hx) / step, 1.0f, (h - hz) / step));
+          vec3 c = g.surface(ax, az, nn, h, w, 0).col;
+          if (h < WATER_LEVEL) c = lerp(vec3(0.25f, 0.55f, 0.60f), vec3(0.05f, 0.15f, 0.35f), clampf((WATER_LEVEL - h) / 40.0f, 0, 1));
+          float shade = clampf(0.55f + 0.9f * dot(n, normalize(vec3(-0.6f, 0.8f, -0.4f))) - 0.35f, 0.35f, 1.25f);
+          if (h >= WATER_LEVEL) c = c * shade;
+          uint8_t* p = &rgb[((size_t)y * N + x) * 3];
+          p[0] = (uint8_t)(clampf(c.x, 0, 1) * 255); p[1] = (uint8_t)(clampf(c.y, 0, 1) * 255); p[2] = (uint8_t)(clampf(c.z, 0, 1) * 255);
+        }
+    });
+  for (auto& t : th) t.join();
+  // red cross at the centre
+  for (int k = -6; k <= 6; k++) {
+    uint8_t* a = &rgb[((size_t)(N / 2) * N + N / 2 + k) * 3];
+    uint8_t* b = &rgb[((size_t)(N / 2 + k) * N + N / 2) * 3];
+    a[0] = b[0] = 255; a[1] = b[1] = a[2] = b[2] = 0;
+  }
+  float mn = 1e9f, mx = -1e9f;
+  int water = 0;
+  for (float h : hm) { mn = std::min(mn, h); mx = std::max(mx, h); water += h < WATER_LEVEL; }
+  logf("map %s: %.0f m wide, height %.1f .. %.1f m, water %.0f%%\n", path, size, mn, mx, 100.0 * water / hm.size());
+  writeBmp(path, N, N, rgb);
+}
+
+// Hash of everything static that the chunks around a point contain (terrain, colours, vegetation, structures).
+static uint64_t worldHash(const WorldGen& g, double x, double z) {
+  uint64_t hsh = 1469598103934665603ull;
+  auto mix = [&](const void* p, size_t n) {
+    const uint8_t* b = (const uint8_t*)p;
+    for (size_t i = 0; i < n; i++) { hsh ^= b[i]; hsh *= 1099511628211ull; }
+  };
+  int64_t c0x = (int64_t)std::floor(x / CHUNK_SIZE), c0z = (int64_t)std::floor(z / CHUNK_SIZE);
+  for (int64_t dz = -2; dz <= 2; dz++)
+    for (int64_t dx = -2; dx <= 2; dx++) {
+      auto c = generateChunk(g, c0x + dx, c0z + dz);
+      mix(c->h.data(), c->h.size() * 4);
+      mix(c->col.data(), c->col.size());
+      mix(c->mat.data(), c->mat.size());
+      mix(c->veg.data(), c->veg.size() * sizeof(VegInstance));
+      mix(c->water.data(), c->water.size() * sizeof(WaterVtx));
+      for (const StructPiece& p : c->structs) mix(p.mesh.v.data(), p.mesh.v.size() * sizeof(Vtx));
+      for (int b = 0; b < NSUBC; b++) mix(c->colliders[b].data(), c->colliders[b].size() * sizeof(Collider));
+    }
+  return hsh;
+}
+
+// ============================================================== asset preview (--model)
+// Renders a single plant / prop / creature mesh twice (3/4 view and side-top view) on a flat stage
+// with a 1.8 m reference pole, then saves a screenshot. Used to check new meshes quickly.
+static void runModelPreview(const Options& opt, Program& pVeg, Program& pCre) {
+  MeshData stage, mesh;
+  CMesh cmesh;
+  bool creature = opt.modelKind == 2;
+  float unit = 1.0f;
+  vec3 mn(1e9f), mx(-1e9f);
+  if (creature) {
+    int t = std::max(0, std::min(opt.modelId, CR_COUNT - 1));
+    cmesh = buildCreature(t, opt.seed);
+    unit = creatureParams(t).scaleMin < 0.3f ? 0.1f : 1.0f;
+    for (const CVtx& v : cmesh.v) {
+      vec3 p(v.px * unit, v.py * unit, v.pz * unit);
+      mn = vec3(std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z));
+      mx = vec3(std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z));
+    }
+  } else {
+    int sp = opt.modelKind == 1 ? plantSpecies(opt.modelId) : opt.modelId;
+    sp = std::max(0, std::min(sp, NSPECIES - 1));
+    mesh = buildSpeciesMesh(sp, opt.modelDetail, opt.seed);
+    for (const Vtx& v : mesh.v) {
+      mn = vec3(std::min(mn.x, v.px), std::min(mn.y, v.py), std::min(mn.z, v.pz));
+      mx = vec3(std::max(mx.x, v.px), std::max(mx.y, v.py), std::max(mx.z, v.pz));
+    }
+    logf("model species %d (%s) detail %d: %zu vertices, %zu triangles\n", sp, speciesDef(sp).name, opt.modelDetail,
+         mesh.v.size(), mesh.idx.size() / 3);
+  }
+  if (creature) logf("model creature %d: %zu vertices, %zu triangles\n", opt.modelId, cmesh.v.size(), cmesh.idx.size() / 3);
+  if (mn.x > mx.x) { mn = vec3(-1); mx = vec3(1); }
+  logf("model bounds: min %.2f %.2f %.2f  max %.2f %.2f %.2f (m)\n", mn.x, mn.y, mn.z, mx.x, mx.y, mx.z);
+  vec3 ctr = (mn + mx) * 0.5f;
+  float rad = std::max(0.5f, length(mx - mn) * 0.5f);
+  float gy = std::min(0.0f, mn.y) - 0.01f;
+  // stage disc + reference pole (1.8 m, red) beside the model
+  float sr = rad * 3.0f;
+  for (int k = 0; k < 48; k++) {
+    float a0 = k * 2 * PI / 48, a1 = (k + 1) * 2 * PI / 48;
+    vec3 c = (k & 1) ? vec3(0.42f, 0.45f, 0.36f) : vec3(0.40f, 0.43f, 0.34f);
+    stage.flatTri(vec3(ctr.x, gy, ctr.z), vec3(ctr.x + std::cos(a1) * sr, gy, ctr.z + std::sin(a1) * sr),
+                  vec3(ctr.x + std::cos(a0) * sr, gy, ctr.z + std::sin(a0) * sr), c, 0, 0, 0);
+  }
+  {
+    float px = mx.x + std::max(0.6f, rad * 0.25f), pz = ctr.z, w = 0.08f;
+    vec3 red(0.75f, 0.12f, 0.10f);
+    vec3 q[4] = {{px - w, 0, pz - w}, {px + w, 0, pz - w}, {px + w, 0, pz + w}, {px - w, 0, pz + w}};
+    for (int k = 0; k < 4; k++) {
+      vec3 a = q[k], b = q[(k + 1) % 4];
+      stage.flatTri(vec3(a.x, gy, a.z), vec3(b.x, gy, b.z), vec3(b.x, gy + 1.8f, b.z), red, 0, 0, 0);
+      stage.flatTri(vec3(a.x, gy, a.z), vec3(b.x, gy + 1.8f, b.z), vec3(a.x, gy + 1.8f, a.z), red, 0, 0, 0);
+    }
+  }
+  GpuMesh gStage = uploadMesh(stage);
+  GLuint vStage = makeVegVao(gStage);
+  GpuMesh gMesh;
+  GLuint vMesh = 0;
+  if (!creature) { gMesh = uploadMesh(mesh); vMesh = makeVegVao(gMesh); }
+  CreatureGpu cg;
+  if (creature) {
+    cg.init(cmesh);
+    CreatureInstance ci{0, 0, 0, PI * 0.5f, unit, 0.9f, 0.6f, 0.0f, 0, 0, 0, 0.5f};
+    cg.upload(std::vector<CreatureInstance>{ci});
+  }
+  VegInstance one{0, 0, 0, 1, 0, 1, 1, 1};
+  GLuint instVbo;
+  glGenBuffers(1, &instVbo);
+  glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(one), &one, GL_STATIC_DRAW);
+
+  float bwNeutral[BI_COUNT] = {};
+  bwNeutral[0] = 1;
+  Atmos at = computeAtmos(opt.startHour, bwNeutral, 4000.0f);
+  int fbw, fbh;
+  glfwGetFramebufferSize(gWin, &fbw, &fbh);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, fbw, fbh);
+  vec3 sky = vec3(0.55f, 0.68f, 0.82f);
+  glClearColor(sky.x, sky.y, sky.z, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  for (int view = 0; view < 2; view++) {
+    int vw = fbw / 2;
+    glViewport(view * vw, 0, vw, fbh);
+    float yaw = (opt.modelYaw + view * 100.0f) * PI / 180.0f, pitch = (view ? 32.0f : 12.0f) * PI / 180.0f;
+    vec3 dir(std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch));
+    vec3 eye = ctr + dir * (rad * 3.0f);
+    mat4 vp = perspective(40.0f * PI / 180.0f, (float)vw / fbh, 0.05f, rad * 20.0f) * lookAt(eye, ctr, vec3(0, 1, 0));
+    Program* ps[2] = {&pVeg, &pCre};
+    for (Program* p : ps) {
+      p->use();
+      p->m4("uViewProj", vp);
+      p->v3("uCamPos", eye);
+      p->f1("uTime", 1.0f);
+      p->v3("uLightDir", at.lightDir);
+      p->v3("uLightCol", at.lightCol);
+      p->v3("uSkyAmb", at.skyAmb);
+      p->v3("uGroundAmb", at.groundAmb);
+      p->v3("uFogCol", srgbToLin(sky));
+      p->v3("uZenith", at.zenith);
+      p->v3("uSunDir", at.sunDir);
+      p->v3("uSunGlow", vec3(0));
+      p->f1("uFogDensity", 0.0f);
+      p->f1("uMist", 0.0f);
+      p->f1("uExposure", 1.0f);
+      p->f1("uNight", 0.0f);
+      p->v3("uOffset", vec3(0));
+      p->v2("uNoiseOffset", 0, 0);
+      p->i1("uCascadeCount", 0);
+      p->f1("uShadowOn", 0.0f);
+      p->f1("uUnderwater", 0.0f);
+      p->f1("uWaterY", -1000.0f);
+    }
+    pVeg.use();
+    pVeg.f1("uWind", 0.0f);
+    pVeg.f1("uFadeFar", 0.0f);
+    pVeg.f1("uSway", 0.0f);
+    pVeg.f1("uSSS", 0.3f);
+    auto drawVeg = [&](GLuint vao, const GpuMesh& g) {
+      glBindVertexArray(vao);
+      glBindBuffer(GL_ARRAY_BUFFER, instVbo);
+      glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)0);
+      glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)16);
+      glDrawElementsInstanced(GL_TRIANGLES, g.count, GL_UNSIGNED_INT, (void*)0, 1);
+    };
+    drawVeg(vStage, gStage);
+    if (!creature) drawVeg(vMesh, gMesh);
+    else { pCre.use(); cg.draw(); }
+  }
+  glFinish();
+  if (opt.screenshot) logf("model screenshot %s: %s\n", opt.screenshot, saveScreenshot(opt.screenshot, fbw, fbh) ? "ok" : "FAILED");
+}
+
 // ============================================================== main
 int main(int argc, char** argv) {
   gLogFile = fopen("terra_primordia_log.txt", "w");
   Options opt = parseArgs(argc, argv);
   bool testMode = opt.screenshot != nullptr;
   if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
-  logf("Terra Primordia v2 - seed %u\n", opt.seed);
+  logf("Terra Primordia v3 - seed %u\n", opt.seed);
+
+  if (opt.mapPath || opt.worldHash) {  // offline world tools: no window needed
+    WorldGen g;
+    g.init(opt.seed);
+    double sx = opt.px, sz = opt.pz;
+    if (!opt.posSet) findStart(g, sx, sz);
+    if (opt.mapPath) renderMap(g, sx, sz, opt.mapSize, opt.mapPath);
+    if (opt.worldHash) {
+      auto t0 = std::chrono::steady_clock::now();
+      uint64_t h = worldHash(g, sx, sz);
+      double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      logf("worldhash seed %u at %.0f %.0f: %016llx (25 chunks in %.0f ms)\n", opt.seed, sx, sz, (unsigned long long)h, ms);
+      printf("%016llx\n", (unsigned long long)h);
+    }
+    if (gLogFile) fclose(gLogFile);
+    return 0;
+  }
 
   Settings S;
   bool settingsLoaded = !testMode && loadSettings(S, SETTINGS_PATH);
@@ -430,7 +720,7 @@ int main(int argc, char** argv) {
   clampSettings(S);
 
   glfwSetErrorCallback(glfwErr);
-  if (!glfwInit()) fatal("Impossible d'initialiser GLFW.");
+  if (!glfwInit()) fatal("Could not initialise GLFW.");
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -447,14 +737,14 @@ int main(int argc, char** argv) {
   }
   if (testMode) glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
   gWin = glfwCreateWindow(ww, wh, "Terra Primordia", nullptr, nullptr);
-  if (!gWin) fatal("Impossible de creer une fenetre OpenGL 3.3.\nVerifiez que les pilotes de la carte graphique sont a jour.");
+  if (!gWin) fatal("Could not create an OpenGL 3.3 window.\nPlease make sure your graphics drivers are up to date.");
   glfwMakeContextCurrent(gWin);
   const char* missing = tpLoadGL(getProc);
-  if (missing[0]) fatal(std::string("Fonction OpenGL manquante : ") + missing);
+  if (missing[0]) fatal(std::string("Missing OpenGL function: ") + missing);
   logf("GL_VENDOR: %s\nGL_RENDERER: %s\nGL_VERSION: %s\n", (const char*)glGetString(GL_VENDOR),
        (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
   if (!settingsLoaded && !testMode && opt.preset < 0) {
-    // first launch: pick a preset that suits the GPU (integrated / software -> Moyen or Faible)
+    // first launch: pick a preset that suits the GPU (integrated / software -> Medium or Low)
     std::string r = (const char*)glGetString(GL_RENDERER);
     std::string v = (const char*)glGetString(GL_VENDOR);
     for (auto& ch : r) ch = (char)std::tolower((unsigned char)ch);
@@ -495,12 +785,12 @@ int main(int argc, char** argv) {
   double startX = opt.px, startZ = opt.pz;
   if (!opt.posSet) findStart(gen, startX, startZ);
   if (opt.biome >= 0 && opt.biome < BI_COUNT) {  // test helper: go to a spot dominated by that biome
-    for (int i = 0; i < 20000; i++) {
+    for (int i = 0; i < 40000; i++) {
       float a = i * 0.61f, r = 100.0f + i * 9.0f;
       double x = startX + std::cos(a) * r, z = startZ + std::sin(a) * r;
       float w[BI_COUNT];
       gen.biomeWeights(x, z, w);
-      if (w[opt.biome] < 0.85f) continue;
+      if (w[opt.biome] < 0.85f || gen.continent(x, z) < 0.3f) continue;
       if (gen.heightSlow(x, z) < WATER_LEVEL + 1.0f) continue;
       startX = x; startZ = z;
       break;
@@ -511,10 +801,12 @@ int main(int argc, char** argv) {
   if (opt.site) {  // test helper: nearest structure
     double best = 1e30;
     int64_t rx0 = structRegionOf(startX), rz0 = structRegionOf(startZ);
-    for (int64_t rz = rz0 - 6; rz <= rz0 + 6; rz++)
-      for (int64_t rx = rx0 - 6; rx <= rx0 + 6; rx++) {
+    int RR = opt.siteType >= 0 ? 30 : 6;
+    for (int64_t rz = rz0 - RR; rz <= rz0 + RR; rz++)
+      for (int64_t rx = rx0 - RR; rx <= rx0 + RR; rx++) {
         StructureSite s;
         if (!gen.siteForRegion(rx, rz, s)) continue;
+        if (opt.siteType >= 0 && s.type != opt.siteType) continue;
         double d = (s.x - startX) * (s.x - startX) + (s.z - startZ) * (s.z - startZ);
         if (d < best) { best = d; site = s; hasSite = true; }
       }
@@ -522,7 +814,7 @@ int main(int argc, char** argv) {
       float back = site.radius + 14.0f;
       startX = site.x - back * 0.7;
       startZ = site.z - back * 0.7;
-      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES_FR[site.type], site.x, site.z);
+      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES[site.type], site.x, site.z);
     }
   }
   double originX = std::floor(startX / REBASE_STEP) * REBASE_STEP, originZ = std::floor(startZ / REBASE_STEP) * REBASE_STEP;
@@ -559,6 +851,13 @@ int main(int argc, char** argv) {
   for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); }
   pPost.use();
   pPost.i1("uScene", 2);
+  if (opt.modelKind >= 0) {
+    runModelPreview(opt, pVeg, pCre);
+    // one-shot tool: skip the GL teardown (it can stall on some software drivers)
+    if (gLogFile) fclose(gLogFile);
+    std::fflush(stdout);
+    std::_Exit(0);
+  }
 
   // ---------------------------------------------------- loading screen until the surroundings exist
   auto frameSize = [&](int& w, int& h) { glfwGetFramebufferSize(gWin, &w, &h); };
@@ -582,10 +881,10 @@ int main(int argc, char** argv) {
         ui.text((fw - ui.textWidth(title, ts)) * 0.5f, fh * 0.40f, title, ts, 0.95f, 0.93f, 0.85f, 1);
         char buf[160];
         int dots = (lf / 10) % 4;
-        snprintf(buf, sizeof buf, "Naissance du monde%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
+        snprintf(buf, sizeof buf, "A world is being born%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
         float bs = 24 * sc;
-        ui.text((fw - ui.textWidth("Naissance du monde...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
-        snprintf(buf, sizeof buf, "graine %u", opt.seed);
+        ui.text((fw - ui.textWidth("A world is being born...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
+        snprintf(buf, sizeof buf, "seed %u", opt.seed);
         ui.text((fw - ui.textWidth(buf, 16 * sc)) * 0.5f, fh * 0.58f, buf, 16 * sc, 0.8f, 0.8f, 0.75f, 0.6f);
         ui.end();
         glfwSwapBuffers(gWin);
@@ -674,6 +973,7 @@ int main(int argc, char** argv) {
   std::string noteText;
   float noteTime = -100;
   int shownBiome = -1, candBiome = -1;
+  float snowNear = 0;
   float candTime = 0;
   std::unordered_set<uint64_t> seenSites;
   float helpTimer = testMode ? 0.0f : 14.0f;
@@ -785,7 +1085,7 @@ int main(int argc, char** argv) {
         pl.vel = lerp(pl.vel, target, std::min(1.0f, dt * 5.0f));
         pl.pos += pl.vel * dt;
         pl.pos.y = std::max(pl.pos.y, std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL - 1.0f) + 0.3f);
-        pl.pos.y = std::min(pl.pos.y, 600.0f);
+        pl.pos.y = std::min(pl.pos.y, WORLD_MAX_H + 600.0f);
         pl.onGround = false;
         pl.swimming = false;
       } else {
@@ -876,10 +1176,12 @@ int main(int argc, char** argv) {
     // ---------------------------------------------------- streaming & simulation
     cm.vegDensity = S.vegDensity;
     cm.update(absX, absZ, S.viewDistance + 64.0f, S.grassDistance, 6);
+    cm.updateFar(absX, absZ, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f, 2);
     float bw[BI_COUNT];
     cm.biome(absX, absZ, bw);
     for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
-    Atmos at = computeAtmos(hours, smoothBiome, S.viewDistance);
+    float fogRange = S.horizonDistance > 0 ? std::max(S.viewDistance * 1.7f, std::min(S.horizonDistance * 0.55f, S.viewDistance * 3.0f)) : S.viewDistance;
+    Atmos at = computeAtmos(hours, smoothBiome, fogRange);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
 
@@ -904,7 +1206,8 @@ int main(int argc, char** argv) {
     vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
     float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
     float aspect = (float)fbw / (float)fbh;
-    mat4 proj = perspective(fov, aspect, 0.1f, S.viewDistance + 400.0f);
+    float farClip = std::max(S.viewDistance, S.horizonDistance > 0 ? std::max(S.horizonDistance, S.viewDistance + 1100.0f) : 0.0f) + 400.0f;
+    mat4 proj = perspective(fov, aspect, 0.1f, farClip);
     mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
     mat4 vp = proj * view;
     Frustum fr;
@@ -912,7 +1215,7 @@ int main(int argc, char** argv) {
 
     // shadows: the light direction moves in tiny discrete steps so shadow edges do not crawl
     float hq = std::floor(hours / 0.002f) * 0.002f;
-    Atmos atQ = computeAtmos(hq, smoothBiome, S.viewDistance);
+    Atmos atQ = computeAtmos(hq, smoothBiome, fogRange);
     float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y) * (underwater ? 0.6f : 1.0f);
     bool shadowOn = shadows.n > 0 && shadowW > 0.01f;
     float shadowReachExtra = 60.0f;
@@ -925,7 +1228,7 @@ int main(int argc, char** argv) {
       shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
       shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
     }
-    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f;
+    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_MOUNTAIN] * 0.35f;
     float noiseOffX = (float)std::fmod(originX, 65536.0), noiseOffZ = (float)std::fmod(originZ, 65536.0);
 
     std::vector<VisChunk> vis;
@@ -971,11 +1274,15 @@ int main(int argc, char** argv) {
       }
       p.f1("uUnderwater", underwater ? 1.0f : 0.0f);
       p.f1("uWaterY", eyeWater);
+      p.f1("uFarCut", 0.0f);
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
+    // light snowfall in the tundra and over snowy ground (high mountains)
+    snowNear += (cm.material(absX, absZ, 1) - snowNear) * std::min(1.0f, dt * 0.3f);
+    float snowFall = std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear));
     if (!paused)
-      particles.update(dt, (float)simTime, eye, at.night, smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), underwater, eyeWater,
+      particles.update(dt, (float)simTime, eye, at.night, snowFall, underwater, eyeWater,
                        at.lightCol, at.skyAmb, groundL, waterL);
 
     // ---------------------------------------------------- shadow cascades
@@ -1022,6 +1329,7 @@ int main(int argc, char** argv) {
 
     setCommon(pTerrain, vp);
     wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+    if (S.horizonDistance > 0) wr.drawFar(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, farClip, false);
     setCommon(pVeg, vp);
     pVeg.f1("uWind", wind);
     wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
@@ -1047,6 +1355,7 @@ int main(int argc, char** argv) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     setCommon(pWater, vp);
     wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
+    if (S.horizonDistance > 0) wr.drawFar(pWater, cm, fr, eye, originX, originZ, S.viewDistance, farClip, true);
     if (particles.active) {
       glBlendFunc(GL_ONE, GL_ONE);
       glEnable(GL_PROGRAM_POINT_SIZE);
@@ -1081,12 +1390,15 @@ int main(int argc, char** argv) {
       int dom = 0;
       for (int b = 1; b < BI_COUNT; b++)
         if (bw[b] > bw[dom]) dom = b;
-      if (bw[dom] > 0.6f) {
+      // out at sea the land biome does not matter: "Open sea" (index BI_COUNT)
+      bool atSea = wl > ground + 6.0f && gen.continent(absX, absZ) < -0.03f;
+      if (atSea) dom = BI_COUNT;
+      if (atSea || bw[dom] > 0.6f) {
         if (dom != candBiome) { candBiome = dom; candTime = 0; }
         candTime += dt;
         if (dom != shownBiome && (candTime > 3.0f || shownBiome < 0)) {
           shownBiome = dom;
-          noteText = BIOME_NAMES_FR[dom];
+          noteText = dom == BI_COUNT ? "Open sea" : BIOME_NAMES[dom];
           noteTime = (float)simTime;
         }
       }
@@ -1096,7 +1408,7 @@ int main(int argc, char** argv) {
         uint64_t sid = chunkKey((int64_t)std::floor(ns->x), (int64_t)std::floor(ns->z));
         if (dd < ns->radius * 0.8 + 10.0 && !seenSites.count(sid)) {
           seenSites.insert(sid);
-          noteText = STRUCTURE_NAMES_FR[ns->type];
+          noteText = STRUCTURE_NAMES[ns->type];
           noteTime = (float)simTime;
         }
       }
@@ -1116,8 +1428,8 @@ int main(int argc, char** argv) {
       }
       if (helpTimer > 0 && !paused) {
         float a = std::min(1.0f, helpTimer / 2.0f) * 0.8f;
-        const char* h1 = "\xC3\x89" "chap : pause et r\xC3\xA9glages   \xC2\xB7   ZQSD + souris : marcher   \xC2\xB7   Maj : courir";
-        const char* h2 = "Espace : sauter / remonter   \xC2\xB7   C : plonger   \xC2\xB7   F : vol libre   \xC2\xB7   T : avancer le temps";
+        const char* h1 = "Esc: pause and settings   \xC2\xB7   WASD + mouse: walk   \xC2\xB7   Shift: run";
+        const char* h2 = "Space: jump / swim up   \xC2\xB7   C: dive   \xC2\xB7   F: free flight   \xC2\xB7   T: speed up time";
         float ts = 17 * sc;
         ui.text((fbw - ui.textWidth(h1, ts)) * 0.5f, 30 * sc, h1, ts, 0.95f, 0.95f, 0.9f, a);
         ui.text((fbw - ui.textWidth(h2, ts)) * 0.5f, 56 * sc, h2, ts, 0.95f, 0.95f, 0.9f, a);
@@ -1133,7 +1445,7 @@ int main(int argc, char** argv) {
         int domNow = 0;
         for (int b = 1; b < BI_COUNT; b++)
           if (bw[b] > bw[domNow]) domNow = b;
-        snprintf(footer, sizeof footer, "Graine %u   \xC2\xB7   %02dh%02d   \xC2\xB7   %s", opt.seed, hh, mm, BIOME_NAMES_FR[domNow]);
+        snprintf(footer, sizeof footer, "Seed %u   \xC2\xB7   %02d:%02d   \xC2\xB7   %s", opt.seed, hh, mm, BIOME_NAMES[domNow]);
         menu.draw(ui, S, fbw, fbh, footer);
       }
       ui.end();
@@ -1177,8 +1489,11 @@ int main(int argc, char** argv) {
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
-           BIOME_NAMES_FR[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
+           (shownBiome < 0 || shownBiome >= BI_COUNT) ? "Open sea" : BIOME_NAMES[shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
            underwater ? 1 : 0);
+      int farUp = 0;
+      for (auto& kv : cm.farTiles) farUp += kv.second.state == 2;
+      logf("far tiles: %d / %zu uploaded\n", farUp, cm.farTiles.size());
       logf("glGetError: 0x%x\n", glGetError());
       break;
     }

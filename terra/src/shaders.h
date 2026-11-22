@@ -28,6 +28,7 @@ uniform int uCascadeCount;
 uniform int uPcf;            // filter radius in texels (1 = 3x3, 2 = 5x5)
 uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
+uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -66,6 +67,8 @@ vec3 applyFog(vec3 c, vec3 wp) {
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
   float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  // high summits rise above the thickest haze (seen from below them)
+  f *= 1.0 - 0.45 * smoothstep(60.0, 380.0, wp.y - max(uCamPos.y, 0.0) * 0.5) * smoothstep(300.0, 1500.0, dist);
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
@@ -123,16 +126,18 @@ vec3 finalColor(vec3 c) {
 // ------------------------------------------------------------------ terrain
 [[maybe_unused]] static const char* SH_TERRAIN_VS = R"GLSL(
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aNrm;
-layout(location = 2) in vec3 aCol;
+layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover
+layout(location = 2) in vec4 aCol;   // rgb albedo, a bare rock
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out vec3 vNrm;
 out vec3 vCol;
+out vec2 vMat;                       // rock, snow
 void main() {
   vWPos = aPos + uOffset;
-  vNrm = aNrm;
-  vCol = toLinear(aCol);
+  vNrm = aNrm.xyz;
+  vCol = toLinear(aCol.rgb);
+  vMat = vec2(aCol.a, aNrm.w);
   gl_Position = uViewProj * vec4(vWPos, 1.0);
 }
 )GLSL";
@@ -141,6 +146,7 @@ void main() {
 in vec3 vWPos;
 in vec3 vNrm;
 in vec3 vCol;
+in vec2 vMat;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
@@ -148,14 +154,25 @@ void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
 #else
+  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
+  float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0);
   float d1 = vnoiseP(np * 0.5, 32768.0);
   float d2 = vnoiseP(np * 2.0, 131072.0);
   float d3 = vnoiseP(np * 0.0625, 4096.0);
-  vec3 alb = vCol * (0.78 + 0.28 * d1 + 0.16 * d2) * (0.9 + 0.2 * d3);
-  // grassy speckles on flat ground
-  float flatK = smoothstep(0.75, 0.95, n.y);
+  float grain = mix(0.78 + 0.28 * d1 + 0.16 * d2, 0.93 + 0.07 * d1 + 0.05 * d2, snow);
+  vec3 alb = vCol * grain * (0.9 + 0.2 * d3 * (1.0 - snow));
+  // bare rock: fine horizontal layering and crisp facets
+  if (rock > 0.01) {
+    float wob = vnoiseP(np * 0.125, 8192.0);
+    float layer = fract(vWPos.y * 1.35 + wob * 2.0);
+    float crack = smoothstep(0.0, 0.08, layer) * smoothstep(1.0, 0.85, layer);
+    float facet = vnoiseP(np * 1.0 + vec2(vWPos.y * 0.7), 65536.0);
+    alb *= mix(1.0, (0.72 + 0.28 * crack) * (0.85 + 0.3 * facet), rock * (1.0 - snow));
+  }
+  // grassy speckles on flat, soft ground
+  float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);
   alb = mix(alb, alb * vec3(0.85, 1.12, 0.8), flatK * step(0.62, d2) * 0.6);
   // wet darkening near water line
   alb *= mix(0.65, 1.0, smoothstep(9.6, 10.6, vWPos.y));
@@ -166,6 +183,12 @@ void main() {
     alb *= 0.8 + 0.9 * cst * exp(-(uWaterY - vWPos.y) * 0.3);
   }
   vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
+  // snow sparkle: tiny glints facing the light
+  if (snow > 0.3) {
+    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0));
+    vec3 v = normalize(uCamPos - vWPos);
+    c += uLightCol * gl * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
+  }
   c = applyFog(c, vWPos);
   oColor = vec4(finalColor(c), 1.0);
 #endif
@@ -326,6 +349,7 @@ float wavesH(vec2 p, float t) {
 void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
+  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;

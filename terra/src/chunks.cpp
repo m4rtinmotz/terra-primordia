@@ -1,5 +1,4 @@
 #include "chunks.h"
-#include "creature_params.h"
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -41,68 +40,17 @@ vec3 ChunkCPU::colorAt(float lx, float lz) const {
   return vec3(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f);
 }
 
+float ChunkCPU::matAt(float lx, float lz, int k) const {
+  int i = (int)clampf(lx / CELL + 0.5f, 0, CV - 1), j = (int)clampf(lz / CELL + 0.5f, 0, CV - 1);
+  return mat[(j * CV + i) * 3 + k] * (1.0f / 255.0f);
+}
+
 // ------------------------------------------------------------------ generation
 namespace {
 
 vec3 leafTint(Rng& r, float amt) {
   float y = r.range(-1, 1);
   return vec3(1.0f + r.range(-amt, amt) + y * amt * 0.5f, 1.0f + r.range(-amt, amt) * 0.7f, 1.0f + r.range(-amt, amt) - y * amt * 0.3f);
-}
-
-struct BiomeSpawnRow { int type; float w; };
-// creature mix per biome (relative weights)
-void spawnTable(int biome, std::vector<BiomeSpawnRow>& out) {
-  out.clear();
-  switch (biome) {
-    case BI_PLAINS: out = {{CR_PROTO, 0.30f}, {CR_RUNNER, 0.25f}, {CR_HOPPER, 0.25f}, {CR_COMPY, 0.20f}}; break;
-    case BI_FOREST: out = {{CR_COMPY, 0.35f}, {CR_HOPPER, 0.25f}, {CR_STEGO, 0.15f}, {CR_PROTO, 0.15f}, {CR_SAUROPOD, 0.10f}}; break;
-    case BI_JUNGLE: out = {{CR_COMPY, 0.45f}, {CR_LIZARD, 0.20f}, {CR_HOPPER, 0.20f}, {CR_FROG, 0.15f}}; break;
-    case BI_CONIFER: out = {{CR_STEGO, 0.40f}, {CR_HOPPER, 0.40f}, {CR_COMPY, 0.20f}}; break;
-    case BI_SAVANNA: out = {{CR_RUNNER, 0.35f}, {CR_SAUROPOD, 0.25f}, {CR_PROTO, 0.20f}, {CR_LIZARD, 0.20f}}; break;
-    case BI_MARSH: out = {{CR_CROC, 0.25f}, {CR_FROG, 0.30f}, {CR_DRAGONFLY, 0.30f}, {CR_PROTO, 0.15f}}; break;
-    case BI_DESERT: out = {{CR_LIZARD, 0.75f}, {CR_RUNNER, 0.25f}}; break;
-    default: out = {{CR_MAMMOTH, 0.60f}, {CR_HOPPER, 0.40f}}; break;  // tundra
-  }
-}
-
-// Members of a herd: positions, headings, sizes from pure queries only (chunk data inside the
-// chunk, the generator outside), so the layout never depends on what else is loaded.
-void layoutHerd(const WorldGen& gen, const ChunkCPU& c, HerdSpawn& hs) {
-  const CreatureParams& P = creatureParams(hs.type);
-  hs.count = std::max(1, std::min(hs.count, HERD_MAX));
-  Rng r(hs.seed);
-  auto hAt = [&](float lx, float lz) {
-    if (lx >= 0 && lz >= 0 && lx <= CHUNK_SIZE && lz <= CHUNK_SIZE) return c.heightAt(lx, lz);
-    return gen.heightSlow(c.ox + lx, c.oz + lz);
-  };
-  auto ok = [&](float lx, float lz) {
-    float h = hAt(lx, lz);
-    if (h < WATER_LEVEL + P.minH || h > 140.0f) return false;
-    if (P.minH >= 0)  // land animals keep out of ponds
-      for (const StructureSite& s : c.sites) {
-        double dx = c.ox + lx - s.x, dz = c.oz + lz - s.z;
-        if (s.waterR > 0 && dx * dx + dz * dz < (double)s.waterR * s.waterR && h < s.waterY + 0.25f) return false;
-      }
-    vec3 n = normalize(vec3(hAt(lx - 2, lz) - hAt(lx + 2, lz), 4.0f, hAt(lx, lz - 2) - hAt(lx, lz + 2)));
-    if (1.0f - n.y > P.maxSlope) return false;
-    if (hs.type == CR_SAUROPOD || hs.type == CR_MAMMOTH) {
-      float w[BI_COUNT];
-      gen.biomeWeights(c.ox + lx, c.oz + lz, w);
-      if ((w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER]) * gen.forestMask(c.ox + lx, c.oz + lz) > 0.3f) return false;
-    }
-    return true;
-  };
-  for (int k = 0; k < hs.count; k++) {
-    float px = hs.x, pz = hs.z;
-    for (int t = 0; t < 8; t++) {
-      float qx = hs.x + r.range(-0.5f, 0.5f) * P.wander, qz = hs.z + r.range(-0.5f, 0.5f) * P.wander;
-      if (ok(qx, qz)) { px = qx; pz = qz; break; }
-    }
-    hs.mx[k] = px; hs.mz[k] = pz;
-    hs.myaw[k] = r.range(-PI, PI);
-    hs.mscale[k] = r.range(P.scaleMin, P.scaleMax);
-    hs.mtint[k] = r.uniform();
-  }
 }
 
 }  // namespace
@@ -140,6 +88,12 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     }
   c.h.resize(CV * CV);
   c.col.resize(CV * CV * 3);
+  c.mat.resize(CV * CV * 3);
+  {
+    Macro mc = gen.macro(ox + CHUNK_SIZE * 0.5, oz + CHUNK_SIZE * 0.5);
+    c.temp = mc.temp;
+    c.cont = mc.cont;
+  }
   std::vector<vec3> nrm(CV * CV);
   c.minH = 1e9f; c.maxH = -1e9f;
   for (int j = 0; j < CV; j++)
@@ -152,10 +106,15 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       nrm[j * CV + i] = n;
       float w[BI_COUNT];
       c.biomeAt(i * CELL, j * CELL, w);
-      vec3 gc = gen.groundColor(ox + i * CELL, oz + j * CELL, n, h, w, riv[k]);
-      c.col[(j * CV + i) * 3 + 0] = (uint8_t)(clampf(gc.x, 0, 1) * 255);
-      c.col[(j * CV + i) * 3 + 1] = (uint8_t)(clampf(gc.y, 0, 1) * 255);
-      c.col[(j * CV + i) * 3 + 2] = (uint8_t)(clampf(gc.z, 0, 1) * 255);
+      Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k]);
+      uint8_t* cp = &c.col[(j * CV + i) * 3];
+      cp[0] = (uint8_t)(clampf(sf.col.x, 0, 1) * 255);
+      cp[1] = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
+      cp[2] = (uint8_t)(clampf(sf.col.z, 0, 1) * 255);
+      uint8_t* mp = &c.mat[(j * CV + i) * 3];
+      mp[0] = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
+      mp[1] = (uint8_t)(clampf(sf.snow, 0, 1) * 255);
+      mp[2] = (uint8_t)(clampf(sf.sand, 0, 1) * 255);
     }
 
   // terrain vertices (+ skirts)
@@ -164,8 +123,10 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     TerrainVtx v;
     vec3 n = nrm[j * CV + i];
     v.x = i * CELL; v.y = c.h[j * CV + i] + yoff; v.z = j * CELL;
-    v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127); v.nw = 0;
-    v.r = c.col[(j * CV + i) * 3]; v.g = c.col[(j * CV + i) * 3 + 1]; v.b = c.col[(j * CV + i) * 3 + 2]; v.a = 255;
+    v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
+    v.nw = (int8_t)(c.mat[(j * CV + i) * 3 + 1] / 2);  // snow 0..127
+    v.r = c.col[(j * CV + i) * 3]; v.g = c.col[(j * CV + i) * 3 + 1]; v.b = c.col[(j * CV + i) * 3 + 2];
+    v.a = c.mat[(j * CV + i) * 3];                       // rock 0..255
     return v;
   };
   for (int j = 0; j < CV; j++)
@@ -177,17 +138,31 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     c.tverts[CV * CV + 3 * CV + t] = mk(CHUNK_CELLS, t, -6.0f);
   }
 
-  // water (global level) where any corner of a cell is under water
+  // water (global level). Blocks of 8x8 cells lying entirely in deep water (open sea, big lakes) become a
+  // single quad; elsewhere one quad per cell where any corner is under water.
   if (c.minH < WATER_LEVEL + 0.05f) {
-    for (int j = 0; j < CHUNK_CELLS; j++)
-      for (int i = 0; i < CHUNK_CELLS; i++) {
-        float a = c.h[j * CV + i], b = c.h[j * CV + i + 1], d = c.h[(j + 1) * CV + i], e = c.h[(j + 1) * CV + i + 1];
-        if (std::min(std::min(a, b), std::min(d, e)) > WATER_LEVEL + 0.05f) continue;
-        WaterVtx v00{i * CELL, WATER_LEVEL, j * CELL, WATER_LEVEL - a};
-        WaterVtx v10{(i + 1) * CELL, WATER_LEVEL, j * CELL, WATER_LEVEL - b};
-        WaterVtx v01{i * CELL, WATER_LEVEL, (j + 1) * CELL, WATER_LEVEL - d};
-        WaterVtx v11{(i + 1) * CELL, WATER_LEVEL, (j + 1) * CELL, WATER_LEVEL - e};
-        c.water.insert(c.water.end(), {v00, v01, v11, v00, v11, v10});
+    const int B = 8;
+    auto H = [&](int i, int j) { return c.h[j * CV + i]; };
+    auto quad = [&](int i0, int j0, int i1, int j1) {
+      WaterVtx v00{i0 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i0, j0)};
+      WaterVtx v10{i1 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i1, j0)};
+      WaterVtx v01{i0 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i0, j1)};
+      WaterVtx v11{i1 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i1, j1)};
+      c.water.insert(c.water.end(), {v00, v01, v11, v00, v11, v10});
+    };
+    for (int bj = 0; bj < CHUNK_CELLS; bj += B)
+      for (int bi = 0; bi < CHUNK_CELLS; bi += B) {
+        float mx = -1e9f, mn = 1e9f;
+        for (int j = bj; j <= bj + B; j++)
+          for (int i = bi; i <= bi + B; i++) { mx = std::max(mx, H(i, j)); mn = std::min(mn, H(i, j)); }
+        if (mn > WATER_LEVEL + 0.05f) continue;
+        if (mx < WATER_LEVEL - 3.0f) { quad(bi, bj, bi + B, bj + B); continue; }
+        for (int j = bj; j < bj + B; j++)
+          for (int i = bi; i < bi + B; i++) {
+            float lo = std::min(std::min(H(i, j), H(i + 1, j)), std::min(H(i, j + 1), H(i + 1, j + 1)));
+            if (lo > WATER_LEVEL + 0.05f) continue;
+            quad(i, j, i + 1, j + 1);
+          }
       }
   }
 
@@ -213,12 +188,8 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, -1.0f});
     }
     for (const StructSpawn& ss : sp) {
-      if (ss.count <= 0 || ss.creature == CR_BIRD || ss.creature == CR_PTERO) continue;  // flocks are handled separately
-      HerdSpawn hs{};
-      hs.type = ss.creature; hs.x = ss.x + dx; hs.z = ss.z + dz; hs.count = ss.count;
-      hs.seed = hash64((int64_t)std::floor(s.x * 16), (int64_t)std::floor(s.z * 16), (uint32_t)ss.creature);
-      layoutHerd(gen, c, hs);
-      c.spawns.push_back(hs);
+      if (ss.count <= 0) continue;
+      c.siteSpawns.push_back({ss.creature, ss.x + dx, ss.z + dz, ss.count});
     }
     if (s.waterR > 0.5f) {  // pond water disc (may slightly overhang the chunk: fine)
       const int SEG = 28;
@@ -288,6 +259,26 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         float slope = 1.0f - n.y;
         if (slope > R.maxSlope) continue;
         if ((R.flags & PF_SHORE) && !nearWater(lx, lz)) continue;
+        // surface: snow, bare rock and sand exclude most plants
+        float mRock = c.matAt(lx, lz, 0), mSnow = c.matAt(lx, lz, 1), mSand = c.matAt(lx, lz, 2);
+        if (above > 0) {
+          if (mSnow > 0.45f && !(R.flags & PF_SNOW_OK)) continue;
+          if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
+          if (mSand > 0.4f && !(R.flags & (PF_SAND_OK | PF_BEACH))) dens *= 0.1f;
+        }
+        if (R.flags & (PF_TREE | PF_ALPINE)) {
+          float tl = WorldGen::treeLine(c.temp);
+          if (R.flags & PF_TREE) dens *= 1.0f - smoothstepf(tl - 30.0f, tl + 5.0f, h);
+          if (R.flags & PF_ALPINE) dens *= smoothstepf(tl - 50.0f, tl - 10.0f, h);
+          if (dens <= 0.0005f) continue;
+        }
+        if (R.flags & PF_BEACH) {
+          if (mSand < 0.35f || gen.continent(ax, az) > 0.1f) continue;
+        }
+        if (R.flags & PF_SEA_COAST) {
+          float ct = gen.continent(ax, az);
+          if (ct > 0.0f || ct < -0.04f) continue;
+        }
         if (R.flags & PF_SLOPE) dens *= clampf(0.4f + 2.5f * (slope - 0.12f), 0.3f, 2.0f);
         if (R.flags & (PF_FOREST | PF_OPEN)) {
           float fm = gen.forestMask(ax, az);
@@ -322,8 +313,8 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         per[sp][sj * SUB + si].push_back({lx, y, lz, s, r.range(0, 2 * PI), tint.x, tint.y, tint.z});
         float rank = r.uniform();
         perRank[sp][sj * SUB + si].push_back(rank);
-        // thinned (small) species only collide when they are drawn at the current density
-        if (def.collideRadius > 0) c.colliders[sj * SUB + si].push_back({lx, lz, def.collideRadius * s, def.small ? rank : -1.0f});
+        // colliders never depend on the density setting (the world must be identical for everyone)
+        if (def.collideRadius > 0) c.colliders[sj * SUB + si].push_back({lx, lz, def.collideRadius * s, -1.0f});
       }
   }
   // flatten: species -> sub-cell, each sub-cell sorted by rank
@@ -352,41 +343,6 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     }
   }
 
-  // deterministic starting animals of this chunk
-  {
-    Rng r(hash64(cx, cz, gen.seed * 977u + 31u));
-    float roll = r.uniform();
-    if (roll < 0.24f) {
-      float w[BI_COUNT];
-      c.biomeAt(CHUNK_SIZE * 0.5f, CHUNK_SIZE * 0.5f, w);
-      std::vector<BiomeSpawnRow> tab, all;
-      for (int b = 0; b < BI_COUNT; b++) {
-        if (w[b] < 0.01f) continue;
-        spawnTable(b, tab);
-        for (auto& t : tab) all.push_back({t.type, t.w * w[b]});
-      }
-      float tot = 0;
-      for (auto& a : all) tot += a.w;
-      float pick = r.uniform() * tot;
-      int type = all.empty() ? CR_HOPPER : all.back().type;
-      for (auto& a : all) { if (pick < a.w) { type = a.type; break; } pick -= a.w; }
-      // giants are rarer
-      bool rareOk = !(type == CR_SAUROPOD || type == CR_MAMMOTH) || r.uniform() < 0.5f;
-      const CreatureParams& P = creatureParams(type);
-      for (int t = 0; t < 8 && rareOk; t++) {
-        float lx = r.range(8.0f, CHUNK_SIZE - 8.0f), lz = r.range(8.0f, CHUNK_SIZE - 8.0f);
-        float h = c.heightAt(lx, lz);
-        if (h < WATER_LEVEL + P.minH) continue;
-        if (1.0f - c.normalAt(lx, lz).y > P.maxSlope) continue;
-        int n = P.groupMin + (int)(r.next() % (uint32_t)(P.groupMax - P.groupMin + 1));
-        HerdSpawn hs{};
-        hs.type = type; hs.x = lx; hs.z = lz; hs.count = n; hs.seed = hash64(cx, cz, gen.seed + 4242u);
-        layoutHerd(gen, c, hs);
-        c.spawns.push_back(hs);
-        break;
-      }
-    }
-  }
   return cp;
 }
 
@@ -403,7 +359,8 @@ std::shared_ptr<GrassCPU> generateGrass(const WorldGen& gen, const ChunkCPU& c) 
       float lx = (i + r.uniform()) * cs, lz = (j + r.uniform()) * cs;
       float pr = r.uniform();
       float h = c.heightAt(lx, lz);
-      if (h < WATER_LEVEL + 0.25f || h > 135.0f) continue;
+      if (h < WATER_LEVEL + 0.25f) continue;
+      if (c.matAt(lx, lz, 1) > 0.35f || c.matAt(lx, lz, 0) > 0.55f || c.matAt(lx, lz, 2) > 0.5f) continue;
       vec3 nrm = c.normalAt(lx, lz);
       float slope = 1.0f - nrm.y;
       if (slope > 0.5f) continue;
@@ -444,6 +401,169 @@ std::shared_ptr<GrassCPU> generateGrass(const WorldGen& gen, const ChunkCPU& c) 
   return gp;
 }
 
+// ------------------------------------------------------------------ distant terrain tiles
+std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int64_t tz) {
+  auto tp = std::make_shared<FarTileCPU>();
+  FarTileCPU& t = *tp;
+  t.tx = tx; t.tz = tz;
+  t.ox = (double)tx * FAR_TILE;
+  t.oz = (double)tz * FAR_TILE;
+  const float step = FAR_TILE / FAR_N;
+  const int HB = FAR_V + 2;
+  std::vector<float> hh((size_t)HB * HB);
+  for (int j = 0; j < HB; j++)
+    for (int i = 0; i < HB; i++) hh[(size_t)j * HB + i] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr);
+  t.minH = 1e9f; t.maxH = -1e9f;
+  t.verts.resize(FAR_V * FAR_V + 4 * FAR_V);
+  for (int j = 0; j < FAR_V; j++)
+    for (int i = 0; i < FAR_V; i++) {
+      size_t k = (size_t)(j + 1) * HB + (i + 1);
+      float h = hh[k];
+      t.minH = std::min(t.minH, h); t.maxH = std::max(t.maxH, h);
+      vec3 n = normalize(vec3(hh[k - 1] - hh[k + 1], 2 * step, hh[k - HB] - hh[k + HB]));
+      double ax = t.ox + i * step, az = t.oz + j * step;
+      float w[BI_COUNT];
+      gen.biomeWeights(ax, az, w);
+      Surface sf = gen.surface(ax, az, n, h, w, 0.0f);
+      // forests read as darker, slightly bluish masses from far away (there are no trees out there)
+      float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + 0.3f * w[BI_MOUNTAIN]) *
+                    gen.forestMask(ax, az) * (1.0f - sf.rock) * (1.0f - sf.snow) * (h > WATER_LEVEL + 0.5f ? 1.0f : 0.0f);
+      sf.col = lerp(sf.col, sf.col * vec3(0.55f, 0.66f, 0.62f), clampf(woods, 0.0f, 1.0f) * 0.8f);
+      TerrainVtx v;
+      v.x = i * step; v.y = h - 1.5f; v.z = j * step;  // slightly lower: near chunks win where they overlap
+      v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
+      v.nw = (int8_t)(clampf(sf.snow, 0, 1) * 127);
+      v.r = (uint8_t)(clampf(sf.col.x, 0, 1) * 255); v.g = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
+      v.b = (uint8_t)(clampf(sf.col.z, 0, 1) * 255); v.a = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
+      t.verts[j * FAR_V + i] = v;
+    }
+  auto skirt = [&](int side, int k, int i, int j) {
+    TerrainVtx v = t.verts[j * FAR_V + i];
+    v.y -= 40.0f;
+    t.verts[FAR_V * FAR_V + side * FAR_V + k] = v;
+  };
+  for (int k = 0; k < FAR_V; k++) {
+    skirt(0, k, k, 0); skirt(1, k, k, FAR_N); skirt(2, k, 0, k); skirt(3, k, FAR_N, k);
+  }
+  // sea: one quad per 4x4 cells that dips below the water level
+  if (t.minH < WATER_LEVEL) {
+    const int B = 4;
+    for (int bj = 0; bj < FAR_N; bj += B)
+      for (int bi = 0; bi < FAR_N; bi += B) {
+        float mn = 1e9f;
+        for (int j = bj; j <= bj + B; j++)
+          for (int i = bi; i <= bi + B; i++) mn = std::min(mn, hh[(size_t)(j + 1) * HB + i + 1]);
+        if (mn >= WATER_LEVEL) continue;
+        auto wv = [&](int i, int j) {
+          return WaterVtx{i * step, WATER_LEVEL, j * step, WATER_LEVEL - hh[(size_t)(j + 1) * HB + i + 1]};
+        };
+        WaterVtx a = wv(bi, bj), b = wv(bi + B, bj), c = wv(bi, bj + B), d = wv(bi + B, bj + B);
+        t.water.insert(t.water.end(), {a, c, d, a, d, b});
+      }
+  }
+  return tp;
+}
+
+void ChunkManager::freeFar(FarTile& t) {
+  if (t.vao) glDeleteVertexArrays(1, &t.vao);
+  if (t.vbo) glDeleteBuffers(1, &t.vbo);
+  if (t.wvao) glDeleteVertexArrays(1, &t.wvao);
+  if (t.wvbo) glDeleteBuffers(1, &t.wvbo);
+  t.vao = t.vbo = t.wvao = t.wvbo = 0;
+}
+
+static float farDist(int64_t tx, int64_t tz, double px, double pz) {
+  double x0 = tx * (double)FAR_TILE, z0 = tz * (double)FAR_TILE;
+  double dx = std::max(std::max(x0 - px, px - (x0 + FAR_TILE)), 0.0);
+  double dz = std::max(std::max(z0 - pz, pz - (z0 + FAR_TILE)), 0.0);
+  return (float)std::sqrt(dx * dx + dz * dz);
+}
+
+void ChunkManager::updateFar(double px, double pz, float farRadius, int maxUploads) {
+  if (!farIbo) {
+    auto gidx = [](int i, int j) { return (uint32_t)(j * FAR_V + i); };
+    std::vector<uint32_t> idx;
+    for (int j = 0; j < FAR_N; j++)
+      for (int i = 0; i < FAR_N; i++) {
+        uint32_t a = gidx(i, j), b = gidx(i + 1, j), c = gidx(i, j + 1), d = gidx(i + 1, j + 1);
+        idx.insert(idx.end(), {a, c, d, a, d, b});
+      }
+    for (int k = 0; k < FAR_N; k++) {
+      uint32_t e[4][2] = {{gidx(k, 0), gidx(k + 1, 0)}, {gidx(k, FAR_N), gidx(k + 1, FAR_N)},
+                          {gidx(0, k), gidx(0, k + 1)}, {gidx(FAR_N, k), gidx(FAR_N, k + 1)}};
+      for (int side = 0; side < 4; side++) {
+        uint32_t s0 = (uint32_t)(FAR_V * FAR_V + side * FAR_V + k), s1 = s0 + 1;
+        idx.insert(idx.end(), {e[side][0], e[side][1], s1, e[side][0], s1, s0});
+      }
+    }
+    glGenBuffers(1, &farIbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, farIbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
+    farIdxCount = (int)idx.size();
+  }
+  // evict
+  for (auto it = farTiles.begin(); it != farTiles.end();) {
+    if (farRadius <= 0 || farDist(it->second.tx, it->second.tz, px, pz) > farRadius + FAR_TILE) {
+      freeFar(it->second);
+      it = farTiles.erase(it);
+    } else ++it;
+  }
+  if (farRadius <= 0) return;
+  // request (behind the chunk work: priorities are offset)
+  int64_t ptx = (int64_t)std::floor(px / FAR_TILE), ptz = (int64_t)std::floor(pz / FAR_TILE);
+  int R = (int)std::ceil(farRadius / FAR_TILE) + 1;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    for (int64_t dz = -R; dz <= R; dz++)
+      for (int64_t dx = -R; dx <= R; dx++) {
+        int64_t tx = ptx + dx, tz = ptz + dz;
+        float d = farDist(tx, tz, px, pz);
+        if (d > farRadius) continue;
+        uint64_t k = chunkKey(tx, tz);
+        if (farTiles.count(k)) continue;
+        FarTile& t = farTiles[k];
+        t.tx = tx; t.tz = tz;
+        jobs.push_back({2, tx, tz, 1500.0f + d * 0.5f, nullptr});
+      }
+  }
+  cv.notify_all();
+  int up = 0;
+  for (auto& kv : farTiles) {
+    FarTile& t = kv.second;
+    if (t.state != 1 || up >= maxUploads) continue;
+    const FarTileCPU& d = *t.cpu;
+    glGenVertexArrays(1, &t.vao);
+    glBindVertexArray(t.vao);
+    glGenBuffers(1, &t.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, t.vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.verts.size() * sizeof(TerrainVtx)), d.verts.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVtx), (void*)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)12);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)16);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, farIbo);
+    if (!d.water.empty()) {
+      glGenVertexArrays(1, &t.wvao);
+      glBindVertexArray(t.wvao);
+      glGenBuffers(1, &t.wvbo);
+      glBindBuffer(GL_ARRAY_BUFFER, t.wvbo);
+      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(d.water.size() * sizeof(WaterVtx)), d.water.data(), GL_STATIC_DRAW);
+      glEnableVertexAttribArray(0);
+      glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)0);
+      glEnableVertexAttribArray(1);
+      glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
+      t.wcount = (int)d.water.size();
+    }
+    glBindVertexArray(0);
+    t.ox = d.ox; t.oz = d.oz; t.minH = d.minH; t.maxH = d.maxH;
+    t.cpu.reset();
+    t.state = 2;
+    up++;
+  }
+}
+
 // ------------------------------------------------------------------ manager
 void ChunkManager::init(const WorldGen* g, int threads) {
   gen = g;
@@ -462,6 +582,10 @@ void ChunkManager::shutdown() {
   workers.clear();
   for (auto& kv : chunks) freeGpu(kv.second);
   chunks.clear();
+  for (auto& kv : farTiles) freeFar(kv.second);
+  farTiles.clear();
+  if (farIbo) glDeleteBuffers(1, &farIbo);
+  farIbo = 0;
 }
 
 void ChunkManager::workerLoop() {
@@ -482,6 +606,7 @@ void ChunkManager::workerLoop() {
     Result res;
     res.type = job.type; res.cx = job.cx; res.cz = job.cz;
     if (job.type == 0) res.chunk = generateChunk(*gen, job.cx, job.cz);
+    else if (job.type == 2) res.far = generateFarTile(*gen, job.cx, job.cz);
     else if (job.src) res.grass = generateGrass(*gen, *job.src);
     {
       std::lock_guard<std::mutex> lk(mtx);
@@ -525,6 +650,11 @@ int ChunkManager::update(double px, double pz, float loadRadius, float grassRadi
     done.swap(results);
   }
   for (Result& r : done) {
+    if (r.type == 2) {
+      auto ft = farTiles.find(chunkKey(r.cx, r.cz));
+      if (ft != farTiles.end() && ft->second.state == 0) { ft->second.cpu = r.far; ft->second.state = 1; }
+      continue;
+    }
     auto it = chunks.find(chunkKey(r.cx, r.cz));
     if (it == chunks.end()) continue;
     Chunk& c = it->second;
@@ -562,6 +692,7 @@ int ChunkManager::update(double px, double pz, float loadRadius, float grassRadi
     std::unordered_set<uint64_t> inQueue;
     std::vector<Job> keep;
     for (const Job& j : jobs) {
+      if (j.type == 2) { if (farTiles.count(chunkKey(j.cx, j.cz))) keep.push_back(j); continue; }
       auto it = chunks.find(chunkKey(j.cx, j.cz));
       if (it == chunks.end()) continue;
       if (j.type == 0 && it->second.state != Chunk::QUEUED) continue;
@@ -636,7 +767,7 @@ bool ChunkManager::ready(double x, double z, float radius) const {
 void ChunkManager::applyDensity(Chunk& c, float density) {
   const ChunkCPU& d = *c.cpu;
   for (int sp = 0; sp < NSPECIES; sp++) {
-    bool thin = speciesDef(sp).small;
+    bool thin = speciesDef(sp).small && speciesDef(sp).collideRadius <= 0;  // density setting: visual only
     for (int b = 0; b < NSUBC; b++) {
       const SubRange& R = d.ranges[sp][b];
       if (!thin || density >= 0.999f) { c.drawCount[sp][b] = R.count; continue; }
@@ -791,6 +922,13 @@ float ChunkManager::waterLevelAt(double x, double z) const {
       if (dx * dx + dz * dz < (double)s.waterR * s.waterR && height(x, z) < s.waterY) level = std::max(level, s.waterY);
     }
   return level;
+}
+
+float ChunkManager::material(double x, double z, int k) const {
+  int64_t cx = (int64_t)std::floor(x / CHUNK_SIZE), cz = (int64_t)std::floor(z / CHUNK_SIZE);
+  const Chunk* c = find(cx, cz);
+  if (!c || !c->cpu) return 0.0f;
+  return c->cpu->matAt((float)(x - c->cpu->ox), (float)(z - c->cpu->oz), k);
 }
 
 void ChunkManager::resolveCollision(double& x, double& z, float radius) const {

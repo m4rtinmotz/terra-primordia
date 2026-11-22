@@ -2,9 +2,11 @@
 #include "meshes.h"
 #include "chunks.h"
 #include "creatures_extra.h"
+#include "creatures_new.h"
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 
 // ------------------------------------------------------------------ creature meshes
 namespace {
@@ -196,6 +198,7 @@ void buildPtero(CBuilder& b) {
 }  // namespace
 
 CMesh buildCreature(int type, uint32_t seed) {
+  if (type >= CR_FISH) return buildCreatureNew(type, seed);
   if (type >= CR_RUNNER) return buildCreatureExtra(type, seed);
   CMesh m;
   Rng r(seed * 31 + type * 1009 + 5);
@@ -215,8 +218,8 @@ CMesh buildCreature(int type, uint32_t seed) {
 // ------------------------------------------------------------------ parameters
 namespace {
 const float STEP = 1.0f / 30.0f;       // fixed simulation step
-const float ACTIVATE = 360.0f;          // chunks closer than this release their animals
-const float DEACTIVATE = 520.0f;
+const float POP_RADIUS = 380.0f;        // herds counted as "around the player"
+const float DEACTIVATE = 560.0f;        // herds farther than this (and unseen) are removed
 
 std::vector<CreatureParams> buildParams() {
   std::vector<CreatureParams> P(CR_COUNT);
@@ -235,6 +238,15 @@ std::vector<CreatureParams> buildParams() {
   P[CR_LIZARD] = {1.2f, 6.0f, 5.0f, 14.f, 7.0f, 0.2f, 0.6f, 1, 3, 0.9f, 1.3f, 8.f, false, 0};
   P[CR_MAMMOTH] = {1.1f, 3.5f, 14.f, 2.2f, 0.6f, 0.3f, 0.35f, 3, 6, 0.85f, 1.1f, 35.f, false, 0};
   P[CR_FROG] = {1.0f, 2.5f, 3.5f, 6.0f, 6.0f, -0.4f, 0.5f, 2, 5, 0.9f, 1.3f, 5.f, false, 0};
+  // v3 creatures (provisional, tuned with the runtime spawner)
+  P[CR_FISH] = {1.2f, 3.5f, 5.0f, 10.0f, 4.0f, -2.5f, 1.0f, 6, 14, 0.08f, 0.12f, 12.f, false, 0};
+  P[CR_PLESIO] = {2.0f, 3.5f, 0.0f, 1.0f, 0.4f, -6.0f, 1.0f, 1, 2, 0.85f, 1.15f, 90.f, false, 0};
+  P[CR_TURTLE] = {0.45f, 1.3f, 6.0f, 1.8f, 1.0f, -1.2f, 0.30f, 1, 2, 0.8f, 1.1f, 20.f, false, 0};
+  P[CR_CRAB] = {0.35f, 1.6f, 4.0f, 16.0f, 6.0f, -0.3f, 0.55f, 2, 5, 0.08f, 0.12f, 6.f, false, 0};
+  P[CR_CERATOPS] = {1.0f, 3.8f, 12.f, 2.4f, 0.8f, 0.4f, 0.35f, 3, 6, 0.85f, 1.1f, 30.f, false, 0};
+  P[CR_SAILBACK] = {0.5f, 2.8f, 6.0f, 5.0f, 1.2f, 0.4f, 0.45f, 1, 2, 0.85f, 1.15f, 12.f, false, 0};
+  P[CR_IBEX] = {1.2f, 6.5f, 16.f, 7.0f, 3.5f, 0.5f, 0.8f, 3, 7, 0.9f, 1.1f, 25.f, false, 0};
+  P[CR_DUCKBILL] = {1.1f, 4.5f, 14.f, 2.2f, 0.9f, 0.2f, 0.38f, 3, 6, 0.9f, 1.15f, 28.f, false, 0};
   int n = (int)(sizeof(CREATURE_HINTS_EXTRA) / sizeof(CREATURE_HINTS_EXTRA[0]));
   for (int i = 0; i < n; i++) {
     const CreatureHint& h = CREATURE_HINTS_EXTRA[i];
@@ -246,7 +258,33 @@ std::vector<CreatureParams> buildParams() {
   }
   return P;
 }
-bool grazer(int t) { return t == CR_PROTO || t == CR_SAUROPOD || t == CR_HOPPER || t == CR_STEGO || t == CR_MAMMOTH || t == CR_RUNNER; }
+bool shoreType(int t) { return t == CR_CRAB || t == CR_TURTLE; }
+bool snowOk(int t) { return t == CR_MAMMOTH || t == CR_IBEX || t == CR_HOPPER; }
+float minSwimDepth(int t) { return t == CR_PLESIO ? 6.0f : (t == CR_FISH ? 1.6f : 1.4f); }
+
+struct SpawnRow { int type; float w; };
+// Land creature mix per biome (relative weights). Sea and shore animals are chosen separately.
+void landTable(int biome, std::vector<SpawnRow>& out) {
+  switch (biome) {
+    case BI_PLAINS: out = {{CR_PROTO, 0.25f}, {CR_CERATOPS, 0.25f}, {CR_RUNNER, 0.2f}, {CR_HOPPER, 0.2f}, {CR_COMPY, 0.1f}}; break;
+    case BI_FOREST: out = {{CR_COMPY, 0.25f}, {CR_DUCKBILL, 0.22f}, {CR_STEGO, 0.2f}, {CR_HOPPER, 0.2f}, {CR_SAUROPOD, 0.13f}}; break;
+    case BI_JUNGLE: out = {{CR_COMPY, 0.3f}, {CR_DUCKBILL, 0.25f}, {CR_LIZARD, 0.15f}, {CR_FROG, 0.15f}, {CR_HOPPER, 0.15f}}; break;
+    case BI_CONIFER: out = {{CR_STEGO, 0.3f}, {CR_HOPPER, 0.3f}, {CR_COMPY, 0.2f}, {CR_MAMMOTH, 0.2f}}; break;
+    case BI_SAVANNA: out = {{CR_CERATOPS, 0.3f}, {CR_RUNNER, 0.25f}, {CR_SAUROPOD, 0.2f}, {CR_LIZARD, 0.15f}, {CR_PROTO, 0.1f}}; break;
+    case BI_MARSH: out = {{CR_CROC, 0.25f}, {CR_DUCKBILL, 0.25f}, {CR_FROG, 0.25f}, {CR_DRAGONFLY, 0.25f}}; break;
+    case BI_DESERT: out = {{CR_LIZARD, 0.45f}, {CR_SAILBACK, 0.35f}, {CR_RUNNER, 0.2f}}; break;
+    case BI_TUNDRA: out = {{CR_MAMMOTH, 0.55f}, {CR_HOPPER, 0.3f}, {CR_IBEX, 0.15f}}; break;
+    default: out = {{CR_IBEX, 0.7f}, {CR_HOPPER, 0.3f}}; break;  // mountains
+  }
+}
+uint64_t runtimeSeed() {
+  return (uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count() ^ 0x5DEECE66Dull;
+}
+
+bool grazer(int t) {
+  return t == CR_PROTO || t == CR_SAUROPOD || t == CR_HOPPER || t == CR_STEGO || t == CR_MAMMOTH || t == CR_RUNNER ||
+         t == CR_CERATOPS || t == CR_IBEX || t == CR_DUCKBILL || t == CR_TURTLE;
+}
 bool giant(int t) { return t == CR_SAUROPOD || t == CR_MAMMOTH; }
 }  // namespace
 
@@ -260,9 +298,10 @@ void Fauna::init(const ChunkManager* c, uint32_t worldSeed) {
   cm = c;
   seed = worldSeed;
   clear();
+  rt = Rng(runtimeSeed());
 }
 void Fauna::clear() {
-  animals.clear(); herds.clear(); activeSpawns.clear(); birds.clear(); flocks.clear(); pteros.clear();
+  animals.clear(); herds.clear(); siteVisits.clear(); birds.clear(); flocks.clear(); pteros.clear();
   for (auto& v : inst) v.clear();
   accum = 0;
 }
@@ -270,17 +309,17 @@ void Fauna::clear() {
 float Fauna::groundH(float x, float z) const { return cm->height(originX + x, originZ + z); }
 float Fauna::waterH(float x, float z) const { return cm->waterLevelAt(originX + x, originZ + z); }
 
-bool Fauna::validGround(int type, float x, float z) const {
+bool Fauna::validGround(int type, float x, float z, bool swim) const {
   const CreatureParams& p = creatureParams(type);
   double ax = originX + x, az = originZ + z;
   float h = cm->height(ax, az);
+  float wl = cm->waterLevelAt(ax, az);
+  if (swim) return wl - h >= minSwimDepth(type);
   if (h < WATER_LEVEL + p.minH) return false;
-  if (p.minH >= 0) {  // land animals also avoid pond water
-    float wl = cm->waterLevelAt(ax, az);
-    if (wl > h + 0.25f) return false;
-  }
-  if (h > 140.0f) return false;
+  if (p.minH >= 0 && wl > h + 0.25f) return false;  // land animals also avoid pond water
+  if (shoreType(type) && h > WATER_LEVEL + 3.5f) return false;  // crabs and turtles stay by the sea
   if (1.0f - cm->normal(ax, az).y >= p.maxSlope) return false;
+  if (!snowOk(type) && cm->material(ax, az, 1) > 0.5f) return false;
   if (giant(type)) {  // giants keep to open land
     float w[BI_COUNT];
     cm->biome(ax, az, w);
@@ -312,56 +351,148 @@ void Fauna::rebase(float dx, float dz) {
   originZ += dz;
 }
 
-// ------------------------------------------------------------------ spawning
-void Fauna::spawnHerd(const HerdSpawn& hs, const ChunkCPU& c, uint64_t id) {
-  const CreatureParams& P = creatureParams(hs.type);
+// ------------------------------------------------------------------ spawning (runtime, not deterministic)
+int Fauna::spawnHerdAt(int type, float x, float z, int count, bool swim) {
+  const CreatureParams& P = creatureParams(type);
   Herd h;
-  h.id = id;
-  h.type = hs.type;
-  h.center = vec3((float)(c.ox + hs.x - originX), 0, (float)(c.oz + hs.z - originZ));
-  h.alive = true;
+  h.id = nextId++;
+  h.type = type;
+  h.swim = swim;
+  h.center = vec3(x, 0, z);
   h.home = h.center;
-  Rng r(hs.seed ^ (uint32_t)id);
-  h.timer = r.range(10, 30);
+  h.alive = true;
+  h.timer = rt.range(10, 30);
   int hid = -1;
   for (size_t i = 0; i < herds.size(); i++)
     if (!herds[i].alive) { hid = (int)i; break; }
   if (hid < 0) { herds.push_back(h); hid = (int)herds.size() - 1; } else herds[hid] = h;
-  activeSpawns[id] = hid;
-  for (int k = 0; k < std::min(hs.count, HERD_MAX); k++) {
+  float spread = type == CR_FISH ? 3.0f : P.wander * 0.5f;
+  int made = 0;
+  for (int k = 0; k < count; k++) {
+    float px = x, pz = z;
+    bool ok = false;
+    for (int t = 0; t < 8 && !ok; t++) {
+      float qx = x + rt.range(-spread, spread), qz = z + rt.range(-spread, spread);
+      if (validGround(type, qx, qz, swim)) { px = qx; pz = qz; ok = true; }
+    }
+    if (!ok && !validGround(type, px, pz, swim)) continue;
     Animal a;
-    a.type = hs.type;
-    a.rng = Rng(hs.seed * 2654435761u + (uint32_t)k * 7919u + (uint32_t)id);
-    // deterministic layout resolved at chunk generation
-    float px = (float)(c.ox + hs.mx[k] - originX), pz = (float)(c.oz + hs.mz[k] - originZ);
-    float g = groundH(px, pz);
+    a.type = type;
+    a.swim = swim;
+    a.rng = Rng(rt.next() * 2654435761ull + 17u);
+    float g = groundH(px, pz), wl = waterH(px, pz);
     a.pos = vec3(px, g, pz);
-    a.anchor = a.pos;
-    if (P.flying) a.pos.y = std::max(g, waterH(px, pz)) + a.rng.range(0.8f, 2.2f);
-    a.yaw = hs.myaw[k];
+    if (swim) {
+      float top = wl - (type == CR_PLESIO ? 0.05f : 0.6f);
+      a.pos.y = type == CR_PLESIO ? top : clampf(lerpf(g, wl, a.rng.range(0.3f, 0.7f)), g + 0.5f, top);
+      a.anchor = vec3(a.rng.range(-3.0f, 3.0f), a.rng.range(-0.8f, 0.8f), a.rng.range(-3.0f, 3.0f));
+    } else {
+      a.anchor = a.pos;
+    }
+    if (P.flying) a.pos.y = std::max(g, wl) + a.rng.range(0.8f, 2.2f);
+    a.yaw = a.rng.range(-PI, PI);
     a.target = a.pos;
     a.timer = a.rng.range(0.5f, 6.0f);
-    a.scale = hs.mscale[k];
-    a.tint = hs.mtint[k];
+    a.scale = a.rng.range(P.scaleMin, P.scaleMax);
+    a.tint = a.rng.uniform();
     a.herd = hid;
     a.phase = a.rng.range(0, 10);
     a.fade = 0;
     animals.push_back(a);
+    made++;
+  }
+  if (!made) herds[hid].alive = false;
+  return made;
+}
+
+// Keeps a living but uncrowded population around the player. Spawns happen out of sight when possible.
+void Fauna::populate() {
+  int landHerds = 0, sea = 0, fishSchools = 0;
+  int perType[CR_COUNT] = {};
+  for (const Herd& h : herds) {
+    if (!h.alive) continue;
+    float dx = h.center.x - playerPos.x, dz = h.center.z - playerPos.z;
+    float d2 = dx * dx + dz * dz;
+    if (h.type == CR_FISH) { if (d2 < 160.0f * 160.0f) fishSchools++; continue; }
+    if (d2 > POP_RADIUS * POP_RADIUS) continue;
+    perType[h.type]++;
+    if (h.swim || h.type == CR_PLESIO) sea++;
+    else landHerds++;
+  }
+  // fish schools: close by (they are small), whenever there is water around
+  if (fishSchools < 4) {
+    float a = rt.range(0, 2 * PI), d = rt.range(25.0f, 110.0f);
+    float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
+    if (!(d < 45.0f && inView(x, z, 1e9f)) && validGround(CR_FISH, x, z, true)) {
+      const CreatureParams& P = creatureParams(CR_FISH);
+      spawnHerdAt(CR_FISH, x, z, rt.irange(P.groupMin, P.groupMax), true);
+    }
+  }
+  for (int attempt = 0; attempt < 3; attempt++) {
+    float a = rt.range(0, 2 * PI), d = rt.range(110.0f, 330.0f);
+    float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
+    if (d < 200.0f && inView(x, z, 1e9f)) continue;  // do not pop up in front of the player
+    double ax = originX + x, az = originZ + z;
+    float g = groundH(x, z), wl = waterH(x, z), depth = wl - g;
+    std::vector<SpawnRow> rows;
+    bool swim = false;
+    if (depth > 1.4f) {
+      if (sea >= 2) continue;
+      float cont = cm->gen->continent(ax, az);
+      rows.push_back({CR_TURTLE, depth < 20.0f ? 0.4f : 0.05f});
+      if (depth > 8.0f && cont < -0.02f) rows.push_back({CR_PLESIO, 0.6f});
+      swim = true;
+    } else {
+      if (landHerds >= 5) continue;
+      float sand = cm->material(ax, az, 2);
+      bool shore = depth < 0.3f && g < WATER_LEVEL + 3.0f && sand > 0.4f && cm->gen->continent(ax, az) < 0.1f;
+      if (shore) {
+        rows = {{CR_CRAB, 0.6f}, {CR_TURTLE, 0.25f}, {CR_CROC, 0.15f}};
+      } else {
+        float w[BI_COUNT];
+        cm->biome(ax, az, w);
+        std::vector<SpawnRow> tab;
+        for (int b = 0; b < BI_COUNT; b++) {
+          if (w[b] < 0.02f) continue;
+          landTable(b, tab);
+          for (auto& t : tab) rows.push_back({t.type, t.w * w[b]});
+        }
+      }
+    }
+    float tot = 0;
+    for (auto& r : rows) tot += r.w;
+    if (tot <= 0) continue;
+    float pick = rt.uniform() * tot;
+    int type = rows.back().type;
+    for (auto& r : rows) { if (pick < r.w) { type = r.type; break; } pick -= r.w; }
+    if (perType[type] >= 2) continue;                                          // variety over crowds
+    if ((type == CR_SAUROPOD || type == CR_MAMMOTH || type == CR_PLESIO) && rt.uniform() < 0.4f) continue;  // giants are rarer
+    if (!validGround(type, x, z, swim)) continue;
+    const CreatureParams& P = creatureParams(type);
+    if (spawnHerdAt(type, x, z, rt.irange(P.groupMin, std::max(P.groupMin, P.groupMax)), swim) > 0) {
+      perType[type]++;
+      if (swim) sea++; else landHerds++;
+    }
   }
 }
 
-void Fauna::spawnFromChunks() {
+// Structures suggest animals (a pond attracts drinkers, a carcass scavengers...). The engine decides at
+// runtime whether they are there when the player comes by.
+void Fauna::spawnSiteAnimals() {
   double px = originX + playerPos.x, pz = originZ + playerPos.z;
   for (const auto& kv : cm->chunks) {
     const Chunk& c = kv.second;
-    if (!c.cpu || c.cpu->spawns.empty()) continue;
-    double cxm = c.cpu->ox + CHUNK_SIZE * 0.5, czm = c.cpu->oz + CHUNK_SIZE * 0.5;
-    double dx = cxm - px, dz = czm - pz;
-    if (dx * dx + dz * dz > (double)ACTIVATE * ACTIVATE) continue;
-    for (size_t i = 0; i < c.cpu->spawns.size(); i++) {
-      uint64_t id = kv.first * 1315423911ull + (uint64_t)(i + 1) * 0x9E3779B97F4A7C15ull;
-      if (activeSpawns.count(id)) continue;
-      spawnHerd(c.cpu->spawns[i], *c.cpu, id);
+    if (!c.cpu || c.cpu->siteSpawns.empty()) continue;
+    double dx = c.cpu->ox + CHUNK_SIZE * 0.5 - px, dz = c.cpu->oz + CHUNK_SIZE * 0.5 - pz;
+    double d2 = dx * dx + dz * dz;
+    if (d2 > 300.0 * 300.0 || d2 < 120.0 * 120.0) continue;
+    auto it = siteVisits.find(kv.first);
+    if (it != siteVisits.end() && clock - it->second < 240.0f) continue;
+    siteVisits[kv.first] = clock;
+    for (const StructSpawn& ss : c.cpu->siteSpawns) {
+      if (ss.creature == CR_BIRD || ss.creature == CR_PTERO || rt.uniform() > 0.7f) continue;
+      float x = (float)(c.cpu->ox + ss.x - originX), z = (float)(c.cpu->oz + ss.z - originZ);
+      spawnHerdAt(ss.creature, x, z, ss.count, false);
     }
   }
 }
@@ -381,7 +512,7 @@ void Fauna::updateAnimal(Animal& a, float dt) {
     if (a.avoidTimer <= 0) {
       float inv = 1.0f / std::max(d, 0.1f);
       vec3 away(dx * inv, 0, dz * inv);
-      if (a.type == CR_CROC || a.type == CR_FROG) {  // head for the water
+      if (a.type == CR_CROC || a.type == CR_FROG || a.type == CR_CRAB || a.type == CR_TURTLE) {  // head for the water
         float best = 1e9f;
         for (int k = 0; k < 8; k++) {
           float an = k * PI / 4;
@@ -491,7 +622,8 @@ void Fauna::updateAnimal(Animal& a, float dt) {
   float g = groundH(a.pos.x, a.pos.z);
   float wl = waterH(a.pos.x, a.pos.z);
   a.pos.y = g;
-  if ((a.type == CR_CROC || a.type == CR_FROG) && wl > g + 0.2f) a.pos.y = wl - (a.type == CR_CROC ? 0.35f : 0.05f);  // swim at the surface
+  if ((a.type == CR_CROC || a.type == CR_FROG || a.type == CR_TURTLE) && wl > g + 0.2f)
+    a.pos.y = std::max(g, wl - (a.type == CR_FROG ? 0.05f : (a.type == CR_TURTLE ? 0.8f : 0.35f)));  // swim at the surface
   float L = (giant(a.type) ? 3.0f : 0.5f) * a.scale;
   float hf = groundH(a.pos.x + fwd.x * L, a.pos.z + fwd.z * L);
   float hb = groundH(a.pos.x - fwd.x * L, a.pos.z - fwd.z * L);
@@ -503,6 +635,87 @@ void Fauna::updateAnimal(Animal& a, float dt) {
   if (a.type == CR_SAUROPOD && a.state == 0 && !a.grazing) a.headTarget = -0.1f + 0.1f * std::sin(a.timer);
   a.head += (a.headTarget - a.head) * std::min(1.0f, dt * 2.0f);
   if (a.type == CR_HOPPER) a.lift = std::fabs(std::sin(a.phase * 0.5f)) * std::min(a.speed / 2.0f, 1.0f) * 0.22f * a.scale;
+}
+
+// open-water swimmers: fish schools, plesiosaurs, swimming turtles
+void Fauna::updateSwimmer(Animal& a, float dt) {
+  const CreatureParams& p = creatureParams(a.type);
+  Herd& h = herds[a.herd];
+  a.fade = std::min(1.0f, a.fade + dt / 1.5f);
+  vec3 eyeP = playerPos + vec3(0, 1.0f, 0);
+  vec3 rel = a.pos - eyeP;
+  float d = length(rel);
+  a.timer -= dt;
+  if (p.flee > 0 && d < p.flee && a.state != 2) {
+    a.state = 2;
+    a.timer = a.rng.range(1.5f, 3.0f);
+    vec3 away = rel / std::max(d, 0.1f);
+    a.target = a.pos + vec3(away.x, away.y * 0.3f, away.z) * 12.0f;
+    if (a.type == CR_FISH) h.center = h.center + vec3(away.x, 0, away.z) * 8.0f;  // the whole school shies away
+  }
+  if (a.state == 2 && a.timer <= 0) a.state = 1;
+  float g = groundH(a.pos.x, a.pos.z), wl = waterH(a.pos.x, a.pos.z);
+  vec3 goal;
+  float desired;
+  if (a.type == CR_FISH) {
+    // each fish circles its slot around the school centre
+    float ang = a.phase * 0.02f;
+    vec3 off(a.anchor.x * std::cos(ang) - a.anchor.z * std::sin(ang), a.anchor.y, a.anchor.x * std::sin(ang) + a.anchor.z * std::cos(ang));
+    goal = h.center + off;
+    float gg = groundH(goal.x, goal.z), gw = waterH(goal.x, goal.z);
+    goal.y = clampf(lerpf(gg, gw, 0.5f) + off.y, gg + 0.5f, gw - 0.5f);
+    desired = a.state == 2 ? p.run : clampf(length(goal - a.pos) * 0.8f, 0.3f, p.walk * 1.8f);
+    if (a.state == 2) goal = a.target;
+  } else {
+    if (a.state != 2 && (a.timer <= 0 || length(vec3(a.target.x - a.pos.x, 0, a.target.z - a.pos.z)) < 3.0f)) {
+      a.state = 1;
+      a.timer = a.rng.range(15.0f, 40.0f);
+      for (int t = 0; t < 8; t++) {
+        float tx = h.center.x + a.rng.range(-p.wander, p.wander), tz = h.center.z + a.rng.range(-p.wander, p.wander);
+        if (validGround(a.type, tx, tz, true)) { a.target = vec3(tx, 0, tz); break; }
+      }
+      if (a.type == CR_PLESIO) a.dive = a.rng.uniform() < 0.3f ? a.rng.range(6.0f, 14.0f) : 0.0f;
+    }
+    goal = a.target;
+    desired = a.state == 2 ? p.run : p.walk;
+    if (a.type == CR_PLESIO) {
+      a.dive -= dt;
+      goal.y = a.dive > 0 ? std::max(g + 1.5f, wl - 3.5f) : wl - 0.05f;
+    } else {
+      goal.y = clampf(wl - 1.2f, g + 0.6f, wl - 0.5f);
+    }
+  }
+  vec3 to = goal - a.pos;
+  float hd = std::sqrt(to.x * to.x + to.z * to.z);
+  if (hd > 0.05f) {
+    float want = std::atan2(to.z, to.x);
+    float diff = wrapAngle(want - a.yaw);
+    float maxTurn = p.turn * dt * (a.state == 2 ? 2.0f : 1.0f);
+    a.yaw = wrapAngle(a.yaw + clampf(diff, -maxTurn, maxTurn));
+    if (std::fabs(diff) > 1.4f) desired *= 0.5f;
+  }
+  a.speed += (desired - a.speed) * std::min(1.0f, dt * 2.0f);
+  vec3 fwd(std::cos(a.yaw), 0, std::sin(a.yaw));
+  vec3 np = a.pos + fwd * (a.speed * dt);
+  if (validGround(a.type, np.x + fwd.x * 0.6f, np.z + fwd.z * 0.6f, true)) {
+    a.pos.x = np.x;
+    a.pos.z = np.z;
+  } else {
+    a.yaw = wrapAngle(a.yaw + a.rng.range(1.2f, 2.4f));  // shallow ahead: turn back to open water
+    a.target = h.center;
+    a.speed *= 0.5f;
+  }
+  float vy = clampf(goal.y - a.pos.y, -1.0f, 1.0f) * (a.type == CR_PLESIO ? 0.6f : 1.2f);
+  a.pos.y += vy * dt;
+  g = groundH(a.pos.x, a.pos.z);
+  wl = waterH(a.pos.x, a.pos.z);
+  float top = a.type == CR_PLESIO ? wl - 0.05f : wl - 0.4f;
+  a.pos.y = clampf(a.pos.y, std::min(g + 0.4f, top), top);
+  a.pitch += (clampf(vy * 0.35f, -0.5f, 0.5f) - a.pitch) * std::min(1.0f, dt * 3.0f);
+  float stroke = a.type == CR_FISH ? 9.0f : 1.4f;
+  a.phase += dt * (0.6f + a.speed) * stroke / std::max(a.scale, 0.3f) * (a.type == CR_FISH ? 0.12f : 1.0f);
+  a.headTarget = a.type == CR_PLESIO ? -0.35f + 0.15f * std::sin(a.phase * 0.15f) : 0.0f;
+  a.head += (a.headTarget - a.head) * std::min(1.0f, dt * 1.5f);
 }
 
 // dragonflies: hover and dart around their home spot, low over water and reeds
@@ -548,82 +761,74 @@ void Fauna::updateFlyer(Animal& a, float dt) {
 }
 
 // ------------------------------------------------------------------ birds and pterosaurs (one flock / ptero per 1 km region, deterministic)
+// Bird flocks and soaring pterosaurs are spawned at runtime around the player (several flocks by day,
+// pterosaurs favour coasts and mountains) and forgotten when far away.
 void Fauna::manageFlocks() {
-  const double REG = 1024.0;
   double px = originX + playerPos.x, pz = originZ + playerPos.z;
-  int64_t rx0 = (int64_t)std::floor(px / REG), rz0 = (int64_t)std::floor(pz / REG);
-  for (int64_t rz = rz0 - 1; rz <= rz0 + 1; rz++)
-    for (int64_t rx = rx0 - 1; rx <= rx0 + 1; rx++) {
-      uint64_t key = chunkKey(rx, rz);
-      Rng r(hash64(rx, rz, seed + 5555u));
-      bool hasFlock = r.uniform() < 0.6f, hasPtero = r.uniform() < 0.4f;
-      vec3 home((float)((rx + r.range(0.25f, 0.75f)) * REG - originX), 0, (float)((rz + r.range(0.25f, 0.75f)) * REG - originZ));
-      if (hasFlock) {
-        bool exists = false;
-        for (auto& f : flocks)
-          if (f.alive && f.region == key) exists = true;
-        if (!exists) {
-          Flock f;
-          f.region = key;
-          f.rng = Rng(hash64(rx, rz, seed + 777u));
-          f.home = home;
-          f.altitude = f.rng.range(30, 60);
-          f.target = home;
-          f.target.y = std::max(groundH(home.x, home.z), WATER_LEVEL) + f.altitude;
-          f.timer = f.rng.range(5, 20);
-          f.alive = true;
-          int idx = (int)flocks.size();
-          flocks.push_back(f);
-          int n = f.rng.irange(12, 22);
-          for (int k = 0; k < n; k++) {
-            Bird b;
-            b.flock = idx;
-            b.pos = f.target + vec3(f.rng.range(-15, 15), f.rng.range(-5, 5), f.rng.range(-15, 15));
-            b.vel = vec3(f.rng.range(-1, 1), 0, f.rng.range(-1, 1)) * 8.0f;
-            b.phase = f.rng.range(0, 10);
-            b.scale = f.rng.range(1.4f, 1.9f);
-            b.tint = f.rng.uniform();
-            birds.push_back(b);
-          }
-        }
-      }
-      if (hasPtero) {
-        bool exists = false;
-        for (auto& p : pteros)
-          if (p.region == key) exists = true;
-        if (!exists) {
-          Ptero p;
-          p.region = key;
-          p.rng = Rng(hash64(rx, rz, seed + 999u));
-          p.center = home;
-          p.radius = p.rng.range(40, 90);
-          p.height = p.rng.range(70, 120);
-          p.angle = p.rng.range(0, 2 * PI);
-          p.speed = p.rng.range(9, 13);
-          p.scale = p.rng.range(0.8f, 1.2f);
-          p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
-          pteros.push_back(p);
-        }
-      }
-    }
-  // forget far flocks / pteros (their region left the 3x3 neighbourhood)
-  auto farRegion = [&](uint64_t key) {
-    int64_t rx = (int32_t)(uint32_t)(key & 0xffffffffu), rz = (int32_t)(uint32_t)(key >> 32);
-    return std::llabs(rx - rx0) > 1 || std::llabs(rz - rz0) > 1;
-  };
   bool removed = false;
-  for (auto& f : flocks)
-    if (f.alive && farRegion(f.region)) { f.alive = false; removed = true; }
-  pteros.erase(std::remove_if(pteros.begin(), pteros.end(), [&](const Ptero& p) { return farRegion(p.region); }), pteros.end());
+  for (auto& f : flocks) {
+    float dx = f.home.x - playerPos.x, dz = f.home.z - playerPos.z;
+    if (f.alive && dx * dx + dz * dz > 1300.0f * 1300.0f) { f.alive = false; removed = true; }
+  }
+  pteros.erase(std::remove_if(pteros.begin(), pteros.end(), [&](const Ptero& p) {
+    float dx = p.center.x - playerPos.x, dz = p.center.z - playerPos.z;
+    return dx * dx + dz * dz > 1300.0f * 1300.0f;
+  }), pteros.end());
   if (removed) {
     birds.erase(std::remove_if(birds.begin(), birds.end(), [&](const Bird& b) { return !flocks[b.flock].alive; }), birds.end());
-    // compact flocks
     std::vector<int> remap(flocks.size(), -1);
     std::vector<Flock> nf;
     for (size_t i = 0; i < flocks.size(); i++)
       if (flocks[i].alive) { remap[i] = (int)nf.size(); nf.push_back(flocks[i]); }
     flocks.swap(nf);
     for (auto& b : birds) b.flock = remap[b.flock];
+  }
+  int alive = 0;
+  for (auto& f : flocks) alive += f.alive;
+  if (alive < 2 && rt.uniform() < 0.25f) {
+    float a = rt.range(0, 2 * PI), d = rt.range(350.0f, 700.0f);
+    Flock f;
+    f.region = nextId++;
+    f.rng = Rng(rt.next() + 777u);
+    f.home = vec3(playerPos.x + std::cos(a) * d, 0, playerPos.z + std::sin(a) * d);
+    f.altitude = f.rng.range(30, 60);
+    f.target = f.home;
+    f.target.y = std::max(groundH(f.home.x, f.home.z), WATER_LEVEL) + f.altitude;
+    f.timer = f.rng.range(5, 20);
+    f.alive = true;
+    int idx = (int)flocks.size();
+    flocks.push_back(f);
+    int n = f.rng.irange(12, 22);
+    for (int k = 0; k < n; k++) {
+      Bird b;
+      b.flock = idx;
+      b.pos = f.target + vec3(f.rng.range(-15, 15), f.rng.range(-5, 5), f.rng.range(-15, 15));
+      b.vel = vec3(f.rng.range(-1, 1), 0, f.rng.range(-1, 1)) * 8.0f;
+      b.phase = f.rng.range(0, 10);
+      b.scale = f.rng.range(1.4f, 1.9f);
+      b.tint = f.rng.uniform();
+      birds.push_back(b);
+    }
+  }
+  // pterosaurs: more of them over coasts and mountains
+  float w[BI_COUNT];
+  cm->biome(px, pz, w);
+  float cont = cm->gen->continent(px, pz);
+  bool coast = cont < 0.12f;
+  int want = 1 + (coast ? 1 : 0) + (w[BI_MOUNTAIN] > 0.4f ? 1 : 0);
+  if ((int)pteros.size() < want && rt.uniform() < 0.2f) {
+    float a = rt.range(0, 2 * PI), d = rt.range(250.0f, 600.0f);
+    Ptero p;
+    p.region = nextId++;
+    p.rng = Rng(rt.next() + 999u);
+    p.center = vec3(playerPos.x + std::cos(a) * d, 0, playerPos.z + std::sin(a) * d);
+    p.radius = p.rng.range(40, 90);
+    p.height = coast ? p.rng.range(25, 55) : p.rng.range(70, 120);
+    p.angle = p.rng.range(0, 2 * PI);
+    p.speed = p.rng.range(9, 13);
+    p.scale = p.rng.range(0.8f, 1.2f) * (w[BI_MOUNTAIN] > 0.4f ? 1.4f : 1.0f);
+    p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
+    pteros.push_back(p);
   }
 }
 
@@ -712,22 +917,24 @@ void Fauna::step(float dt, float night) {
   (void)night;
   static int tick = 0;
   tick++;
-  if (tick % 15 == 0) spawnFromChunks();
+  clock += dt;
+  if (tick % 15 == 0) populate();
+  if (tick % 45 == 0) spawnSiteAnimals();
   if (tick % 30 == 0) manageFlocks();
-  // despawn herds whose spawn chunk is far and that nobody is looking at
+  // forget herds that are far away and that nobody is looking at
   for (size_t i = 0; i < herds.size(); i++) {
     Herd& h = herds[i];
     if (!h.alive) continue;
-    float dx = h.home.x - playerPos.x, dz = h.home.z - playerPos.z;  // spawn point, like activation
+    float dx = h.center.x - playerPos.x, dz = h.center.z - playerPos.z;
     float d2 = dx * dx + dz * dz;
-    if (d2 < DEACTIVATE * DEACTIVATE) continue;
+    float lim = h.type == CR_FISH ? 220.0f : DEACTIVATE;
+    if (d2 < lim * lim) continue;
     bool seen = false;
-    if (d2 < DEACTIVATE * DEACTIVATE * 2.0f)
+    if (h.type != CR_FISH && d2 < DEACTIVATE * DEACTIVATE * 2.0f)
       for (const Animal& a : animals)
         if (a.herd == (int)i && inView(a.pos.x, a.pos.z, 1e9f)) { seen = true; break; }
     if (seen) continue;
     h.alive = false;
-    activeSpawns.erase(h.id);
     for (Animal& a : animals)
       if (a.herd == (int)i) a.herd = -1;
   }
@@ -737,18 +944,19 @@ void Fauna::step(float dt, float night) {
     if (!h.alive) continue;
     h.timer -= dt;
     if (h.timer <= 0) {
-      Rng r((uint32_t)h.id ^ (uint32_t)(h.center.x * 13.0f));
-      h.timer = r.range(15, 40);
+      h.timer = h.type == CR_FISH ? rt.range(4, 10) : rt.range(15, 40);
       const CreatureParams& p = creatureParams(h.type);
-      if (p.flying || h.type == CR_FROG || h.type == CR_CROC) continue;  // these stay home
+      if (p.flying || h.type == CR_FROG || h.type == CR_CROC || h.type == CR_CRAB) continue;  // these stay home
+      float reach = h.type == CR_FISH ? 12.0f : 2.0f * p.wander;
       for (int t = 0; t < 6; t++) {
-        float nx = h.center.x + r.range(-2.0f, 2.0f) * p.wander, nz = h.center.z + r.range(-2.0f, 2.0f) * p.wander;
-        if (validGround(h.type, nx, nz)) { h.center = vec3(nx, 0, nz); break; }
+        float nx = h.center.x + rt.range(-reach, reach), nz = h.center.z + rt.range(-reach, reach);
+        if (validGround(h.type, nx, nz, h.swim)) { h.center = vec3(nx, 0, nz); break; }
       }
     }
   }
   for (auto& a : animals) {
     if (creatureParams(a.type).flying) updateFlyer(a, dt);
+    else if (a.swim) updateSwimmer(a, dt);
     else updateAnimal(a, dt);
   }
   updateBirds(dt);
@@ -762,6 +970,8 @@ void Fauna::buildInstances() {
     float amp = p.flying ? 0.8f : std::min(a.speed / std::max(p.walk, 0.1f), 1.6f) * 0.7f;
     if (a.type == CR_HOPPER) amp *= 0.6f;
     if (a.type == CR_FROG) amp = a.lift > 0 ? 1.0f : 0.0f;
+    if (a.type == CR_FISH) amp = 0.9f + std::min(a.speed, 3.0f) * 0.3f;
+    if (a.swim && a.type != CR_FISH) amp = 0.35f + std::min(a.speed / std::max(p.walk, 0.1f), 1.5f) * 0.45f;
     float sc = a.scale * smoothstepf(0.0f, 1.0f, a.fade);
     inst[a.type].push_back({a.pos.x, a.pos.y, a.pos.z, a.yaw, sc, a.phase, amp, a.head, a.pitch, 0.0f, a.lift, a.tint});
   }
