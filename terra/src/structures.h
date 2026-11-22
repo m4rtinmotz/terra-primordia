@@ -1,6 +1,7 @@
 #pragma once
-// Rare discoverable structures (ruins, stone circles, carcasses, camps, giant trees, caves, ponds).
-// Placement is fully deterministic from (worldSeed, region coordinates) and the BASE terrain.
+// Rare discoverable landmarks: abandoned human traces (ruins, stone circles, camps, dolmens, cairns,
+// an overgrown temple, sunken ruins) and natural ones (carcasses, giant trees, caves, ponds, rock arches,
+// oases). Placement is fully deterministic from (worldSeed, region coordinates) and the BASE terrain.
 #include <cstdint>
 #include <vector>
 #include "meshes.h"  // Vtx, MeshData
@@ -15,7 +16,22 @@ struct TerrainQuery {
   float waterLevel;                                              // global sea/lake level (10.0)
 };
 
-enum StructureType { ST_RUINS, ST_STONE_CIRCLE, ST_CARCASS, ST_CAMP, ST_GIANT_TREE, ST_CAVE, ST_POND, ST_COUNT };
+enum StructureType {
+  ST_RUINS,         // walled ruin with a colonnade (plains, forest, savanna, desert)
+  ST_STONE_CIRCLE,  // ring of menhirs (plains, tundra, savanna)
+  ST_CARCASS,       // giant skeleton (savanna, desert, tundra)
+  ST_CAMP,          // abandoned hunters' camp (taiga, tundra, forest)
+  ST_GIANT_TREE,    // ancient giant tree (forest, jungle, marsh)
+  ST_CAVE,          // cave mouth in a slope (mountains, jungle, taiga, desert)
+  ST_POND,          // watering hole / alpine tarn (plains, forest, marsh, mountains)
+  ST_ROCK_ARCH,     // natural stone arch with strata (desert, savanna, mountains, rocky coasts)
+  ST_OASIS,         // palm-ringed pool (desert, savanna)
+  ST_TEMPLE,        // overgrown stepped pyramid that can be climbed (jungle)
+  ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (mountains, tundra, taiga)
+  ST_SUNKEN_RUINS,  // half-submerged columns in shallow water (marsh, coastal lagoons)
+  ST_DOLMEN,        // megalithic dolmen with a menhir alignment (plains, forest)
+  ST_COUNT
+};
 
 // Display names (UTF-8), shown as a discovery message.
 extern const char* const STRUCTURE_NAMES[ST_COUNT];
@@ -23,11 +39,12 @@ extern const char* const STRUCTURE_NAMES[ST_COUNT];
 struct StructureSite {
   int type;
   double x, z;      // world position of the center
-  float y;          // FINAL ground height at center (= structureTerrain at center)
+  float y;          // FINAL ground height at center (= structureTerrain at center); for the temple, the level
+                    // of the plaza around the pyramid (its mound rises above it)
   float rot;        // yaw (radians), same convention as the vegetation shader (iRotTint.x)
   float radius;     // influence radius (m): terrain is untouched beyond it
   uint32_t seed;
-  float waterY;     // local water disc (ponds)
+  float waterY;     // local water disc (ponds, oases)
   float waterR;     // waterR = 0 if none
 };
 
@@ -41,7 +58,8 @@ inline int64_t structRegionOf(double v) {
   return i;
 }
 
-// Deterministic. About a third of land regions get a site. Returns false if the region is empty.
+// Deterministic. About 35-40 % of land regions get a site (together with the region gate in worldgen).
+// Returns false if the region is empty.
 bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const TerrainQuery& q, StructureSite& out);
 
 // Final ground height near a site given the base height. Returns baseH unchanged at distance >= s.radius,
@@ -54,7 +72,7 @@ struct StructSpawn { int creature; float x, z; int count; }; // site-local, rota
 
 // Builds the static mesh (site-local: x,z relative to (s.x, s.z), y relative to s.y, rotation s.rot baked),
 // solid colliders and suggested creature spawns. Deterministic. Output vectors are appended to.
-// Triangle count <= 6000 (giant tree <= ~3500).
+// Triangle count <= 6000.
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out,
                     std::vector<StructCollider>& colliders, std::vector<StructSpawn>& spawns);
 
