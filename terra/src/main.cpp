@@ -1565,7 +1565,8 @@ int main(int argc, char** argv) {
       }
       as.waterNear = nearW;
       as.wind = clampf(wind - 0.4f, 0, 1);
-      as.altitude = eye.y - groundL(eye.x, eye.z);
+      as.altitude = std::max(groundL(eye.x, eye.z), WATER_LEVEL) - WATER_LEVEL;
+      as.aboveGround = eye.y - std::max(groundL(eye.x, eye.z), WATER_LEVEL);
       as.speed = paused ? 0 : length(vec3(pl.vel.x, 0, pl.vel.z));
       as.onGround = pl.onGround;
       as.swimming = pl.swimming;
