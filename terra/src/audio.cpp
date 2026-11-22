@@ -274,9 +274,13 @@ struct Synth {
   Voice voices[MAX_VOICES];
 
   // wind
-  float gust = 0.4f, gustT = 0.4f, gustTimer = 1, flutter = 0.5f, flutterT = 0.5f, flutterTimer = 0.5f;
-  float howlF = 500, howlFT = 500, howlTimer = 2, howlPan = 0, howlPanPh = 0;
-  SVF wL, wR, howlL, howlR, pineL, pineR, dryL, dryR;
+  // Wind "breathes": a slow sequence of lulls and gusts (gustT = segment target), smoothed
+  // twice so swells rise and fade along soft S-curves. `exposure` (0 sheltered .. 1 open
+  // summit / high flight) scales level, brightness and how often the air goes still.
+  float gust = 0.f, gustS = 0.f, gustT = 0.f, gustTimer = 4, gustTau = 4, flutter = 0.5f, flutterT = 0.5f, flutterTimer = 1;
+  float exposure = 0.3f;
+  float howlF = 400, howlFT = 400, howlTimer = 2, howlPan = 0, howlPanPh = 0;
+  SVF wL, wR, wL2, wR2, howlL, howlR, pineL, pineR, dryL, dryR;
   // insects / creatures
   Buzzer buzz[3];
   SVF jungleHiss, marshHissL, marshHissR;
@@ -682,18 +686,41 @@ struct Synth {
     const float above = 1.f - under;
     const float* b = bw;
 
-    // -- wind gusts (slow random walk)
-    if ((gustTimer -= BLK_DT) <= 0) { gustT = rng.range(0.1f, 1.f); gustTimer = rng.range(2.f, 6.f); }
-    if ((flutterTimer -= BLK_DT) <= 0) { flutterT = rng.range(0.3f, 1.f); flutterTimer = rng.range(0.3f, 1.2f); }
-    gust += (gustT - gust) * smoothK(1.8f, BLK_DT);
-    flutter += (flutterT - flutter) * smoothK(0.35f, BLK_DT);
-    if ((howlTimer -= BLK_DT) <= 0) { howlFT = rng.range(330.f, 820.f); howlTimer = rng.range(1.5f, 4.f); }
-    howlF += (howlFT - howlF) * smoothK(1.2f, BLK_DT);
-    float wc = 220.f + 900.f * gust * (0.7f + 0.3f * flutter);
-    wL.set(wc, 0.6f); wR.set(wc * 1.07f, 0.6f);
-    howlL.set(howlF, 9.f); howlR.set(howlF * 1.03f, 9.f);
-    pineL.set(2600.f + 900.f * gust, 0.8f); pineR.set(2900.f + 900.f * gust, 0.8f);
-    dryL.set(1300.f + 500.f * gust, 1.1f); dryR.set(1450.f + 500.f * gust, 1.1f);
+    // -- wind exposure: sheltered under canopies, open on plains, exposed on summits and in high flight
+    {
+      float e = 0.03f * b[BI_JUNGLE] + 0.07f * b[BI_FOREST] + 0.12f * b[BI_CONIFER] + 0.22f * b[BI_MARSH] +
+                0.26f * b[BI_PLAINS] + 0.36f * b[BI_SAVANNA] + 0.42f * b[BI_DESERT] + 0.72f * b[BI_TUNDRA] +
+                1.0f * b[BI_MOUNTAIN];
+      float altE = sat01(alt / 220.f);
+      altE = altE * (2.f - altE);  // quick rise above the canopy, saturating around 200 m
+      exposure += (e + (1.f - e) * 0.85f * altE - exposure) * smoothK(1.5f, BLK_DT);  // no jumps on take-off
+    }
+    // -- wind gusts: alternating lulls (often near silence when sheltered) and slow swells
+    if ((gustTimer -= BLK_DT) <= 0) {
+      float pLull = 0.3f + 0.4f * (1.f - exposure);
+      if (rng.chance(pLull)) {
+        gustT = rng.range(0.f, 0.08f);
+        gustTimer = rng.range(8.f, 22.f) * (1.3f - 0.5f * exposure);
+      } else {
+        float u = rng.uni();
+        gustT = 0.25f + 0.75f * u * u * (0.6f + 0.4f * exposure);  // strong gusts are rare
+        gustTimer = rng.range(5.f, 14.f);
+      }
+      gustTau = rng.range(2.5f, 5.5f);
+    }
+    if ((flutterTimer -= BLK_DT) <= 0) { flutterT = rng.range(0.6f, 1.f); flutterTimer = rng.range(1.f, 3.f); }
+    gustS += (gustT - gustS) * smoothK(gustTau, BLK_DT);
+    gust += (gustS - gust) * smoothK(gustTau * 0.6f, BLK_DT);
+    flutter += (flutterT - flutter) * smoothK(0.9f, BLK_DT);
+    if ((howlTimer -= BLK_DT) <= 0) { howlFT = rng.range(260.f, 560.f); howlTimer = rng.range(3.f, 7.f); }
+    howlF += (howlFT - howlF) * smoothK(2.5f, BLK_DT);
+    // soft, dark rush: two cascaded low-passes, brighter only in strong gusts on exposed ground
+    float wc = 110.f + 520.f * gust * (0.45f + 0.55f * exposure) * (0.85f + 0.15f * flutter);
+    wL.set(wc, 0.55f); wR.set(wc * 1.07f, 0.55f);
+    wL2.set(wc * 1.3f, 0.6f); wR2.set(wc * 1.36f, 0.6f);
+    howlL.set(howlF, 6.f); howlR.set(howlF * 1.03f, 6.f);
+    pineL.set(1500.f + 500.f * gust, 0.7f); pineR.set(1650.f + 500.f * gust, 0.7f);
+    dryL.set(900.f + 400.f * gust, 0.9f); dryR.set(1000.f + 400.f * gust, 0.9f);
     howlPanPh += BLK_DT * 0.07f * TAU;
     if (howlPanPh > TAU) howlPanPh -= TAU;
     howlPan = 0.6f * std::sin(howlPanPh);
@@ -761,16 +788,15 @@ struct Synth {
     std::memset(dbL, 0, sizeof(float) * n); std::memset(dbR, 0, sizeof(float) * n);
     const float* b = bw;
     const float day = 1.f - night, above = 1.f - under;
-    const float altF = sat01(alt / 60.f);
-
     // ---- levels for the beds (linear amplitudes, pre-master)
-    float windBase = 0.011f + 0.017f * wind + 0.011f * altF;
-    windBase *= 1.f + 0.35f * b[BI_TUNDRA] + 0.45f * b[BI_MOUNTAIN] + 0.4f * b[BI_DESERT] + 0.25f * b[BI_SAVANNA] - 0.4f * b[BI_JUNGLE];
-    float gEnv = 0.3f + 0.7f * gust * (0.75f + 0.25f * flutter);
-    float lWind = windBase * gEnv;
-    float lHowl = (0.0022f * b[BI_TUNDRA] + 0.0024f * b[BI_MOUNTAIN] + 0.001f * altF + 0.0008f * b[BI_DESERT]) * (0.4f + 0.6f * gust) * (0.5f + 0.6f * wind);
-    float lPine = 0.006f * b[BI_CONIFER] * gEnv * (0.5f + wind) + 0.002f * b[BI_FOREST] * gEnv;
-    float lDry = (0.006f * b[BI_DESERT] + 0.004f * b[BI_SAVANNA]) * gEnv * (0.5f + wind);
+    // Wind stays a quiet background: barely there under canopies, soft on open ground,
+    // fuller only on summits, tundra and in high flight, and always breathing with lulls.
+    const float windAmt = 0.6f + 0.6f * wind;
+    const float gEnv = 0.015f + 0.985f * gust * (0.85f + 0.15f * flutter);
+    float lWind = 0.03f * (0.05f + exposure) * windAmt * gEnv;
+    float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt;
+    float lPine = (0.0035f * b[BI_CONIFER] * windAmt + 0.0012f * b[BI_FOREST]) * gEnv;
+    float lDry = (0.003f * b[BI_DESERT] + 0.002f * b[BI_SAVANNA]) * gEnv * windAmt;
     float lBuzz = 0.0035f * b[BI_JUNGLE] * (0.6f + 0.4f * night);
     float lJHiss = 0.0025f * b[BI_JUNGLE] * (0.5f + 0.5f * night);
     float lMarsh = 0.002f * b[BI_MARSH] * (0.4f + 0.6f * night);
@@ -781,9 +807,9 @@ struct Synth {
     float lLap = 0.02f * waterNear * above;
     float lRumble = 0.02f * under * (0.6f + 0.4f * sat01(depth / 8.f));
 
-    const float cW = bwComp(250.f + 900.f * gust) * 0.6f;
-    const float cHowl = bwComp(howlF / 9.f) * 0.5f;
-    const float cPine = bwComp(3000.f / 0.8f), cDry = bwComp(1500.f / 1.1f);
+    const float cW = bwComp(130.f + 450.f * gust) * 0.6f;
+    const float cHowl = bwComp(howlF / 6.f) * 0.5f;
+    const float cPine = bwComp(1600.f / 0.7f), cDry = bwComp(1000.f / 0.9f);
     const float cJ = bwComp(7200.f / 2.5f), cM = bwComp(5500.f / 2.f), cLap = bwComp(440.f) * 0.7f, cFz = bwComp(1400.f / 1.5f);
     const float cRum = bwComp(70.f) * 0.5f, cRum2 = bwComp(220.f / 0.9f) * 0.5f;
     float hpl, hpr;
@@ -813,7 +839,7 @@ struct Synth {
 
     for (int i = 0; i < n; ++i) {
       float nl = rng.white(), nr = rng.white();
-      float L = wL.lp(nl) * cW * lWind, R = wR.lp(nr) * cW * lWind;
+      float L = wL2.lp(wL.lp(nl)) * cW * lWind, R = wR2.lp(wR.lp(nr)) * cW * lWind;
       if (doHowl) {
         float h = howlL.bp(nl) * cHowl * lHowl, h2 = howlR.bp(nr) * cHowl * lHowl;
         L += h * hpl * 1.2f + h2 * 0.2f; R += h2 * hpr * 1.2f + h * 0.2f;
