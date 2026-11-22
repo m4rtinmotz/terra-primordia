@@ -148,12 +148,17 @@ static GLFWwindow* gWin = nullptr;
 static bool gCaptured = false, gFirstMouse = true;
 static double gLastX = 0, gLastY = 0;
 static float gDX = 0, gDY = 0, gWheel = 0;
-static bool gClicked = false, gFocusLost = false;
+static bool gClicked = false, gFocusLost = false, gFocusGained = false;
+static double gIgnoreClicksUntil = 0;  // swallow the click that re-focuses the window (Alt-Tab back)
 static bool gKeyPrev[GLFW_KEY_LAST + 1] = {};
 static bool gFullscreen = false;
 static int gWinX = 100, gWinY = 100, gWinW = 1280, gWinH = 720;
 
+// Mouse capture (hidden, locked cursor for mouse look). Never captured while the window has no focus:
+// the OS owns the cursor then, and a capture requested in the background makes it vanish on return.
 static void setCapture(bool c) {
+  if (c && !glfwGetWindowAttrib(gWin, GLFW_FOCUSED)) c = false;
+  if (c == gCaptured && glfwGetInputMode(gWin, GLFW_CURSOR) == (c ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL)) return;
   gCaptured = c;
   glfwSetInputMode(gWin, GLFW_CURSOR, c ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
   if (glfwRawMouseMotionSupported()) glfwSetInputMode(gWin, GLFW_RAW_MOUSE_MOTION, c ? GLFW_TRUE : GLFW_FALSE);
@@ -167,11 +172,26 @@ static void cursorCb(GLFWwindow*, double x, double y) {
   gLastX = x; gLastY = y;
 }
 static void mouseBtnCb(GLFWwindow*, int button, int action, int) {
-  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gClicked = true;
+  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && glfwGetTime() >= gIgnoreClicksUntil) gClicked = true;
 }
 static void scrollCb(GLFWwindow*, double, double dy) { gWheel += (float)dy; }
-static void focusCb(GLFWwindow*, int focused) {
-  if (!focused) gFocusLost = true;
+// Focus loss releases the cursor right away (the pause menu opens on the next frame); focus gain never
+// re-captures by itself: the player resumes from the menu, and the click that brought the window back is ignored.
+static void focusCb(GLFWwindow* w, int focused) {
+  if (!focused) {
+    gFocusLost = true;
+    if (gCaptured) {
+      gCaptured = false;
+      glfwSetInputMode(w, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+      if (glfwRawMouseMotionSupported()) glfwSetInputMode(w, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+    }
+  } else {
+    gIgnoreClicksUntil = glfwGetTime() + 0.3;
+    gClicked = false;
+    gFocusGained = true;
+  }
+  gDX = gDY = 0;
+  gFirstMouse = true;
 }
 static bool pressed(int key) {
   bool now = glfwGetKey(gWin, key) == GLFW_PRESS;
@@ -454,7 +474,9 @@ struct WorldRenderer {
     for (const VisChunk& v : vis) {
       if (!v.c->wcount || v.dist > maxDist) continue;
       const ChunkCPU& d = *v.c->cpu;
-      vec3 mn = v.off + vec3(-40, std::min(d.minH, WATER_LEVEL) - 1.0f, -40), mx = v.off + vec3(CHUNK_SIZE + 40, d.maxH + 1.0f, CHUNK_SIZE + 40);
+      // the box must hold the water surface itself: deep-sea chunks have their whole terrain far below it
+      vec3 mn = v.off + vec3(-40, std::min(d.minH, WATER_LEVEL) - 1.0f, -40),
+           mx = v.off + vec3(CHUNK_SIZE + 40, std::max(d.maxH, WATER_LEVEL) + 2.0f, CHUNK_SIZE + 40);
       if (!f.aabbVisible(mn, mx)) continue;
       p.v3("uOffset", v.off);
       glBindVertexArray(v.c->wvao);
@@ -930,7 +952,7 @@ int main(int argc, char** argv) {
       break;
     }
   }
-  if (opt.flyStart) { pl.fly = true; pl.pos.y += opt.flyHeight; }
+  if (opt.flyStart) { pl.fly = true; pl.pos.y = std::max(pl.pos.y, WATER_LEVEL) + opt.flyHeight; }  // above the sea too
 
   Fauna fauna;
   fauna.originX = originX;
@@ -1003,7 +1025,11 @@ int main(int argc, char** argv) {
     bool escP = pressed(GLFW_KEY_ESCAPE);
     if (gFocusLost) {
       gFocusLost = false;
+      gFocusGained = false;
       if (!menu.isOpen() && !testMode) { menu.open(); setCapture(false); }
+    } else if (gFocusGained) {  // only matters at startup (late focus); after Alt-Tab the pause menu is open
+      gFocusGained = false;
+      if (!menu.isOpen() && !testMode) setCapture(true);
     }
     if (menu.isOpen()) {
       UiInput in;
@@ -1487,7 +1513,10 @@ int main(int argc, char** argv) {
       strftime(name, sizeof name, "capture_%Y%m%d_%H%M%S.bmp", lt);
       if (saveScreenshot(name, fbw, fbh)) logf("screenshot saved: %s\n", name);
     }
-    if (testMode && frame >= std::max(opt.frames, 1)) {
+    bool farReady = true;  // test shots also wait (bounded) for the horizon tiles, or they show half-loaded far terrain
+    if (testMode && S.horizonDistance > 0 && frame < std::max(opt.frames, 1) + 600)
+      for (auto& kv : cm.farTiles) farReady = farReady && kv.second.state == 2;
+    if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",

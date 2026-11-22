@@ -276,12 +276,12 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
           if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
           if (mSand > 0.4f && !(R.flags & (PF_SAND_OK | PF_BEACH))) dens *= 0.1f;
         }
-        // snow-laden trees only where it is really wintry: on snowy ground (the dusted band around the mountain tree
-        // line, snow fields, tundra snow patches) or in the coldest tundra; green conifers yield to them there.
-        // (The biome alone is not enough: mild tundra and taiga border plains and forests on green ground.)
+        // snow-laden trees only in the snowy zone of the mountains: on snowy ground close to the tree line (never in
+        // the tundra or in lowland forests, whatever their snow patches); green conifers yield to them there.
         if (R.flags & (PF_SNOWY | PF_GREEN)) {
-          float polar = smoothstepf(0.4f, 0.8f, w[BI_TUNDRA]) * smoothstepf(-0.7f, -0.9f, c.temp);
-          float snowy = above > 0 ? std::max(smoothstepf(0.18f, 0.42f, mSnow), polar) : 0.0f;
+          float tl = WorldGen::treeLine(c.temp);
+          float alpine = smoothstepf(tl - 70.0f, tl - 35.0f, h);
+          float snowy = above > 0 ? smoothstepf(0.18f, 0.42f, mSnow) * alpine : 0.0f;
           dens *= (R.flags & PF_SNOWY) ? snowy : 1.0f - snowy;
           if (dens <= 0.0005f) continue;
         }

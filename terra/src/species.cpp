@@ -42,8 +42,8 @@ static const PlaceRule RULES[] = {
   // taiga (two conifers), savanna (acacia, baobab), marsh (cypress, scale tree), desert (dragon tree, dead tree),
   // tundra (dwarf birch, snow pine), mountains (larch, stone pine).
   // The snow pine has snow baked into its mesh, so it is never placed by biome alone: PF_SNOWY restricts it to
-  // snowy ground (the snow-dusted band around the mountain tree line, snow fields) and the coldest tundra,
-  // where the green conifers (PF_GREEN) give way to it. Its densities say how dense a snowy wood is per biome.
+  // snowy ground in the mountain tree-line zone, where the green conifers (PF_GREEN) give way to it (never in the
+  // tundra or lowland forests). Its densities say how dense a snowy wood is per biome.
   {SP_BROADLEAF_A,              9.0f, {0.045f, 0.040f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.35f, PF_FOREST|PF_TREE, 0.20f},
   {plantSpecies(PL_GINKGO),    11.0f, {0.060f, 0.030f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.25f, PF_FOREST|PF_TREE, 0.20f},
   {SP_ARAUCARIA,               11.0f, {0.004f, 0.220f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.25f, PF_FOREST|PF_TREE, 0.20f},
