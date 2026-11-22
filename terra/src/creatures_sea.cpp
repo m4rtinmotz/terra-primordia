@@ -1,7 +1,7 @@
 // v3 sea and coast creatures: reef fish, plesiosaur, giant sea turtle, crab.
 // Low-poly, flat-shaded, vertex-coloured meshes with the part conventions of SH_CREATURE_VS
-// (see creatures_new.h). Everything depends only on the seed.
-#include "creatures_new.h"
+// (see creatures_sea_land.h). Everything depends only on the seed.
+#include "creatures_sea_land.h"
 #include "fauna.h"
 #include "meshes.h"
 #include <cmath>

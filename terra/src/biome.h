@@ -11,7 +11,7 @@ enum Biome {
   BI_MARSH,     // flat wetlands at water level: pools, reeds, swamp cypresses and scale trees
   BI_DESERT,    // dune seas and red mesas with hoodoos: dragon trees, succulents
   BI_TUNDRA,    // cold flat plains with kettle lakes and erratic boulders: dwarf birches, snow pines
-  BI_MOUNTAIN,  // high ridged massifs in cold zones: larches, stone pines, alpine meadows, snow peaks
+  BI_MOUNTAIN,  // cores of the long mountain ranges: larches, stone pines, alpine meadows, snowy upper zones
   BI_COUNT
 };
 static const char* const BIOME_NAMES[BI_COUNT] = {

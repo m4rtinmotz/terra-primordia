@@ -1,9 +1,9 @@
 // v3 land creatures: ceratops (frilled horned herbivore), sailback (Dimetrodon-like synapsid),
 // ibex (mountain goat-antelope) and duckbill (crested hadrosaur).
 // Low-poly, flat-shaded, vertex-coloured; same vertex layout and part conventions as fauna.cpp
-// (see creatures_new.h): +Z forward, +Y up, +X left, feet at y = 0, legs are parts 1-4 pivoting
+// (see creatures_sea_land.h): +Z forward, +Y up, +X left, feet at y = 0, legs are parts 1-4 pivoting
 // at the hips / shoulders, 5 the tail, 6 the neck + head.
-#include "creatures_new.h"
+#include "creatures_sea_land.h"
 #include "fauna.h"
 #include "meshes.h"
 #include <cmath>

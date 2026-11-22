@@ -21,7 +21,7 @@ struct TerrainVtx {
   int8_t nx, ny, nz, nw;
   uint8_t r, g, b, a;
 };
-struct WaterVtx { float x, y, z, depth; };  // chunk-local
+struct WaterVtx { float x, y, z, depth, marsh = 0.0f; };  // chunk-local; marsh = marshland biome weight (scum)
 
 static const int CV = CHUNK_CELLS + 1;               // 65 vertices per side
 static const int CHUNK_VERTS = CV * CV + 4 * CV;     // + skirts

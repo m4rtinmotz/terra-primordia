@@ -34,6 +34,8 @@ enum PlaceFlags {
   PF_SAND_OK = 1024,  // grows on sand / dunes (others are mostly excluded from sand)
   PF_SNOW_OK = 2048,  // tolerates snow cover
   PF_ALPINE = 4096,   // only around and above the tree line (alpine meadows)
+  PF_SNOWY = 8192,    // snow-laden variant: only on snowy ground or in the coldest tundra; grows a bit above the tree line
+  PF_GREEN = 16384,   // snow-free conifer: yields to the snow-laden variant wherever that one may grow
 };
 struct PlaceRule {
   int species;

@@ -27,10 +27,10 @@ A full day lasts 20 minutes.
 THE WORLD
 ---------
 The world has no edge. Continents and seas, beaches and sea cliffs, rolling
-plains, forested hills, jungle haystack hills, taiga foothills, savanna
-tablelands cut by dry canyons, desert dune seas and red buttes, marshlands,
-tundra dotted with kettle lakes, and high snowy mountain ranges in the cold
-regions. Biomes blend smoothly into each other, each with its own relief, two
+plains, forested hills and ridges, jungle haystack hills, rugged taiga, savanna
+tablelands cut by dry canyons, desert dune seas, mesas and red buttes,
+marshlands, tundra dotted with kettle lakes, and long mountain ranges with
+forested valleys, passes and snowy summits where snow falls. Biomes blend smoothly into each other, each with its own relief, two
 signature trees, ground cover, colours, animals and sounds.
 
 Landmarks break the walk now and then: sea stacks, termite mounds, granite

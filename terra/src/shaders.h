@@ -163,13 +163,14 @@ void main() {
   float d3 = vnoiseP(np * 0.0625, 4096.0);
   float grain = mix(0.78 + 0.28 * d1 + 0.16 * d2, 0.93 + 0.07 * d1 + 0.05 * d2, snow);
   vec3 alb = vCol * grain * (0.9 + 0.2 * d3 * (1.0 - snow));
-  // bare rock: fine horizontal layering and crisp facets
+  // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
+  // directions) so steep faces get a 2D pattern too, with no horizontal layering (it read as stripes).
   if (rock > 0.01) {
-    float wob = vnoiseP(np * 0.125, 8192.0);
-    float layer = fract(vWPos.y * 1.35 + wob * 2.0);
-    float crack = smoothstep(0.0, 0.08, layer) * smoothstep(1.0, 0.85, layer);
-    float facet = vnoiseP(np * 1.0 + vec2(vWPos.y * 0.7), 65536.0);
-    alb *= mix(1.0, (0.72 + 0.28 * crack) * (0.85 + 0.3 * facet), rock * (1.0 - snow));
+    float y = vWPos.y;
+    float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
+    float facet = vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0);
+    float grit = vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0);
+    alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
   float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);
@@ -320,12 +321,15 @@ void main() {
 [[maybe_unused]] static const char* SH_WATER_VS = R"GLSL(
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in float aDepth;
+layout(location = 2) in float aMarsh;
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out float vDepth;
+out float vMarsh;
 void main() {
   vWPos = aPos + uOffset;
   vDepth = aDepth;
+  vMarsh = aMarsh;
   gl_Position = uViewProj * vec4(vWPos, 1.0);
 }
 )GLSL";
@@ -333,8 +337,45 @@ void main() {
 [[maybe_unused]] static const char* SH_WATER_FS = R"GLSL(
 in vec3 vWPos;
 in float vDepth;
+in float vMarsh;
 out vec4 oColor;
 uniform float uUnderwater;
+
+// value noise with 'n' cycles per 4096 m: continuous where p wraps (p = position mod 4096)
+float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
+// octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
+float lod(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
+
+// Marsh surface film: x = scum cover (0..1), y = scum tone, z = foam streaks (0..1).
+// Domain-warped, multi-octave value noise with soft thresholds so no lattice or axis shows through.
+vec3 marshFilm(vec2 p, float t, float fw) {
+  vec2 q = p + vec2(t * 0.021, t * 0.013);  // the film drifts very slowly
+  // two warp layers (about 27 m and 7 m) bend the lattice into organic shapes
+  vec2 w1 = vec2(pn(q, 150.0), pn(q + vec2(57.3, 21.9), 150.0)) - 0.5;
+  q += w1 * 16.0;
+  vec2 w2 = vec2(pn(q + vec2(13.7, 71.1), 560.0), pn(q + vec2(93.2, 37.4), 560.0)) - 0.5;
+  q += w2 * 4.5 * lod(7.3, fw);
+  // cover: patches of 10 m, broken edges of 3 m and 1.2 m; faded octaves fall back to their mean
+  float o1 = pn(q, 400.0);
+  float o2 = mix(0.5, pn(q + vec2(31.1, 8.3), 1340.0), lod(3.0, fw));
+  float o3 = mix(0.5, pn(q + vec2(7.7, 53.9), 3420.0), lod(1.2, fw));
+  float s = o1 * 0.58 + o2 * 0.28 + o3 * 0.14;
+  float region = pn(p + vec2(211.0, 97.0), 48.0);           // some pools are clean, others choked
+  float thr = mix(0.62, 0.44, smoothstep(0.25, 0.75, region));
+  float soft = 0.035 + 0.12 * smoothstep(0.5, 12.0, fw);      // wider transition far away (no aliasing)
+  float cover = smoothstep(thr - soft, thr + soft, s);
+  // tone: greener duckweed vs brown scum, with a fine mottling inside the film
+  float tone = pn(q + vec2(5.3, 17.9), 220.0);
+  tone += (pn(q * 1.0 + vec2(3.1, 2.7), 6830.0) - 0.5) * 0.5 * lod(0.6, fw);
+  // foam: thin ridged lines along the warped flow, only in a few places
+  vec2 fq = q + w2 * 6.0;
+  float ridge = 1.0 - abs(2.0 * pn(fq + vec2(19.0, 41.0), 820.0) - 1.0);
+  float fw5 = lod(2.5, fw);
+  float streak = smoothstep(0.80, 0.95, ridge) * fw5;
+  streak *= smoothstep(0.55, 0.75, pn(p + vec2(77.0, 3.0), 110.0));
+  streak *= 0.6 + 0.4 * pn(fq, 2600.0);
+  return vec3(cover, tone, streak * (1.0 - cover * 0.7));
+}
 
 float wavesH(vec2 p, float t) {
   float h = 0.0;
@@ -381,10 +422,29 @@ void main() {
   vec3 body = mix(shallow, deep, dk) * (uSkyAmb * 0.9 + uLightCol * max(uLightDir.y, 0.0) * 0.35);
   vec3 col = mix(body, refl, fres);
   float alpha = mix(clamp(dk * 1.3, 0.0, 1.0) * 0.85 + 0.1, 1.0, fres);
+  float marsh = smoothstep(0.25, 0.7, vMarsh);
   float foamN = vnoiseP(p * 2.0 + vec2(t * 0.3, 0.0), 8192.0);
-  float foam = (1.0 - smoothstep(0.0, 0.35, depth)) * smoothstep(0.35, 0.8, foamN);
+  float foam = (1.0 - smoothstep(0.0, 0.35, depth)) * smoothstep(0.35, 0.8, foamN) * (1.0 - marsh);
   col = mix(col, (uSkyAmb + uLightCol * 0.5) * 0.8, foam * 0.6);
   alpha = max(alpha, foam * 0.7);
+  if (marsh > 0.0) {
+    // marsh: tea-coloured murky water partly covered by a floating film of duckweed and scum
+    float fw = max(length(fwidth(vWPos.xz)), 0.01);
+    vec3 film = marshFilm(p, t, fw);
+    vec3 lit = uSkyAmb * 0.9 + uLightCol * max(uLightDir.y, 0.0) * 0.55;
+    vec3 murk = toLinear(vec3(0.16, 0.18, 0.11)) * (uSkyAmb * 0.9 + uLightCol * max(uLightDir.y, 0.0) * 0.35);
+    col = mix(col, mix(murk, refl, fres * 0.8), marsh * 0.45);
+    vec3 weed = mix(toLinear(vec3(0.24, 0.27, 0.12)), toLinear(vec3(0.33, 0.37, 0.15)), smoothstep(0.3, 0.75, film.y));
+    weed = mix(weed, toLinear(vec3(0.30, 0.27, 0.16)), smoothstep(0.6, 0.85, film.y) * 0.6);
+    vec3 scum = weed * lit * mix(0.5, 1.0, shadowFactor(vWPos, vec3(0, 1, 0)));
+    float cover = film.x * marsh * smoothstep(-0.02, 0.06, depth) * 0.85;
+    col = mix(col, scum, cover);
+    alpha = mix(alpha, 0.97, cover);
+    vec3 froth = toLinear(vec3(0.62, 0.62, 0.52)) * lit;
+    float fr = film.z * marsh * 0.6;
+    col = mix(col, froth, fr);
+    alpha = max(alpha, fr);
+  }
   alpha *= smoothstep(-0.05, 0.08, depth);
   col = applyFog(col, vWPos);
   float fogK = 1.0 - exp(-pow(dist * uFogDensity, 1.7));

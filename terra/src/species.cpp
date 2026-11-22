@@ -40,15 +40,18 @@ static const PlaceRule RULES[] = {
   // species                  cell   densities                                                              minAbove maxAbove slope smin smax flags sink
   // signature trees: plains (oak-like broadleaf, ginkgo), forest (araucaria, broadleaf), jungle (giant, palm),
   // taiga (two conifers), savanna (acacia, baobab), marsh (cypress, scale tree), desert (dragon tree, dead tree),
-  // tundra (dwarf birch, snow pine), mountains (larch, stone pine)
+  // tundra (dwarf birch, snow pine), mountains (larch, stone pine).
+  // The snow pine has snow baked into its mesh, so it is never placed by biome alone: PF_SNOWY restricts it to
+  // snowy ground (the snow-dusted band around the mountain tree line, snow fields) and the coldest tundra,
+  // where the green conifers (PF_GREEN) give way to it. Its densities say how dense a snowy wood is per biome.
   {SP_BROADLEAF_A,              9.0f, {0.045f, 0.040f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.35f, PF_FOREST|PF_TREE, 0.20f},
   {plantSpecies(PL_GINKGO),    11.0f, {0.060f, 0.030f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.25f, PF_FOREST|PF_TREE, 0.20f},
   {SP_ARAUCARIA,               11.0f, {0.004f, 0.220f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.75f, 1.25f, PF_FOREST|PF_TREE, 0.20f},
   {SP_BROADLEAF_B,              7.5f, {0.008f, 0.300f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.32f, 0.70f, 1.30f, PF_FOREST|PF_TREE, 0.20f},
   {plantSpecies(PL_JUNGLE_GIANT),  16.0f, {0.000f, 0.000f, 0.340f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.8f,  600.0f, 0.30f, 0.80f, 1.20f, PF_FOREST|PF_TREE, 0.30f},
   {plantSpecies(PL_PALM),       8.0f, {0.000f, 0.000f, 0.240f, 0.000f, 0.000f, 0.020f, 0.000f, 0.000f, 0.000f},    0.5f,  600.0f, 0.35f, 0.75f, 1.25f, PF_RIVER|PF_TREE, 0.15f},
-  {SP_CONIFER_A,                7.5f, {0.000f, 0.030f, 0.000f, 0.500f, 0.000f, 0.000f, 0.000f, 0.010f, 0.050f},    0.7f,  600.0f, 0.34f, 0.70f, 1.30f, PF_FOREST|PF_TREE, 0.20f},
-  {SP_CONIFER_B,                7.5f, {0.000f, 0.000f, 0.000f, 0.420f, 0.000f, 0.000f, 0.000f, 0.000f, 0.040f},    0.7f,  600.0f, 0.34f, 0.70f, 1.30f, PF_FOREST|PF_TREE, 0.20f},
+  {SP_CONIFER_A,                7.5f, {0.000f, 0.030f, 0.000f, 0.500f, 0.000f, 0.000f, 0.000f, 0.010f, 0.050f},    0.7f,  600.0f, 0.34f, 0.70f, 1.30f, PF_FOREST|PF_TREE|PF_GREEN, 0.20f},
+  {SP_CONIFER_B,                7.5f, {0.000f, 0.000f, 0.000f, 0.420f, 0.000f, 0.000f, 0.000f, 0.000f, 0.040f},    0.7f,  600.0f, 0.34f, 0.70f, 1.30f, PF_FOREST|PF_TREE|PF_GREEN, 0.20f},
   {plantSpecies(PL_ACACIA),    14.0f, {0.006f, 0.000f, 0.000f, 0.000f, 0.260f, 0.000f, 0.010f, 0.000f, 0.000f},    0.7f,  600.0f, 0.30f, 0.75f, 1.25f, PF_TREE, 0.20f},
   {plantSpecies(PL_BAOBAB),    30.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.240f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f,  600.0f, 0.25f, 0.80f, 1.20f, PF_TREE, 0.30f},
   {plantSpecies(PL_CYPRESS),    9.0f, {0.000f, 0.000f, 0.010f, 0.000f, 0.000f, 0.150f, 0.000f, 0.000f, 0.000f},   -0.5f,    6.0f, 0.30f, 0.75f, 1.25f, PF_TREE, 0.20f},
@@ -56,9 +59,9 @@ static const PlaceRule RULES[] = {
   {plantSpecies(PL_DRAGON_TREE),  17.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.010f, 0.000f, 0.140f, 0.000f, 0.000f},    0.7f,  600.0f, 0.35f, 0.75f, 1.25f, PF_TREE|PF_SAND_OK, 0.15f},
   {SP_DEADTREE,                25.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.020f, 0.050f, 0.060f, 0.020f, 0.000f},    0.3f,  600.0f, 0.35f, 0.80f, 1.20f, PF_SAND_OK, 0.20f},
   {plantSpecies(PL_BIRCH),      7.0f, {0.000f, 0.000f, 0.000f, 0.030f, 0.000f, 0.000f, 0.000f, 0.170f, 0.000f},    0.6f,  600.0f, 0.35f, 0.70f, 1.30f, PF_FOREST|PF_TREE|PF_SNOW_OK, 0.15f},
-  {plantSpecies(PL_SNOW_PINE),   9.0f, {0.000f, 0.000f, 0.000f, 0.060f, 0.000f, 0.000f, 0.000f, 0.100f, 0.030f},    0.7f,  600.0f, 0.35f, 0.70f, 1.25f, PF_FOREST|PF_TREE|PF_SNOW_OK, 0.20f},
-  {plantSpecies(PL_LARCH),      9.0f, {0.000f, 0.000f, 0.000f, 0.030f, 0.000f, 0.000f, 0.000f, 0.000f, 0.200f},    0.7f,  600.0f, 0.40f, 0.70f, 1.25f, PF_FOREST|PF_TREE|PF_SNOW_OK, 0.20f},
-  {plantSpecies(PL_STONE_PINE),  11.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.150f},    0.7f,  600.0f, 0.42f, 0.70f, 1.25f, PF_TREE|PF_SNOW_OK, 0.20f},
+  {plantSpecies(PL_SNOW_PINE),   9.0f, {0.030f, 0.120f, 0.000f, 0.450f, 0.000f, 0.000f, 0.000f, 0.120f, 0.400f},    0.7f,  600.0f, 0.38f, 0.70f, 1.25f, PF_FOREST|PF_TREE|PF_SNOW_OK|PF_SNOWY, 0.20f},
+  {plantSpecies(PL_LARCH),      9.0f, {0.000f, 0.000f, 0.000f, 0.030f, 0.000f, 0.000f, 0.000f, 0.000f, 0.200f},    0.7f,  600.0f, 0.40f, 0.70f, 1.25f, PF_FOREST|PF_TREE|PF_SNOW_OK|PF_GREEN, 0.20f},
+  {plantSpecies(PL_STONE_PINE),  11.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.150f},    0.7f,  600.0f, 0.42f, 0.70f, 1.25f, PF_TREE|PF_SNOW_OK|PF_GREEN, 0.20f},
   // understory and ground cover
   {SP_TREEFERN_A,               6.0f, {0.010f, 0.200f, 0.300f, 0.000f, 0.000f, 0.060f, 0.000f, 0.000f, 0.000f},    0.4f,  600.0f, 0.40f, 0.75f, 1.30f, PF_FOREST|PF_RIVER|PF_TREE, 0.10f},
   {SP_TREEFERN_B,               6.0f, {0.000f, 0.160f, 0.240f, 0.000f, 0.000f, 0.050f, 0.000f, 0.000f, 0.000f},    0.4f,  600.0f, 0.40f, 0.75f, 1.30f, PF_FOREST|PF_RIVER|PF_TREE, 0.10f},

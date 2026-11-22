@@ -29,6 +29,26 @@
 - Developer tools: `--map` world overview, `--worldhash` determinism check, `--model` asset preview, `--sitetype`.
 - Vegetation density setting is purely visual (colliders never depend on settings).
 
+### v3.1: ranges, relief, calm
+- Long mountain **ranges** (several km wide, tens of km long): broad massifs, ridges, glacial valleys and passes,
+  foothills; snow on the upper zones only (snow line ~215-335 m by temperature), snowy trees and falling snow there.
+- Large- and medium-scale relief in every biome (rolling hills, valleys, ridges, escarpments, plateaus, basins),
+  each biome keeps its own landform; rivers sit in open valleys.
+- Snowy trees only on snowy ground or in the coldest tundra (cause: snow pines were placed by biome weight only).
+- No more horizontal banding on steep rock (height-periodic strata removed from shader and ground colour).
+- Calmer soundscape: wind much quieter, softer, breathing with long lulls, scaled by exposure (mountains, altitude).
+- Marsh water: smooth, organic duckweed/scum film instead of square "QR code" noise.
+- Windows x64 + Linux x64 builds, versioned source-free archives; CLAUDE.md documents the whole dev environment.
+
+## Where we are / next steps
+- v3.1.0 released (2026-11-22). `main` is clean; `wip-landmark-sites` holds unfinished per-biome landmark sites.
+- Visual check views: `terra/tools/shots.sh`. Some camera framings fell inside geometry after the relief change
+  (forest_ground, site): improve the view list (e.g. pick a clear spot near the --biome result).
+- Ideas from this round: distance haze hides ranges beyond ~3-4 km (aerial perspective work would show the
+  ranges off); chunk generation is ~30 % slower since v3.0 (macro() per vertex in surface(), cache it per chunk);
+  Linux binary needs glibc >= 2.38 (an older-distro build container would widen support);
+  the wind was tuned by measurement only: get player feedback.
+
 ## Next
 - [ ] Landmark sites per biome: natural arches, oases, jungle temple, cairns, sunken ruins, dolmens (started, not merged).
 - [ ] Several mesh variants per animal type (mixed fish schools).
