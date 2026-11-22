@@ -143,11 +143,16 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
   if (c.minH < WATER_LEVEL + 0.05f) {
     const int B = 8;
     auto H = [&](int i, int j) { return c.h[j * CV + i]; };
+    auto M = [&](int i, int j) {
+      float w[BI_COUNT];
+      c.biomeAt(i * CELL, j * CELL, w);
+      return w[BI_MARSH];
+    };
     auto quad = [&](int i0, int j0, int i1, int j1) {
-      WaterVtx v00{i0 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i0, j0)};
-      WaterVtx v10{i1 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i1, j0)};
-      WaterVtx v01{i0 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i0, j1)};
-      WaterVtx v11{i1 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i1, j1)};
+      WaterVtx v00{i0 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i0, j0), M(i0, j0)};
+      WaterVtx v10{i1 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i1, j0), M(i1, j0)};
+      WaterVtx v01{i0 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i0, j1), M(i0, j1)};
+      WaterVtx v11{i1 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i1, j1), M(i1, j1)};
       c.water.insert(c.water.end(), {v00, v01, v11, v00, v11, v10});
     };
     for (int bj = 0; bj < CHUNK_CELLS; bj += B)
@@ -198,12 +203,17 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         float h = WorldGen::applySites(one, ax, az, gen.baseHeight(ax, az, nullptr, nullptr));
         return s.waterY - h;
       };
-      WaterVtx center{dx, s.waterY, dz, depthAt(s.x, s.z)};
+      auto marshAt = [&](float lx, float lz) {
+        float w[BI_COUNT];
+        c.biomeAt(lx, lz, w);
+        return w[BI_MARSH];
+      };
+      WaterVtx center{dx, s.waterY, dz, depthAt(s.x, s.z), marshAt(dx, dz)};
       std::vector<WaterVtx> rim(SEG);
       for (int k = 0; k < SEG; k++) {
         float a = k * 2.0f * PI / SEG;
         float rx = std::cos(a) * s.waterR, rz = std::sin(a) * s.waterR;
-        rim[k] = {dx + rx, s.waterY, dz + rz, depthAt(s.x + rx, s.z + rz)};
+        rim[k] = {dx + rx, s.waterY, dz + rz, depthAt(s.x + rx, s.z + rz), marshAt(dx + rx, dz + rz)};
       }
       for (int k = 0; k < SEG; k++) c.water.insert(c.water.end(), {center, rim[(k + 1) % SEG], rim[k]});
     }
@@ -425,6 +435,7 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
     for (int i = 0; i < HB; i++) hh[(size_t)j * HB + i] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr);
   t.minH = 1e9f; t.maxH = -1e9f;
   t.verts.resize(FAR_V * FAR_V + 4 * FAR_V);
+  std::vector<float> marsh((size_t)FAR_V * FAR_V);
   for (int j = 0; j < FAR_V; j++)
     for (int i = 0; i < FAR_V; i++) {
       size_t k = (size_t)(j + 1) * HB + (i + 1);
@@ -434,6 +445,7 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
       double ax = t.ox + i * step, az = t.oz + j * step;
       float w[BI_COUNT];
       gen.biomeWeights(ax, az, w);
+      marsh[(size_t)j * FAR_V + i] = w[BI_MARSH];
       Surface sf = gen.surface(ax, az, n, h, w, 0.0f);
       // forests read as darker, slightly bluish masses from far away (there are no trees out there)
       float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + 0.3f * w[BI_MOUNTAIN]) *
@@ -465,7 +477,8 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int
           for (int i = bi; i <= bi + B; i++) mn = std::min(mn, hh[(size_t)(j + 1) * HB + i + 1]);
         if (mn >= WATER_LEVEL) continue;
         auto wv = [&](int i, int j) {
-          return WaterVtx{i * step, WATER_LEVEL, j * step, WATER_LEVEL - hh[(size_t)(j + 1) * HB + i + 1]};
+          return WaterVtx{i * step, WATER_LEVEL, j * step, WATER_LEVEL - hh[(size_t)(j + 1) * HB + i + 1],
+                          marsh[(size_t)j * FAR_V + i]};
         };
         WaterVtx a = wv(bi, bj), b = wv(bi + B, bj), c = wv(bi, bj + B), d = wv(bi + B, bj + B);
         t.water.insert(t.water.end(), {a, c, d, a, d, b});
@@ -564,6 +577,8 @@ void ChunkManager::updateFar(double px, double pz, float farRadius, int maxUploa
       glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)0);
       glEnableVertexAttribArray(1);
       glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
+      glEnableVertexAttribArray(2);
+      glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
       t.wcount = (int)d.water.size();
     }
     glBindVertexArray(0);
@@ -823,6 +838,8 @@ void ChunkManager::upload(Chunk& c) {
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)0);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
     c.wcount = (int)d.water.size();
   }
   glBindVertexArray(0);
