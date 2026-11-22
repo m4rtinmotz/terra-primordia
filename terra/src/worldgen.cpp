@@ -464,16 +464,16 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   float hs = h + nSnow.fbm(x * 0.01, z * 0.01, 3) * 18.0f;
   float snow = smoothstepf(sl - 20.0f, sl + 25.0f, hs);
   // patchy dusting from just below the tree line up to the snow line (snow-laden trees grow on it)
-  float dustK = smoothstepf(tl - 45.0f, tl + 15.0f, hs);
+  float dustK = smoothstepf(tl - 15.0f, tl + 25.0f, hs);
   if (dustK > 0.0f) {
     float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
-    snow = std::max(snow, dustK * smoothstepf(0.03f, 0.13f, pn + dustK * 0.15f - 0.12f) * 0.75f);
+    snow = std::max(snow, dustK * smoothstepf(0.03f, 0.13f, pn + dustK * 0.15f - 0.12f) * 0.6f);
   }
   if (w[BI_TUNDRA] > 0.0f) {  // tundra snow fields, wider in the coldest tundra
     float polar = smoothstepf(-0.7f, -0.9f, M.temp) * 0.12f;
     snow = std::max(snow, w[BI_TUNDRA] * smoothstepf(0.30f - polar, 0.55f - polar, nSnow.fbm(x * 0.006, z * 0.006, 3)) * 0.8f);
   }
-  snow *= 1.0f - smoothstepf(0.50f, 0.72f, slope);
+  snow *= 1.0f - smoothstepf(0.45f, 0.68f, slope);
   snow = clampf(snow, 0.0f, 1.0f);
   c = lerp(c, vec3(0.90f, 0.92f, 0.95f), snow);
 

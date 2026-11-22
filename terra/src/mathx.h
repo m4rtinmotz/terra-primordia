@@ -39,7 +39,6 @@ inline float smoothstepf(float e0, float e1, float x) {
   float t = clampf((x - e0) / (e1 - e0), 0.0f, 1.0f);
   return t * t * (3.0f - 2.0f * t);
 }
-inline float fractf(float x) { return x - std::floor(x); }
 inline float wrapAngle(float a) {
   while (a > PI) a -= 2 * PI;
   while (a < -PI) a += 2 * PI;

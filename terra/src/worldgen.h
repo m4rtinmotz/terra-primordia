@@ -59,8 +59,9 @@ struct WorldGen {
   float baseHeight(double x, double z, const float* w, float* riverOut) const;
 
   // Snow line / tree line altitude for a temperature (-1..1).
-  static float snowLine(float temp) { return 165.0f + 135.0f * (temp + 1.0f) * 0.5f; }
-  static float treeLine(float temp) { return snowLine(temp) - 55.0f; }
+  // snow covers only the upper zones of the ranges (summits ~250-450 m, valleys ~100-170 m)
+  static float snowLine(float temp) { return 215.0f + 120.0f * (temp + 1.0f) * 0.5f; }
+  static float treeLine(float temp) { return snowLine(temp) - 60.0f; }
 
   // Structures (rare discoverable sites). Thread-safe, cached, deterministic.
   bool siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;

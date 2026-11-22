@@ -692,7 +692,7 @@ int main(int argc, char** argv) {
   Options opt = parseArgs(argc, argv);
   bool testMode = opt.screenshot != nullptr;
   if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
-  logf("Terra Primordia v3 - seed %u\n", opt.seed);
+  logf("Terra Primordia v%s - seed %u\n", TERRA_VERSION, opt.seed);
 
   if (opt.mapPath || opt.worldHash) {  // offline world tools: no window needed
     WorldGen g;
@@ -884,7 +884,7 @@ int main(int argc, char** argv) {
         snprintf(buf, sizeof buf, "A world is being born%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
         float bs = 24 * sc;
         ui.text((fw - ui.textWidth("A world is being born...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
-        snprintf(buf, sizeof buf, "seed %u", opt.seed);
+        snprintf(buf, sizeof buf, "v%s  -  seed %u", TERRA_VERSION, opt.seed);
         ui.text((fw - ui.textWidth(buf, 16 * sc)) * 0.5f, fh * 0.58f, buf, 16 * sc, 0.8f, 0.8f, 0.75f, 0.6f);
         ui.end();
         glfwSwapBuffers(gWin);
