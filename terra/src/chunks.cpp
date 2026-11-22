@@ -302,7 +302,8 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         if (R.flags & PF_SLOPE) dens *= clampf(0.4f + 2.5f * (slope - 0.12f), 0.3f, 2.0f);
         if (R.flags & (PF_FOREST | PF_OPEN)) {
           float fm = gen.forestMask(ax, az);
-          if (R.flags & PF_FOREST) dens *= 0.2f + 0.8f * fm;
+          // the jungle is thick everywhere: its understory only thins a little outside the forest clusters
+          if (R.flags & PF_FOREST) dens *= lerpf(0.2f + 0.8f * fm, 0.6f + 0.4f * fm, w[BI_JUNGLE]);
           if (R.flags & PF_OPEN) dens *= 1.0f - 0.8f * fm;
         }
         if (R.flags & PF_MEADOW) dens *= gen.meadow(ax, az);

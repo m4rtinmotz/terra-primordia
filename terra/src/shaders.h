@@ -14,6 +14,7 @@ uniform vec3 uSunDir;
 uniform vec3 uSunGlow;
 uniform float uFogDensity;
 uniform float uMist;
+uniform float uHaze;         // dense near haze (jungle interior), applied in full even on summits
 uniform float uExposure;
 uniform float uNight;
 uniform vec3 uOffset;        // chunk origin relative to the render origin
@@ -69,6 +70,7 @@ vec3 applyFog(vec3 c, vec3 wp) {
   float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
   // high summits rise above the thickest haze (seen from below them)
   f *= 1.0 - 0.45 * smoothstep(60.0, 380.0, wp.y - max(uCamPos.y, 0.0) * 0.5) * smoothstep(300.0, 1500.0, dist);
+  f = max(f, 1.0 - exp(-pow(dist * uHaze, 1.7)));
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);

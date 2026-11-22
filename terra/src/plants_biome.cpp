@@ -40,6 +40,12 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"kopje", 1100.f, 240.f, true, 3.2f, 4.5f, 5.5f, 0.0f, 0.0f},
   {"seaweed",        140.f, 50.f,  false, 0.0f,  0.9f,  3.2f,  0.45f, 0.50f},
   {"coral", 120.f, 45.f, false, 0.0f, 1.0f, 1.0f, 0.05f, 0.30f},
+  // v3.2 layered jungle: the canopy layer is the densest tree layer of the game, so it gets a shorter reach
+  // (the far terrain tiles darken jungle ground into a canopy mass beyond it) and early, cheap LODs
+  {"emergent",       1300.f, 260.f, true,  1.20f, 14.0f, 56.0f, 0.10f, 0.45f},
+  {"canopy_tree",    700.f, 70.f,   true,  0.45f, 7.5f,  27.0f, 0.15f, 0.45f},
+  {"vine_tree",      330.f, 70.f,   true,  0.20f, 3.6f,  10.0f, 0.25f, 0.50f},
+  {"heliconia",      150.f, 50.f,   false, 0.0f,  1.2f,  2.4f,  0.30f, 0.55f},
 };
 
 namespace {
@@ -1081,6 +1087,10 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_KOPJE: buildKopje(out, r, detail); break;
     case PL_SEAWEED: buildSeaweed(out, r, detail); break;
     case PL_CORAL: buildCoral(out, r, detail); break;
+    case PL_EMERGENT: buildEmergent(out, r, detail); break;
+    case PL_CANOPY_TREE: buildCanopyTree(out, r, detail); break;
+    case PL_VINE_TREE: buildVineTree(out, r, detail); break;
+    case PL_HELICONIA: buildHeliconia(out, r, detail); break;
     default: break;
   }
 }
