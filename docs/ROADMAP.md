@@ -40,14 +40,24 @@
 - Marsh water: smooth, organic duckweed/scum film instead of square "QR code" noise.
 - Windows x64 + Linux x64 builds, versioned source-free archives; CLAUDE.md documents the whole dev environment.
 
+### v3.2: deep sea
+- Real ocean depth: shelf 10-40 m, continental slope with canyons, abyssal plain ~180-230 m, seamounts, rocky
+  reefs and sand ripples on the shelf; depth-tinted underwater haze.
+- Kelp stands, sea fans/whip corals, sponges and anemones; a second reef fish species and a lone big fish.
+
 ## Where we are / next steps
-- v3.1.0 released (2026-11-22). `main` is clean; `wip-landmark-sites` holds unfinished per-biome landmark sites.
-- Visual check views: `terra/tools/shots.sh`. Some camera framings fell inside geometry after the relief change
-  (forest_ground, site): improve the view list (e.g. pick a clear spot near the --biome result).
-- Ideas from this round: distance haze hides ranges beyond ~3-4 km (aerial perspective work would show the
-  ranges off); chunk generation is ~30 % slower since v3.0 (macro() per vertex in surface(), cache it per chunk);
-  Linux binary needs glibc >= 2.38 (an older-distro build container would widen support);
-  the wind was tuned by measurement only: get player feedback.
+- v3.2.0 released (2026-11-22). `main` is clean.
+- Unfinished work from the v3.2 session, saved on branches (not merged, not verified; merge `main` into each,
+  finish, check with screenshots, then merge):
+  - `wip-jungle`: Amazon-like jungle (emergents, layered canopy, dense understory, green humid light/mist).
+  - `wip-structures`: contains `wip-landmark-sites` + more abandoned camps/ruins in varied styles per biome.
+  - `wip-life`: falling leaves, biome particles (pollen, dust, fireflies, midges), denser fauna, more birds.
+  User requests still open: all three above (jungle, structures, ambient life + more birds in the sky).
+- Known glitch: from the abyssal floor, looking sideways, a bright blue strip can show (water surface or far tiles
+  seen from below).
+- shots.sh: some framings fall inside geometry (forest_ground, site); add jungle_ground and deep-sea views.
+- Older ideas: distance haze hides ranges beyond ~3-4 km; chunk generation ~30 % slower since v3.0 (cache macro()
+  per chunk in surface()); Linux needs glibc >= 2.38; wind tuned by measurement only, get player feedback.
 
 ## Next
 - [ ] Landmark sites per biome: natural arches, oases, jungle temple, cairns, sunken ruins, dolmens (started, not merged).
