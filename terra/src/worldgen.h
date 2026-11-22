@@ -83,6 +83,7 @@ struct WorldGen {
  private:
   float domes(double x, double z, float cell, uint32_t salt, float fill, float& id) const;
   float continentRaw(double x, double z) const;
+  float seabed(double x, double z, double px, double pz, float d, float* reef) const;
   static float rangeLift(float belt) { return 0.42f * smoothstepf(0.10f, 0.70f, belt); }
   float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0008, pz * 0.0008, 3)); }
   mutable std::mutex siteMutex;

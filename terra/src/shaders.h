@@ -416,7 +416,7 @@ void main() {
   vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
   float spec = pow(max(dot(r, uLightDir), 0.0), 350.0) * 6.0;
   vec3 refl = sky + uLightCol * spec * shadowFactor(vWPos, vec3(0, 1, 0));
-  vec3 deep = toLinear(vec3(0.05, 0.16, 0.17));
+  vec3 deep = mix(toLinear(vec3(0.05, 0.16, 0.17)), toLinear(vec3(0.025, 0.09, 0.17)), smoothstep(12.0, 90.0, depth));
   vec3 shallow = toLinear(vec3(0.22, 0.36, 0.28));
   float dk = 1.0 - exp(-max(depth, 0.0) * 0.45);
   vec3 body = mix(shallow, deep, dk) * (uSkyAmb * 0.9 + uLightCol * max(uLightDir.y, 0.0) * 0.35);
@@ -469,6 +469,7 @@ out vec4 oColor;
 uniform mat4 uInvViewRot;   // inverse(proj * viewRotationOnly)
 uniform vec3 uMoonDir;
 uniform float uCloudCover;
+uniform float uUnderwater;
 
 float hash13(vec3 p3) {
   p3 = fract(p3 * 0.1031);
@@ -478,6 +479,8 @@ float hash13(vec3 p3) {
 void main() {
   vec4 w = uInvViewRot * vec4(vNdc, 1.0, 1.0);
   vec3 d = normalize(w.xyz / w.w);
+  // under water the sky is never seen directly: gaps between near and far terrain on deep slopes show the murk
+  if (uUnderwater > 0.5) { oColor = vec4(finalColor(uFogCol), 1.0); return; }
   float y = d.y;
   vec3 hor = fogColorDir(d);
   vec3 col = mix(hor, uZenith, pow(clamp(y, 0.0, 1.0), 0.45));
@@ -592,6 +595,7 @@ void main() {
   if (uUnderwater > 0.0) {
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     vec3 tint = mix(vec3(0.20, 0.55, 0.55), vec3(0.08, 0.28, 0.36), clamp(uDepthBelow / 12.0, 0.0, 1.0));
+    tint = mix(tint, vec3(0.04, 0.14, 0.34), smoothstep(12.0, 80.0, uDepthBelow));  // deep blue further down
     vec3 uw = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
     float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
     uw *= mix(0.55, 1.0, vig);

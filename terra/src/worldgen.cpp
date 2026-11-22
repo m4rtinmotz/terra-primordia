@@ -162,9 +162,7 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
   // ---- coastal profile: sea floor, shallows, beach, low coastal plain (continuous, flat at the shoreline)
   float base;
   if (cont < 0) {
-    float d = -cont;
-    base = WATER_LEVEL - 1.5f - 8.0f * smoothstepf(0.0f, 0.05f, d) - 45.0f * smoothstepf(0.03f, 0.40f, d);
-    base += nHill.fbm(x * 0.002, z * 0.002, 3) * 4.0f * smoothstepf(0.0f, 0.1f, d);  // undulating sea floor
+    base = seabed(x, z, px, pz, -cont, nullptr);
   } else {
     base = WATER_LEVEL - 1.5f + 3.5f * smoothstepf(0.0f, 0.07f, cont);
   }
@@ -314,6 +312,64 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
   if (h > WATER_LEVEL - 2.6f) h = lerpf(h, WATER_LEVEL - 2.6f + detail * 0.4f, channel);
   if (riverOut) *riverOut = std::max(channel, valley * 0.5f);
   return std::min(h, WORLD_MAX_H);
+}
+
+// ------------------------------------------------------------------ sea floor
+// Depth profile from the shore (d = -continentalness): shallows, a continental shelf 10-40 m deep whose width
+// varies, a steeper slope cut by submarine canyons, then an abyssal plain ~180-230 m deep with abyssal hills.
+// Seamounts rise from the deep, some almost to the surface. The shelf carries rocky reefs and outcrops and,
+// between them, sand ripples and larger sand waves. Near the shore (d < 0.03) it is the old profile, so beaches,
+// coasts and sea cliffs are unchanged. reef (optional) returns 0..1 bare rock for the floor colour.
+float WorldGen::seabed(double x, double z, double px, double pz, float d, float* reef) const {
+  float h = WATER_LEVEL - 1.5f - 8.0f * smoothstepf(0.0f, 0.05f, d);
+  float undul = nHill.fbm(x * 0.002, z * 0.002, 3);
+  h += undul * 4.0f * smoothstepf(0.0f, 0.1f, d);  // undulating sea floor
+  // shelf: gently down to ~22-38 m, its outer edge 0.10..0.24 (continentalness units) from the shore
+  float shelfN = nCoast.fbm(x * 0.00035 + 19.0, z * 0.00035 - 7.0, 2);
+  float edge = 0.17f + 0.12f * clampf(shelfN * 1.6f, -0.6f, 0.6f);
+  h -= (12.0f + 10.0f * smoothstepf(-0.3f, 0.3f, undul)) * smoothstepf(0.03f, edge, d);
+  // continental slope down to the abyssal plain
+  float slope = smoothstepf(edge, edge + 0.20f, d);
+  h -= 165.0f * slope;
+  float slopeZone = smoothstepf(edge - 0.05f, edge + 0.02f, d) * (1.0f - smoothstepf(edge + 0.16f, edge + 0.30f, d));
+  // submarine canyons cutting the shelf edge and the slope
+  if (slopeZone > 0.0f) {
+    float cn = std::fabs(nCanyon.fbm(px * 0.0011 + 13.0, pz * 0.0011 - 29.0, 3));
+    float canyon = 1.0f - smoothstepf(0.015f, 0.075f, cn);
+    h -= canyon * canyon * slopeZone * (30.0f + 25.0f * slope);
+  }
+  // abyssal hills
+  float abyss = smoothstepf(edge + 0.10f, edge + 0.30f, d);
+  if (abyss > 0.0f) h += nHill.fbm(x * 0.0011 + 5.0, z * 0.0011 - 9.0, 3) * 22.0f * abyss;
+  // seamounts: broad steep-sided cones off the shelf, a few rising to 6-15 m under the surface
+  float deepK = smoothstepf(edge + 0.02f, edge + 0.14f, d);
+  if (deepK > 0.0f) {
+    float id;
+    float sm = domes(px + 311.0, pz - 177.0, 1100.0f, 404u, 0.30f, id);
+    if (sm > 0.0f) {
+      float top = WATER_LEVEL - 6.0f - 70.0f * id * id;  // summit depth 6 .. ~76 m
+      float cone = top - (1.0f - sm) * 260.0f;
+      h = std::max(h, lerpf(h, cone, deepK));
+    }
+  }
+  // rocky reefs and outcrops on the shelf and the seamount tops; sand ripples and sand waves in between
+  float depth = WATER_LEVEL - h;
+  float shelfK = smoothstepf(3.0f, 8.0f, depth) * (1.0f - smoothstepf(45.0f, 70.0f, depth));
+  float rk = 0.0f;
+  if (shelfK > 0.0f) {
+    float rm = smoothstepf(-0.12f, 0.18f, nPatch.fbm(x * 0.0024 - 3.3, z * 0.0024 + 8.1, 3));
+    float rr = nRidge.ridged(x * 0.011 + 2.2, z * 0.011 - 6.4, 3);
+    rk = rm * shelfK;
+    float knobs = rk > 0.05f ? smoothstepf(0.50f, 0.85f, nDetail.ridged(x * 0.045 + 1.7, z * 0.045 - 2.9, 2)) : 0.0f;
+    h += std::min(rk * (smoothstepf(0.30f, 0.80f, rr) * 7.0f + knobs * 2.5f + 1.0f), std::max(depth - 2.5f, 0.0f));
+    // ripples (~9 m) and sand waves (~70 m) perpendicular to a world-wide current
+    double u = x * duneDirZ - z * duneDirX;
+    float w1 = fractd(u / 9.0 + undul * 1.3), w2 = fractd(u / 70.0 + undul * 0.6);
+    float rip = std::fabs(w1 - 0.5f) * 2.0f, wave = std::fabs(w2 - 0.5f) * 2.0f;
+    h += (1.0f - rk) * shelfK * (rip * rip * 0.45f + smooth01(wave) * 1.4f);
+  }
+  if (reef) *reef = clampf(rk * 1.2f + slopeZone * 0.35f, 0.0f, 1.0f);
+  return h;
 }
 
 // ------------------------------------------------------------------ structures
@@ -492,6 +548,20 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
     vec3 floorCol = lerp(sandCol, vec3(0.30f, 0.30f, 0.26f), smoothstepf(WATER_LEVEL - 2.0f, WATER_LEVEL - 25.0f, h));
     floorCol = lerp(floorCol, vec3(0.33f, 0.29f, 0.21f), w[BI_MARSH] * (1.0f - smoothstepf(0.0f, -0.05f, M.cont)));
     c = lerp(floorCol, rock * 0.8f, rockK * 0.6f);
+    if (M.cont < 0.0f) {  // sea floor: pale shelf sand, dark silt in the deep, encrusted rock on the reefs
+      float depth = WATER_LEVEL - h;
+      vec3 sea = lerp(sandCol * (0.92f + var * 0.12f), vec3(0.24f, 0.25f, 0.24f), smoothstepf(18.0f, 90.0f, depth));
+      float shelfK = smoothstepf(3.0f, 8.0f, depth) * (1.0f - smoothstepf(45.0f, 70.0f, depth));
+      float reefK = shelfK * smoothstepf(-0.12f, 0.18f, nPatch.fbm(x * 0.0024 - 3.3, z * 0.0024 + 8.1, 3));
+      // reef rock crusted with coralline algae: pinkish in warm seas, olive in cool ones, mottled
+      vec3 crust = lerp(vec3(0.30f, 0.34f, 0.20f), vec3(0.50f, 0.32f, 0.36f), smoothstepf(-0.2f, 0.5f, M.temp));
+      vec3 encrusted = lerp(rock * 0.55f, crust, 0.45f + 0.35f * var);
+      sea = lerp(sea, sea * vec3(0.78f, 0.84f, 0.70f), shelfK * smoothstepf(0.0f, 0.5f, var) * 0.6f);  // seagrass / silt patches
+      float rk = clampf(std::max(reefK * (0.55f + 0.45f * smoothstepf(0.05f, 0.25f, slope)), rockK * 0.8f), 0.0f, 1.0f);
+      float k = smoothstepf(0.0f, -0.04f, M.cont) * (1.0f - w[BI_MARSH]);
+      c = lerp(c, lerp(sea, encrusted, rk), k);
+      rockK = lerpf(rockK, rk, k);
+    }
     snow = 0;
   }
   (void)river;

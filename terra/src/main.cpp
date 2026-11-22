@@ -122,6 +122,7 @@ struct Options {
   float flyHeight = 0;
   int biome = -1;
   bool site = false, dive = false, menu = false;
+  float diveDepth = 2.8f;  // --dive [DEPTH]: depth of the feet under the surface (m)
   int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
   int preset = -1;
   int peek = -1;
@@ -232,7 +233,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--biome") o.biome = (int)next(0);
     else if (a == "--site") o.site = true;
     else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
-    else if (a == "--dive") o.dive = true;
+    else if (a == "--dive") { o.dive = true; if (i + 1 < argc && std::isdigit((unsigned char)argv[i + 1][0])) o.diveDepth = (float)next(2.8); }
     else if (a == "--menu") o.menu = true;
     else if (a == "--preset") o.preset = (int)next(2);
     else if (a == "--peek") o.peek = (int)next(0);
@@ -509,7 +510,7 @@ static void renderMap(const WorldGen& g, double cx, double cz, float size, const
           g.biomeWeights(ax, az, w);
           vec3 nn = normalize(vec3((h - hx) / step, 1.0f, (h - hz) / step));
           vec3 c = g.surface(ax, az, nn, h, w, 0).col;
-          if (h < WATER_LEVEL) c = lerp(vec3(0.25f, 0.55f, 0.60f), vec3(0.05f, 0.15f, 0.35f), clampf((WATER_LEVEL - h) / 40.0f, 0, 1));
+          if (h < WATER_LEVEL) c = lerp(vec3(0.25f, 0.55f, 0.60f), vec3(0.05f, 0.15f, 0.35f), std::sqrt(clampf((WATER_LEVEL - h) / 220.0f, 0, 1)));
           float shade = clampf(0.55f + 0.9f * dot(n, normalize(vec3(-0.6f, 0.8f, -0.4f))) - 0.35f, 0.35f, 1.25f);
           if (h >= WATER_LEVEL) c = c * shade;
           uint8_t* p = &rgb[((size_t)y * N + x) * 3];
@@ -923,8 +924,8 @@ int main(int argc, char** argv) {
       float a = i * 0.61f, r = 10.0f + i * 2.0f;
       float x = pl.pos.x + std::cos(a) * r, z = pl.pos.z + std::sin(a) * r;
       float wl = waterL(x, z), g = groundL(x, z);
-      if (wl - g < 2.3f) continue;
-      pl.pos = vec3(x, std::max(g + 0.1f, wl - 1.1f - 1.7f), z);
+      if (wl - g < std::max(2.3f, opt.diveDepth - 0.5f)) continue;
+      pl.pos = vec3(x, std::max(g + 0.1f, wl - 1.1f - opt.diveDepth + 1.1f), z);
       pl.swimming = true;
       break;
     }
@@ -1197,8 +1198,10 @@ int main(int argc, char** argv) {
     }
     if (underwater) {  // murky water: short teal fog, no sky glow
       float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
-      at.fogCol = vec3(0.025f, 0.10f, 0.11f) * bright * std::exp(-depthBelow * 0.06f);
-      at.fogDensity = 1.0f / 24.0f;
+      // darker and bluer with depth, never fully black (the abyss stays readable)
+      vec3 murk = lerp(vec3(0.025f, 0.10f, 0.11f), vec3(0.012f, 0.05f, 0.11f), smoothstepf(6.0f, 60.0f, depthBelow));
+      at.fogCol = murk * bright * (0.12f + 0.88f * std::exp(-depthBelow * 0.05f));
+      at.fogDensity = 1.0f / lerpf(32.0f, 24.0f, smoothstepf(4.0f, 40.0f, depthBelow));  // clearer near the surface
       at.mist = 0;
       at.sunGlow = vec3(0);
     }

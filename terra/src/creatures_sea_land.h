@@ -14,6 +14,8 @@
 struct CMesh;
 
 CMesh buildFish(uint32_t seed);      // ~0.35 m reef fish (x10 mesh), centred on its body axis
+CMesh buildFish2(uint32_t seed);     // second reef fish species, a colour scheme different from buildFish's
+CMesh buildBigFish(uint32_t seed);   // large slender fish (x10 mesh, drawn at scale ~0.4: ~1.5 m)
 CMesh buildPlesio(uint32_t seed);    // ~9 m plesiosaur, body axis at y = 0 (surface swimmer), 4 flippers
 CMesh buildTurtle(uint32_t seed);    // ~3 m giant sea turtle, ground at y = 0 (also used while swimming)
 CMesh buildCrab(uint32_t seed);      // ~0.3 m crab (x10 mesh), ground at y = 0

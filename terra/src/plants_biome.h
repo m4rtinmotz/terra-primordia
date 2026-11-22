@@ -42,6 +42,9 @@ enum PlantId {
   PL_KOPJE,          // savanna: pile of rounded granite boulders ~6 m
   PL_SEAWEED,        // ocean floor: swaying kelp / seaweed fronds ~3 m
   PL_CORAL,          // warm shallow sea floor: colourful coral and sponge cluster ~1.2 m
+  PL_KELP,           // cool shelf: tall kelp stand, ribbons rising 6-11 m
+  PL_SEA_FANS,       // warm reefs: large gorgonian fans ~2 m and whip corals
+  PL_SPONGES,        // shelf and deeper sea floor: barrel sponges ~1 m and anemones
   PL_COUNT
 };
 
@@ -91,6 +94,9 @@ void buildErratic(MeshData& m, Rng& r, int detail);
 void buildKopje(MeshData& m, Rng& r, int detail);
 void buildSeaweed(MeshData& m, Rng& r, int detail);
 void buildCoral(MeshData& m, Rng& r, int detail);
+void buildKelpStand(MeshData& m, Rng& r, int detail);
+void buildSeaFans(MeshData& m, Rng& r, int detail);
+void buildSponges(MeshData& m, Rng& r, int detail);
 
 // Clears `out` and builds plant `plantId` (PlantId) at `detail` (clamped to 0..2).
 // Same (plantId, detail, seed) always gives the same mesh. Shape-defining parameters

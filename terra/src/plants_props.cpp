@@ -1281,3 +1281,180 @@ void buildCoral(MeshData& m, Rng& r, int detail) {
     }
   }
 }
+
+// ---------------------------------------------------------------- tall kelp stand (cool shelves)
+// A holdfast with 4-6 long stipes (6-11 m) rising towards the light, each a twisting ribbon that widens into a
+// long golden-brown blade, with short side blades and a gas float. Long thin ribbons: cheap, but they fill the
+// water column.
+void buildKelpStand(MeshData& m, Rng& r, int detail) {
+  vec3 stipeC(0.30f, 0.25f, 0.11f), bladeC(0.50f, 0.40f, 0.15f), tipC(0.58f, 0.50f, 0.20f), floatC(0.55f, 0.47f, 0.20f);
+  const int NS = 6;
+  struct Stipe { float a, lean, h, amp, ph, freq, k, off, bl[16]; } st[NS];
+  int nAll = r.irange(4, NS);
+  for (int i = 0; i < NS; i++) {
+    st[i] = {r.range(0, 2 * PI), r.range(0.04f, 0.16f), r.range(6.0f, 11.0f), r.range(0.3f, 0.8f), r.range(0, 2 * PI),
+             r.range(0.6f, 1.2f), r.range(0.85f, 1.1f), r.range(0.0f, 0.25f), {}};
+    for (int b = 0; b < 16; b++) st[i].bl[b] = r.range(0.6f, 1.1f);
+  }
+  float holdA = r.range(0, 2 * PI);
+  int ns = std::min(nAll, lodPick(detail, NS, 3, 2));
+  int segs = lodPick(detail, 12, 7, 4);
+  for (int si = 0; si < ns; si++) {
+    const Stipe& S = st[si];
+    vec3 out(std::cos(S.a), 0, std::sin(S.a)), side(-out.z, 0, out.x);
+    vec3 base = out * S.off;
+    auto centre = [&](float t) {
+      return base + out * (S.lean * S.h * t) + side * (S.amp * std::sin(2 * PI * S.freq * t + S.ph) * t) +
+             vec3(0, S.h * t, 0);
+    };
+    uint32_t p0 = 0, p1 = 0;
+    for (int s = 0; s <= segs; s++) {
+      float t = (float)s / segs;
+      vec3 c = centre(t);
+      float th = S.a + PI * 0.5f + t * 2.2f + S.ph;
+      vec3 ac(std::cos(th), 0, std::sin(th));
+      float w = 0.03f + 0.16f * smoothstepf(0.45f, 0.75f, t) * (1.0f - 0.7f * smoothstepf(0.9f, 1.0f, t));
+      if (detail > 0) w *= 1.3f;
+      vec3 n = normalize(cross(ac, vec3(0, 1, 0)) + vec3(0, 0.4f, 0));
+      vec3 cc = lerp(stipeC, lerp(bladeC, tipC, t), smoothstepf(0.3f, 0.6f, t)) * S.k;
+      uint32_t c0 = m.add(c - ac * w, n, cc, t), c1 = m.add(c + ac * w, n, cc, t);
+      if (s > 0) { m.tri(p0, p1, c1); m.tri(p0, c1, c0); }
+      p0 = c0; p1 = c1;
+      // short alternate side blades along the lower two thirds
+      if (detail < 2 && s > 0 && t < 0.7f && (s % 2 == 0)) {
+        float bs = (s & 2) ? 1.0f : -1.0f;
+        vec3 bdir = normalize(ac * bs + vec3(0, 0.9f, 0));
+        float bl = S.bl[s & 15];
+        vec3 tipP = c + bdir * bl;
+        vec3 wv = normalize(cross(bdir, ac)) * 0.09f;
+        m.softTri(c, c + bdir * (bl * 0.5f) + wv, tipP, bladeC * S.k * 0.95f, t, t + 0.05f, t + 0.1f, 0.4f);
+        m.softTri(c, tipP, c + bdir * (bl * 0.5f) - wv, bladeC * S.k * 0.88f, t, t + 0.1f, t + 0.05f, 0.4f);
+      }
+    }
+    if (detail == 0) tetra(m, centre(0.72f), 0.07f, floatC, 0.72f);
+  }
+  if (detail < 2) {  // holdfast: a low tangle of dark root claws
+    for (int i = 0; i < 6; i++) {
+      float a = (float)i / 6 * 2 * PI + holdA;
+      vec3 o(std::cos(a), 0, std::sin(a)), sd(-o.z, 0, o.x);
+      m.flatTri(vec3(0, 0.25f, 0) + sd * 0.05f, vec3(0, 0.25f, 0) - sd * 0.05f, o * 0.35f + vec3(0, -0.05f, 0),
+                stipeC * 0.75f, 0, 0, 0);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- gorgonian garden (warm reefs)
+// Two or three large sea fans (1.1-2.2 m) all facing the same current, plus a few whip corals.
+void buildSeaFans(MeshData& m, Rng& r, int detail) {
+  static const vec3 PAL[5] = {vec3(0.62f, 0.20f, 0.42f), vec3(0.86f, 0.42f, 0.18f), vec3(0.90f, 0.74f, 0.26f),
+                              vec3(0.70f, 0.20f, 0.22f), vec3(0.46f, 0.30f, 0.62f)};
+  float face = r.range(0, 2 * PI);
+  const int NF = 3, NW = 5;
+  struct Fan { vec3 col; float a, pa, pd, R, ht; } fan[NF];
+  for (int i = 0; i < NF; i++) {
+    fan[i].col = PAL[r.irange(0, 4)] * r.range(0.85f, 1.05f);
+    fan[i].a = face + r.range(-0.25f, 0.25f);
+    fan[i].pa = r.range(0, 2 * PI);
+    fan[i].pd = i == 0 ? 0.0f : r.range(0.6f, 1.0f);
+    fan[i].R = (i == 0 ? r.range(1.6f, 2.2f) : r.range(1.1f, 1.6f)) * 0.5f;
+    fan[i].ht = fan[i].R * r.range(1.4f, 1.8f);  // taller than wide
+  }
+  int nAll = r.irange(2, NF);
+  struct Whip { float a, d, h, bend; } wh[NW];
+  for (int i = 0; i < NW; i++) wh[i] = {r.range(0, 2 * PI), r.range(0.3f, 1.1f), r.range(0.7f, 1.4f), r.range(0.1f, 0.35f)};
+  vec3 wc = PAL[r.irange(0, 4)];
+
+  int nf = std::min(nAll, lodPick(detail, NF, 2, 1));
+  for (int fi = 0; fi < nf; fi++) {
+    const Fan& F = fan[fi];
+    vec3 dir(std::cos(F.a), 0, std::sin(F.a));
+    vec3 base(std::cos(F.pa) * F.pd, -0.03f, std::sin(F.pa) * F.pd);
+    int nsec = lodPick(detail, 9, 5, 3), nring = detail == 0 ? 3 : 1;
+    vec3 stalk = base + vec3(0, 0.18f, 0);
+    std::vector<vec3> prev(nsec + 1, stalk);
+    for (int ri = 1; ri <= nring; ri++) {
+      float f = (float)ri / nring;
+      std::vector<vec3> ring(nsec + 1);
+      for (int k = 0; k <= nsec; k++) {
+        float t = (float)k / nsec, ang = lerpf(0.25f, PI - 0.25f, t);
+        float rr = f * (0.85f + 0.15f * std::sin(t * 9.0f + fi * 2.0f));
+        ring[k] = stalk + dir * (std::cos(ang) * F.R * rr) + vec3(0, std::sin(ang) * F.ht * rr, 0);
+      }
+      // each cell is shrunk towards its centre: open gaps make the fan read as a lacy mesh, not a slab
+      const float g = detail == 0 ? 0.78f : 1.0f;
+      auto cell = [&](vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc) {
+        vec3 o = (a + b + c) / 3.0f;
+        m.softTri(o + (a - o) * g, o + (b - o) * g, o + (c - o) * g, col, fa, fb, fc, 0.3f);
+      };
+      for (int k = 0; k < nsec; k++) {
+        vec3 c = F.col * (((k + ri) & 1) ? 0.84f : 1.0f) * (0.8f + 0.2f * f);
+        float fa = 0.25f * (f - 1.0f / nring), fb = 0.25f * f;
+        if (ri == 1) {
+          cell(stalk, ring[k], ring[k + 1], c, 0, fb, fb);
+        } else {
+          cell(prev[k], ring[k], ring[k + 1], c, fa, fb, fb);
+          cell(prev[k], ring[k + 1], prev[k + 1], c * 0.94f, fa, fb, fa);
+        }
+      }
+      prev = ring;
+    }
+    vec3 sd = vec3(-dir.z, 0, dir.x) * 0.04f;
+    m.flatTri(base - sd - dir * 0.04f, base + sd + dir * 0.04f, stalk, F.col * 0.55f, 0, 0, 0);
+  }
+  int nw = lodPick(detail, NW, 3, 0);
+  for (int i = 0; i < nw; i++) {  // whip corals: thin bending rods
+    const Whip& W = wh[i];
+    vec3 b(std::cos(W.a) * W.d, -0.02f, std::sin(W.a) * W.d), o(std::cos(W.a + 1.3f), 0, std::sin(W.a + 1.3f));
+    vec3 mid = b + vec3(0, W.h * 0.55f, 0) + o * (W.bend * 0.3f), tip = b + vec3(0, W.h, 0) + o * W.bend;
+    vec3 s = vec3(-o.z, 0, o.x) * 0.025f;
+    m.softTri(b - s, b + s, mid, wc * 0.85f, 0, 0, 0.15f, 0.2f);
+    m.softTri(mid - s * 0.7f, mid + s * 0.7f, tip, wc, 0.15f, 0.15f, 0.35f, 0.2f);
+  }
+}
+
+// ---------------------------------------------------------------- sponges (shelf and deeper water, any climate)
+// A big barrel sponge (0.6-1.2 m) with a dark open top, two smaller ones and a few sea anemones.
+void buildSponges(MeshData& m, Rng& r, int detail) {
+  static const vec3 PAL[5] = {vec3(0.66f, 0.42f, 0.28f), vec3(0.74f, 0.62f, 0.42f), vec3(0.55f, 0.32f, 0.40f),
+                              vec3(0.80f, 0.68f, 0.30f), vec3(0.78f, 0.76f, 0.68f)};
+  const int NB = 3, NA = 3;
+  struct Barrel { vec3 col, p; float a, h, rad; } br[NB];
+  for (int i = 0; i < NB; i++) {
+    br[i].col = PAL[r.irange(0, 4)] * r.range(0.85f, 1.05f);
+    br[i].a = r.range(0, 2 * PI);
+    float d = i == 0 ? 0.0f : r.range(0.55f, 0.9f);
+    br[i].p = vec3(std::cos(br[i].a) * d, -0.05f, std::sin(br[i].a) * d);
+    br[i].h = i == 0 ? r.range(0.6f, 1.2f) : r.range(0.3f, 0.6f);
+    br[i].rad = br[i].h * r.range(0.45f, 0.6f);
+  }
+  vec3 an = r.uniform() < 0.5f ? vec3(0.85f, 0.45f, 0.55f) : vec3(0.70f, 0.75f, 0.40f);
+  vec3 anP[NA];
+  for (int i = 0; i < NA; i++) {
+    float a = r.range(0, 2 * PI), d = r.range(0.4f, 1.0f);
+    anP[i] = vec3(std::cos(a) * d, 0.02f, std::sin(a) * d);
+  }
+  int nb = lodPick(detail, NB, 2, 1);
+  for (int bi = 0; bi < nb; bi++) {
+    const Barrel& B = br[bi];
+    int S = lodPick(detail, 9, 6, 5);
+    const int NR = 4;
+    const float prof[NR] = {0.55f, 0.95f, 1.0f, 0.82f};  // barrel profile, narrower rim
+    std::vector<vec3> rings[NR];
+    for (int k = 0; k < NR; k++) {
+      float y = B.h * (float)k / (NR - 1);
+      rings[k] = hRing(B.p + vec3(0, y, 0), B.rad * prof[k], B.rad * prof[k], B.a, S,
+                       [&](float az) { return 1.0f + 0.06f * std::sin(az * 5.0f + y * 9.0f); });
+    }
+    for (int k = 0; k + 1 < NR; k++)
+      stitch(m, rings[k], rings[k + 1], [&](int i) { return B.col * (0.82f + 0.12f * (float)((i + k) & 1)); });
+    if (detail < 2) capTop(m, rings[NR - 1], B.p + vec3(0, B.h * 0.45f, 0), [&](int) { return B.col * 0.22f; });
+  }
+  if (detail == 0) {  // sea anemones: short tentacle crowns
+    for (int i = 0; i < NA; i++)
+      for (int t = 0; t < 7; t++) {
+        float ta = (float)t / 7 * 2 * PI + i;
+        vec3 o(std::cos(ta), 0, std::sin(ta)), sd(-o.z, 0, o.x);
+        m.softTri(anP[i] + sd * 0.025f, anP[i] - sd * 0.025f, anP[i] + o * 0.12f + vec3(0, 0.16f, 0), an, 0, 0, 0.3f, 0.3f);
+      }
+  }
+}

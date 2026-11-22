@@ -197,9 +197,12 @@ float blotch(vec3 p, float freq, float ph) {
 }
 
 // ------------------------------------------------------------------ reef fish (x10 mesh)
-void fishB(SBuilder& b, uint32_t seed) {
-  // colour schemes: 0 blue tang, 1 clownfish, 2 silver, 3 butterflyfish, 4 parrotfish
+// variant 0: CR_FISH; 1: CR_FISH2, always a scheme different from CR_FISH's; 2: big slender fish (CR_BIGFISH)
+void fishB(SBuilder& b, uint32_t seed, int variant = 0) {
+  // colour schemes: 0 blue tang, 1 clownfish, 2 silver, 3 butterflyfish, 4 parrotfish, 5 grouper, 6 coelacanth
   int scheme = (int)(hash3u((int32_t)seed, CR_FISH, 0x5eafu) % 5u);  // decorrelated from nearby seeds
+  if (variant == 1) scheme = (scheme + 1 + (int)(hash3u((int32_t)seed, CR_FISH2, 0x77u) % 4u)) % 5;
+  if (variant == 2) scheme = 5 + (int)(hash3u((int32_t)seed, CR_BIGFISH, 0x31u) % 2u);
   vec3 top, belly, fin, tailCol, band(0.96f, 0.95f, 0.92f), dark(0.05f, 0.05f, 0.07f), iris(0.85f, 0.75f, 0.35f);
   switch (scheme) {
     case 0: top = vec3(0.08f, 0.24f, 0.66f); belly = vec3(0.22f, 0.48f, 0.86f); fin = vec3(0.06f, 0.12f, 0.35f);
@@ -210,8 +213,12 @@ void fishB(SBuilder& b, uint32_t seed) {
             tailCol = vec3(0.92f, 0.80f, 0.30f); iris = vec3(0.92f, 0.92f, 0.88f); break;
     case 3: top = vec3(0.98f, 0.82f, 0.14f); belly = vec3(0.98f, 0.94f, 0.70f); fin = vec3(0.98f, 0.78f, 0.10f);
             tailCol = vec3(0.96f, 0.92f, 0.80f); break;
-    default: top = vec3(0.12f, 0.62f, 0.56f); belly = vec3(0.95f, 0.58f, 0.56f); fin = vec3(0.92f, 0.46f, 0.52f);
-             tailCol = vec3(0.20f, 0.70f, 0.62f); iris = vec3(0.95f, 0.62f, 0.30f); break;
+    case 4: top = vec3(0.12f, 0.62f, 0.56f); belly = vec3(0.95f, 0.58f, 0.56f); fin = vec3(0.92f, 0.46f, 0.52f);
+            tailCol = vec3(0.20f, 0.70f, 0.62f); iris = vec3(0.95f, 0.62f, 0.30f); break;
+    case 5: top = vec3(0.32f, 0.30f, 0.22f); belly = vec3(0.62f, 0.58f, 0.46f); fin = vec3(0.30f, 0.27f, 0.20f);
+            tailCol = fin; iris = vec3(0.80f, 0.55f, 0.25f); break;
+    default: top = vec3(0.12f, 0.18f, 0.32f); belly = vec3(0.26f, 0.34f, 0.46f); fin = vec3(0.14f, 0.20f, 0.34f);
+             tailCol = fin; band = vec3(0.86f, 0.88f, 0.84f); iris = vec3(0.55f, 0.80f, 0.70f); break;
   }
   top = b.vary(top, 0.06f);
   belly = b.vary(belly, 0.05f);
@@ -229,6 +236,8 @@ void fishB(SBuilder& b, uint32_t seed) {
       {{0, 0.01f, 0.22f}, 0.25f, 0.67f, 0.58f},  {{0, 0.0f, -0.08f}, 0.22f, 0.58f, 0.52f},
       {{0, 0.0f, -0.55f}, 0.15f, 0.40f, 0.36f},  {{0, 0.0f, -0.88f}, 0.09f, 0.22f, 0.21f},
       {{0, 0.0f, -1.05f}, 0.065f, 0.15f, 0.15f}, {{0, 0.0f, -1.20f}, 0.05f, 0.17f, 0.17f}};
+  if (variant == 2)  // big fish: a slender, torpedo-like body (a bit wider, much less deep)
+    for (Ring& q : R) { q.hu *= 0.58f; q.hd *= 0.58f; q.w *= 1.15f; }
   auto bodyCol = [&](const Face& f) {
     vec3 c = lerp(belly, top, smoothstepf(-0.35f, 0.45f, f.n.y + f.p.y * 0.4f));
     float z = f.p.z;
@@ -248,6 +257,12 @@ void fishB(SBuilder& b, uint32_t seed) {
       case 3:  // black eye band and a false eye spot near the tail
         if (z > 1.30f && z < 1.56f) c = dark;
         if (z > -0.55f && z < -0.08f && f.p.y > 0.18f) c = lerp(c, dark, 0.85f);
+        break;
+      case 5:  // grouper: dark saddles and blotches
+        c = lerp(c, top * 0.55f, 0.6f * blotch(f.p * 2.2f, 1.6f, ph));
+        break;
+      case 6:  // coelacanth: steel blue with irregular pale spots
+        if (blotch(f.p * 4.5f, 3.0f, ph) > 0.72f) c = band * 0.8f;
         break;
       default:  // scale mottling
         c = lerp(c, top * 1.15f, 0.35f * blotch(f.p * 3.0f, 2.0f, ph));
@@ -585,6 +600,22 @@ CMesh buildFish(uint32_t seed) {
   Rng r(seed * 31 + CR_FISH * 1009 + 5);
   SBuilder b{m, r};
   fishB(b, seed);
+  return m;
+}
+
+CMesh buildFish2(uint32_t seed) {
+  CMesh m;
+  Rng r(seed * 31 + CR_FISH2 * 1009 + 5);
+  SBuilder b{m, r};
+  fishB(b, seed, 1);
+  return m;
+}
+
+CMesh buildBigFish(uint32_t seed) {
+  CMesh m;
+  Rng r(seed * 31 + CR_BIGFISH * 1009 + 5);
+  SBuilder b{m, r};
+  fishB(b, seed, 2);
   return m;
 }
 

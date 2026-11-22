@@ -23,5 +23,11 @@ enum CreatureType {
   CR_SAILBACK,   // sail-backed synapsid (Dimetrodon-like) basking in deserts
   CR_IBEX,       // sure-footed mountain goat-antelope (mountains, rocky slopes)
   CR_DUCKBILL,   // crested hadrosaur (forest / jungle / marsh edges), biped-quadruped
+  // --- v3.2: more sea life (meshes in creatures_sea.cpp)
+  CR_FISH2,      // second reef fish species: schools in a colour scheme different from CR_FISH
+  CR_BIGFISH,    // large lone fish (~1.5 m, grouper / coelacanth-like) cruising over shelves and reefs
   CR_COUNT
 };
+// small schooling fish (CR_FISH, CR_FISH2) and every fish-bodied swimmer (+ CR_BIGFISH)
+inline bool schoolFish(int t) { return t == CR_FISH || t == CR_FISH2; }
+inline bool fishBody(int t) { return t == CR_FISH || t == CR_FISH2 || t == CR_BIGFISH; }

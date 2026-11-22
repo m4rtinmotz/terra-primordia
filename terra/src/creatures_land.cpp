@@ -491,11 +491,13 @@ CMesh buildSailback(uint32_t seed) { return buildWith(CR_SAILBACK, seed, buildSa
 CMesh buildIbex(uint32_t seed) { return buildWith(CR_IBEX, seed, buildIbexB); }
 CMesh buildDuckbill(uint32_t seed) { return buildWith(CR_DUCKBILL, seed, buildDuckbillB); }
 
-float creatureMeshUnitNew(int type) { return (type == CR_FISH || type == CR_CRAB) ? 0.1f : 1.0f; }
+float creatureMeshUnitNew(int type) { return (fishBody(type) || type == CR_CRAB) ? 0.1f : 1.0f; }
 
 CMesh buildCreatureNew(int type, uint32_t seed) {
   switch (type) {
     case CR_FISH: return buildFish(seed);
+    case CR_FISH2: return buildFish2(seed);
+    case CR_BIGFISH: return buildBigFish(seed);
     case CR_PLESIO: return buildPlesio(seed);
     case CR_TURTLE: return buildTurtle(seed);
     case CR_CRAB: return buildCrab(seed);

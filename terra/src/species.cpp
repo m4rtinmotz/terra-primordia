@@ -96,7 +96,12 @@ static const PlaceRule RULES[] = {
   {plantSpecies(PL_SEA_STACK),  60.0f, {0.100f, 0.100f, 0.100f, 0.120f, 0.120f, 0.020f, 0.120f, 0.120f, 0.120f},  -14.0f,   -1.0f, 1.00f, 0.60f, 1.30f, PF_SEA_COAST, 0.00f},
   // under water
   {plantSpecies(PL_SEAWEED),    5.0f, {0.250f, 0.250f, 0.000f, 0.300f, 0.050f, 0.100f, 0.000f, 0.300f, 0.200f},  -22.0f,   -1.6f, 0.60f, 0.70f, 1.40f, PF_SAND_OK, 0.05f},
-  {plantSpecies(PL_CORAL),      6.0f, {0.040f, 0.000f, 0.300f, 0.000f, 0.250f, 0.000f, 0.250f, 0.000f, 0.000f},   -9.0f,   -1.3f, 0.50f, 0.70f, 1.40f, PF_SAND_OK, 0.10f},
+  {plantSpecies(PL_CORAL),      6.0f, {0.040f, 0.000f, 0.300f, 0.000f, 0.250f, 0.000f, 0.250f, 0.000f, 0.000f},  -14.0f,   -1.3f, 0.50f, 0.70f, 1.40f, PF_SAND_OK|PF_REEF, 0.10f},
+  {SP_ROCK_A,                  10.0f, {0.150f, 0.150f, 0.150f, 0.150f, 0.150f, 0.050f, 0.150f, 0.150f, 0.150f},  -70.0f,   -3.0f, 1.00f, 0.60f, 1.80f, PF_SAND_OK|PF_REEF, 0.30f},
+  // deeper sea floor: kelp stands on cool shelves, gorgonian gardens on warm reefs, sponges everywhere
+  {plantSpecies(PL_KELP),       7.0f, {0.200f, 0.220f, 0.000f, 0.260f, 0.000f, 0.050f, 0.000f, 0.220f, 0.200f},  -26.0f,   -5.0f, 0.45f, 0.70f, 1.30f, PF_SAND_OK|PF_REEF, 0.10f},
+  {plantSpecies(PL_SEA_FANS),  11.0f, {0.030f, 0.000f, 0.250f, 0.000f, 0.200f, 0.000f, 0.200f, 0.000f, 0.000f},  -40.0f,   -3.0f, 0.70f, 0.70f, 1.40f, PF_SAND_OK|PF_REEF, 0.05f},
+  {plantSpecies(PL_SPONGES),   14.0f, {0.080f, 0.080f, 0.120f, 0.080f, 0.100f, 0.040f, 0.100f, 0.060f, 0.060f},  -90.0f,   -6.0f, 0.80f, 0.70f, 1.40f, PF_SAND_OK|PF_REEF, 0.08f},
 };
 
 const PlaceRule* placeRules(int& count) {
