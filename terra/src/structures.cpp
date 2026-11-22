@@ -3,9 +3,8 @@
 #include <cmath>
 #include <map>
 
-const char* const STRUCTURE_NAMES_FR[ST_COUNT] = {
-  "Ruines", "Cercle de pierres", "Carcasse g\xC3\xA9" "ante", "Campement abandonn\xC3\xA9",
-  "Arbre g\xC3\xA9" "ant", "Grotte", "Mare"};
+const char* const STRUCTURE_NAMES[ST_COUNT] = {
+  "Ruins", "Stone circle", "Giant carcass", "Abandoned camp", "Giant tree", "Cave", "Watering hole"};
 
 namespace {
 

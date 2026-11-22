@@ -7,7 +7,6 @@
 
 class ChunkManager;
 struct ChunkCPU;
-struct HerdSpawn;
 
 // Vertex for animated creatures: part-based skeletal-lite animation in the vertex shader.
 struct CVtx {
@@ -46,13 +45,16 @@ struct Animal {
   bool grazing = false;
   float avoidTimer = 0;
   float fade = 0;
-  vec3 anchor;      // home point (dragonflies, frogs)
+  vec3 anchor;      // home point (dragonflies, frogs); offset inside the school (fish)
+  bool swim = false;  // moves in open water (fish, plesiosaurs, swimming turtles)
+  float dive = 0;     // plesiosaur: >0 while diving
   Rng rng{1};
 };
 
 struct Herd {
-  uint64_t id = 0;   // chunk key ^ spawn index: identifies the deterministic spawn
+  uint64_t id = 0;   // runtime id
   int type = 0;
+  bool swim = false;
   vec3 center;
   vec3 home;      // spawn point (despawn is decided from it, like the activation)
   float timer = 0;
@@ -87,7 +89,10 @@ struct Fauna {
   vec3 playerPos, camFwd{1, 0, 0};
   std::vector<Animal> animals;
   std::vector<Herd> herds;
-  std::unordered_map<uint64_t, int> activeSpawns;  // spawn id -> herd index
+  std::unordered_map<uint64_t, float> siteVisits;  // structure id -> time its animals were last spawned
+  Rng rt{1};          // runtime randomness (animals are NOT part of the deterministic world)
+  uint64_t nextId = 1;
+  float clock = 0;
   std::vector<Bird> birds;
   std::vector<Flock> flocks;
   std::vector<Ptero> pteros;
@@ -105,11 +110,13 @@ struct Fauna {
   void step(float dt, float night);
   float groundH(float x, float z) const;
   float waterH(float x, float z) const;
-  bool validGround(int type, float x, float z) const;
+  bool validGround(int type, float x, float z, bool swim = false) const;
   bool inView(float x, float z, float maxDist) const;
-  void spawnFromChunks();
-  void spawnHerd(const HerdSpawn& hs, const ChunkCPU& c, uint64_t id);
+  void populate();
+  void spawnSiteAnimals();
+  int spawnHerdAt(int type, float x, float z, int count, bool swim);
   void updateAnimal(Animal& a, float dt);
+  void updateSwimmer(Animal& a, float dt);
   void updateFlyer(Animal& a, float dt);
   void manageFlocks();
   void updateBirds(float dt);

@@ -1,5 +1,5 @@
 // Immediate-mode 2D UI: batched colored rects + pixel font text (stb_easy_font with
-// French accents), and the in-game settings menu ("Pause").
+// Latin accents), and the in-game settings menu ("Paused").
 #pragma once
 #include <vector>
 #include "gl.h"

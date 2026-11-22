@@ -31,7 +31,7 @@ CMesh buildCreatureExtra(int type, uint32_t seed);
 // Behaviour hints, same meaning as the CP table in fauna.cpp.
 struct CreatureHint {
   int type;               // CR_*
-  const char* name;       // French display name (UTF-8)
+  const char* name;       // display name (UTF-8)
   float walk, run, flee;  // m/s (flee = player distance that triggers flight, 0 = never flees)
   float strideK;          // phase rate like fauna.cpp: phase += speed * strideK / instanceScale
   float turnRate;         // rad/s

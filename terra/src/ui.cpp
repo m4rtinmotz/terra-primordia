@@ -391,9 +391,9 @@ enum RowId {
 const int kFirstGroup2 = R_FOV;  // rows from here on are separated by a small gap
 
 const char* const kRowLabels[SettingsMenu::ROW_COUNT] = {
-  "Préréglage", "Ombres", "Distance des ombres", "Distance d'affichage", "Densité de la végétation",
-  "Distance de l'herbe", "Anticrénelage", "Synchro verticale", "Champ de vision", "Volume",
-  "Sensibilité de la souris", "Inverser l'axe vertical", "Plein écran", "Afficher les FPS",
+  "Preset", "Shadows", "Shadow distance", "View distance", "Vegetation density",
+  "Grass distance", "Anti-aliasing", "Vertical sync", "Field of view", "Volume",
+  "Mouse sensitivity", "Invert vertical axis", "Fullscreen", "Show FPS",
 };
 
 bool isToggleRow(int r) { return r == R_VSYNC || r == R_INVERTY || r == R_FULLSCREEN || r == R_FPS; }
@@ -417,7 +417,7 @@ float sensStep(float v, int dir) {
 }
 
 void valueText(const Settings& s, int row, char* out, size_t n) {
-  static const char* const shadowNames[5] = {"Désactivées", "Faibles", "Moyennes", "Élevées", "Ultra"};
+  static const char* const shadowNames[5] = {"Off", "Low", "Medium", "High", "Ultra"};
   switch (row) {
     case R_PRESET: std::snprintf(out, n, "%s", presetName(s.preset)); break;
     case R_SHADOWQ: std::snprintf(out, n, "%s", shadowNames[s.shadowQuality < 0 ? 0 : s.shadowQuality > 4 ? 4 : s.shadowQuality]); break;
@@ -425,24 +425,23 @@ void valueText(const Settings& s, int row, char* out, size_t n) {
     case R_VIEWDIST: std::snprintf(out, n, "%d m", (int)std::lround(s.viewDistance)); break;
     case R_VEG: std::snprintf(out, n, "%d %%", (int)std::lround(s.vegDensity * 100.f)); break;
     case R_GRASS:
-      if (s.grassDistance < 0.5f) std::snprintf(out, n, "Désactivée");
+      if (s.grassDistance < 0.5f) std::snprintf(out, n, "Off");
       else std::snprintf(out, n, "%d m", (int)std::lround(s.grassDistance));
       break;
     case R_MSAA:
-      if (s.msaa <= 0) std::snprintf(out, n, "Désactivé");
+      if (s.msaa <= 0) std::snprintf(out, n, "Off");
       else std::snprintf(out, n, "MSAA %dx", kMsaaVals[msaaIndex(s.msaa)]);
       break;
-    case R_VSYNC: std::snprintf(out, n, "%s", s.vsync ? "Oui" : "Non"); break;
+    case R_VSYNC: std::snprintf(out, n, "%s", s.vsync ? "On" : "Off"); break;
     case R_FOV: std::snprintf(out, n, "%d°", (int)std::lround(s.fov)); break;
     case R_VOLUME: std::snprintf(out, n, "%d %%", (int)std::lround(s.volume * 100.f)); break;
     case R_SENS: {
       std::snprintf(out, n, "%.2f", (double)s.mouseSens);
-      for (char* c = out; *c; ++c) if (*c == '.') *c = ',';  // French decimal comma
       break;
     }
-    case R_INVERTY: std::snprintf(out, n, "%s", s.invertY ? "Oui" : "Non"); break;
-    case R_FULLSCREEN: std::snprintf(out, n, "%s", s.fullscreen ? "Oui" : "Non"); break;
-    case R_FPS: std::snprintf(out, n, "%s", s.showFps ? "Oui" : "Non"); break;
+    case R_INVERTY: std::snprintf(out, n, "%s", s.invertY ? "On" : "Off"); break;
+    case R_FULLSCREEN: std::snprintf(out, n, "%s", s.fullscreen ? "On" : "Off"); break;
+    case R_FPS: std::snprintf(out, n, "%s", s.showFps ? "On" : "Off"); break;
     default: out[0] = 0; break;
   }
 }
@@ -585,7 +584,7 @@ unsigned SettingsMenu::stepRow(Settings& s, int row, int dir, bool wrap) {
     case R_FPS: s.showFps = !s.showFps; return CH_MISC;
     default: return 0;
   }
-  // Preset-controlled value changed: the preset becomes "Personnalise" unless the values
+  // Preset-controlled value changed: the preset becomes "Custom" unless the values
   // happen to match a named preset exactly.
   bool same = s.shadowQuality == before.shadowQuality && s.shadowDistance == before.shadowDistance &&
               s.viewDistance == before.viewDistance && s.vegDensity == before.vegDensity &&
@@ -664,7 +663,7 @@ void SettingsMenu::draw(Ui& ui, const Settings& s, int fbw, int fbh, const char*
   ui.rect(L.px + L.pw - line, L.py + line, line, L.ph - 2 * line, kBorder.r, kBorder.g, kBorder.b, kBorder.a);
 
   // Title with a short amber underline.
-  const char* title = "Pause";
+  const char* title = "Paused";
   float tu = Ui::unitFor(L.titleSize);
   float tw = ui.textWidth(title, L.titleSize);
   float ty = L.py + std::floor(26.f * L.s);
@@ -731,7 +730,7 @@ void SettingsMenu::draw(Ui& ui, const Settings& s, int fbw, int fbh, const char*
       ui.rect(x, L.btnY + t, t, L.btnH - 2 * t, kAmber.r, kAmber.g, kAmber.b, 0.9f);
       ui.rect(x + L.btnW - t, L.btnY + t, t, L.btnH - 2 * t, kAmber.r, kAmber.g, kAmber.b, 0.9f);
     }
-    const char* label = b == 0 ? "Reprendre" : "Quitter le jeu";
+    const char* label = b == 0 ? "Resume" : "Quit game";
     float w = ui.textWidth(label, L.textSize);
     ui.text(std::floor(x + (L.btnW - w) * 0.5f), std::floor(L.btnY + (L.btnH - capH) * 0.5f), label, L.textSize,
             kValue.r, kValue.g, kValue.b, 1.f);

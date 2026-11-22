@@ -17,8 +17,8 @@ struct TerrainQuery {
 
 enum StructureType { ST_RUINS, ST_STONE_CIRCLE, ST_CARCASS, ST_CAMP, ST_GIANT_TREE, ST_CAVE, ST_POND, ST_COUNT };
 
-// French display names (UTF-8), e.g. for a debug overlay or a discovery message.
-extern const char* const STRUCTURE_NAMES_FR[ST_COUNT];
+// Display names (UTF-8), shown as a discovery message.
+extern const char* const STRUCTURE_NAMES[ST_COUNT];
 
 struct StructureSite {
   int type;

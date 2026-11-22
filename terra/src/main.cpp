@@ -128,6 +128,9 @@ struct Options {
   bool audio = false;
   // --model plant|species|creature ID: renders one mesh on a neutral stage (asset preview)
   int modelKind = -1, modelId = 0, modelDetail = 0;
+  const char* mapPath = nullptr;  // --map file.bmp SIZE_M: top-down overview of the world, then exit
+  float mapSize = 16000;
+  bool worldHash = false;         // --worldhash: hash of the static content around the start, then exit
   float modelYaw = 35;
 };
 
@@ -195,11 +198,13 @@ static void findStart(const WorldGen& g, double& sx, double& sz) {
   for (int i = 0; i < 4000; i++) {
     float a = i * 0.75f, r = 40.0f + i * 6.0f;
     double x = std::cos(a) * r, z = std::sin(a) * r;
+    Macro m = g.macro(x, z);
+    if (m.cont < 0.12f) continue;  // inland, away from the sea
     float w[BI_COUNT];
-    g.biomeWeights(x, z, w);
-    if (w[BI_MARSH] + w[BI_DESERT] > 0.5f) continue;
+    g.biomeWeightsFrom(m, w);
+    if (w[BI_MARSH] + w[BI_DESERT] + w[BI_MOUNTAIN] > 0.5f) continue;
     float h = g.heightSlow(x, z);
-    if (h < WATER_LEVEL + 1.5f || h > 70.0f) continue;
+    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 60.0f) continue;
     float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);
     if (std::fabs(hx - h) > 1.2f || std::fabs(hz - h) > 1.2f) continue;
     sx = x; sz = z;
@@ -237,6 +242,8 @@ static Options parseArgs(int argc, char** argv) {
       o.modelId = std::atoi(argv[++i]);
     }
     else if (a == "--detail") o.modelDetail = (int)next(0);
+    else if (a == "--map" && i + 1 < argc) { o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
+    else if (a == "--worldhash") o.worldHash = true;
     else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
   return o;
@@ -423,6 +430,96 @@ struct WorldRenderer {
   }
 };
 
+// ============================================================== world tools (--map, --worldhash)
+static bool writeBmp(const char* path, int w, int h, const std::vector<uint8_t>& rgb) {
+  FILE* f = fopen(path, "wb");
+  if (!f) return false;
+  int row = (w * 3 + 3) & ~3, size = 54 + row * h;
+  uint8_t hd[54] = {'B', 'M'};
+  auto put32 = [&](int o, uint32_t v) { for (int k = 0; k < 4; k++) hd[o + k] = (uint8_t)(v >> (8 * k)); };
+  put32(2, size); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
+  hd[26] = 1; hd[28] = 24;
+  fwrite(hd, 1, 54, f);
+  std::vector<uint8_t> line(row, 0);
+  for (int y = h - 1; y >= 0; y--) {
+    for (int x = 0; x < w; x++)
+      for (int k = 0; k < 3; k++) line[x * 3 + k] = rgb[(y * w + x) * 3 + (2 - k)];
+    fwrite(line.data(), 1, row, f);
+  }
+  fclose(f);
+  return true;
+}
+
+// Top-down map centred on (cx, cz): ground colour with hill shading, water in blue tones.
+static void renderMap(const WorldGen& g, double cx, double cz, float size, const char* path) {
+  const int N = 1024;
+  float step = size / N;
+  std::vector<float> hm((size_t)N * N);
+  std::vector<uint8_t> rgb((size_t)N * N * 3);
+  std::vector<std::thread> th;
+  unsigned nt = std::max(1u, std::thread::hardware_concurrency());
+  for (unsigned t = 0; t < nt; t++)
+    th.emplace_back([&, t]() {
+      for (int y = (int)t; y < N; y += (int)nt)
+        for (int x = 0; x < N; x++) hm[(size_t)y * N + x] = g.baseHeight(cx + (x - N / 2) * step, cz + (y - N / 2) * step, nullptr, nullptr);
+    });
+  for (auto& t : th) t.join();
+  th.clear();
+  for (unsigned t = 0; t < nt; t++)
+    th.emplace_back([&, t]() {
+      for (int y = (int)t; y < N; y += (int)nt)
+        for (int x = 0; x < N; x++) {
+          double ax = cx + (x - N / 2) * step, az = cz + (y - N / 2) * step;
+          float h = hm[(size_t)y * N + x];
+          float hx = hm[(size_t)y * N + std::min(x + 1, N - 1)], hz = hm[(size_t)std::min(y + 1, N - 1) * N + x];
+          vec3 n = normalize(vec3(h - hx, step, h - hz));
+          float w[BI_COUNT];
+          g.biomeWeights(ax, az, w);
+          vec3 nn = normalize(vec3((h - hx) / step, 1.0f, (h - hz) / step));
+          vec3 c = g.surface(ax, az, nn, h, w, 0).col;
+          if (h < WATER_LEVEL) c = lerp(vec3(0.25f, 0.55f, 0.60f), vec3(0.05f, 0.15f, 0.35f), clampf((WATER_LEVEL - h) / 40.0f, 0, 1));
+          float shade = clampf(0.55f + 0.9f * dot(n, normalize(vec3(-0.6f, 0.8f, -0.4f))) - 0.35f, 0.35f, 1.25f);
+          if (h >= WATER_LEVEL) c = c * shade;
+          uint8_t* p = &rgb[((size_t)y * N + x) * 3];
+          p[0] = (uint8_t)(clampf(c.x, 0, 1) * 255); p[1] = (uint8_t)(clampf(c.y, 0, 1) * 255); p[2] = (uint8_t)(clampf(c.z, 0, 1) * 255);
+        }
+    });
+  for (auto& t : th) t.join();
+  // red cross at the centre
+  for (int k = -6; k <= 6; k++) {
+    uint8_t* a = &rgb[((size_t)(N / 2) * N + N / 2 + k) * 3];
+    uint8_t* b = &rgb[((size_t)(N / 2 + k) * N + N / 2) * 3];
+    a[0] = b[0] = 255; a[1] = b[1] = a[2] = b[2] = 0;
+  }
+  float mn = 1e9f, mx = -1e9f;
+  int water = 0;
+  for (float h : hm) { mn = std::min(mn, h); mx = std::max(mx, h); water += h < WATER_LEVEL; }
+  logf("map %s: %.0f m wide, height %.1f .. %.1f m, water %.0f%%\n", path, size, mn, mx, 100.0 * water / hm.size());
+  writeBmp(path, N, N, rgb);
+}
+
+// Hash of everything static that the chunks around a point contain (terrain, colours, vegetation, structures).
+static uint64_t worldHash(const WorldGen& g, double x, double z) {
+  uint64_t hsh = 1469598103934665603ull;
+  auto mix = [&](const void* p, size_t n) {
+    const uint8_t* b = (const uint8_t*)p;
+    for (size_t i = 0; i < n; i++) { hsh ^= b[i]; hsh *= 1099511628211ull; }
+  };
+  int64_t c0x = (int64_t)std::floor(x / CHUNK_SIZE), c0z = (int64_t)std::floor(z / CHUNK_SIZE);
+  for (int64_t dz = -2; dz <= 2; dz++)
+    for (int64_t dx = -2; dx <= 2; dx++) {
+      auto c = generateChunk(g, c0x + dx, c0z + dz);
+      mix(c->h.data(), c->h.size() * 4);
+      mix(c->col.data(), c->col.size());
+      mix(c->mat.data(), c->mat.size());
+      mix(c->veg.data(), c->veg.size() * sizeof(VegInstance));
+      mix(c->water.data(), c->water.size() * sizeof(WaterVtx));
+      for (const StructPiece& p : c->structs) mix(p.mesh.v.data(), p.mesh.v.size() * sizeof(Vtx));
+      for (int b = 0; b < NSUBC; b++) mix(c->colliders[b].data(), c->colliders[b].size() * sizeof(Collider));
+    }
+  return hsh;
+}
+
 // ============================================================== asset preview (--model)
 // Renders a single plant / prop / creature mesh twice (3/4 view and side-top view) on a flat stage
 // with a 1.8 m reference pole, then saves a screenshot. Used to check new meshes quickly.
@@ -563,7 +660,24 @@ int main(int argc, char** argv) {
   Options opt = parseArgs(argc, argv);
   bool testMode = opt.screenshot != nullptr;
   if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
-  logf("Terra Primordia v2 - seed %u\n", opt.seed);
+  logf("Terra Primordia v3 - seed %u\n", opt.seed);
+
+  if (opt.mapPath || opt.worldHash) {  // offline world tools: no window needed
+    WorldGen g;
+    g.init(opt.seed);
+    double sx = opt.px, sz = opt.pz;
+    if (!opt.posSet) findStart(g, sx, sz);
+    if (opt.mapPath) renderMap(g, sx, sz, opt.mapSize, opt.mapPath);
+    if (opt.worldHash) {
+      auto t0 = std::chrono::steady_clock::now();
+      uint64_t h = worldHash(g, sx, sz);
+      double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      logf("worldhash seed %u at %.0f %.0f: %016llx (25 chunks in %.0f ms)\n", opt.seed, sx, sz, (unsigned long long)h, ms);
+      printf("%016llx\n", (unsigned long long)h);
+    }
+    if (gLogFile) fclose(gLogFile);
+    return 0;
+  }
 
   Settings S;
   bool settingsLoaded = !testMode && loadSettings(S, SETTINGS_PATH);
@@ -574,7 +688,7 @@ int main(int argc, char** argv) {
   clampSettings(S);
 
   glfwSetErrorCallback(glfwErr);
-  if (!glfwInit()) fatal("Impossible d'initialiser GLFW.");
+  if (!glfwInit()) fatal("Could not initialise GLFW.");
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -591,14 +705,14 @@ int main(int argc, char** argv) {
   }
   if (testMode) glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
   gWin = glfwCreateWindow(ww, wh, "Terra Primordia", nullptr, nullptr);
-  if (!gWin) fatal("Impossible de creer une fenetre OpenGL 3.3.\nVerifiez que les pilotes de la carte graphique sont a jour.");
+  if (!gWin) fatal("Could not create an OpenGL 3.3 window.\nPlease make sure your graphics drivers are up to date.");
   glfwMakeContextCurrent(gWin);
   const char* missing = tpLoadGL(getProc);
-  if (missing[0]) fatal(std::string("Fonction OpenGL manquante : ") + missing);
+  if (missing[0]) fatal(std::string("Missing OpenGL function: ") + missing);
   logf("GL_VENDOR: %s\nGL_RENDERER: %s\nGL_VERSION: %s\n", (const char*)glGetString(GL_VENDOR),
        (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
   if (!settingsLoaded && !testMode && opt.preset < 0) {
-    // first launch: pick a preset that suits the GPU (integrated / software -> Moyen or Faible)
+    // first launch: pick a preset that suits the GPU (integrated / software -> Medium or Low)
     std::string r = (const char*)glGetString(GL_RENDERER);
     std::string v = (const char*)glGetString(GL_VENDOR);
     for (auto& ch : r) ch = (char)std::tolower((unsigned char)ch);
@@ -639,12 +753,12 @@ int main(int argc, char** argv) {
   double startX = opt.px, startZ = opt.pz;
   if (!opt.posSet) findStart(gen, startX, startZ);
   if (opt.biome >= 0 && opt.biome < BI_COUNT) {  // test helper: go to a spot dominated by that biome
-    for (int i = 0; i < 20000; i++) {
+    for (int i = 0; i < 40000; i++) {
       float a = i * 0.61f, r = 100.0f + i * 9.0f;
       double x = startX + std::cos(a) * r, z = startZ + std::sin(a) * r;
       float w[BI_COUNT];
       gen.biomeWeights(x, z, w);
-      if (w[opt.biome] < 0.85f) continue;
+      if (w[opt.biome] < 0.85f || gen.continent(x, z) < 0.3f) continue;
       if (gen.heightSlow(x, z) < WATER_LEVEL + 1.0f) continue;
       startX = x; startZ = z;
       break;
@@ -666,7 +780,7 @@ int main(int argc, char** argv) {
       float back = site.radius + 14.0f;
       startX = site.x - back * 0.7;
       startZ = site.z - back * 0.7;
-      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES_FR[site.type], site.x, site.z);
+      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES[site.type], site.x, site.z);
     }
   }
   double originX = std::floor(startX / REBASE_STEP) * REBASE_STEP, originZ = std::floor(startZ / REBASE_STEP) * REBASE_STEP;
@@ -733,10 +847,10 @@ int main(int argc, char** argv) {
         ui.text((fw - ui.textWidth(title, ts)) * 0.5f, fh * 0.40f, title, ts, 0.95f, 0.93f, 0.85f, 1);
         char buf[160];
         int dots = (lf / 10) % 4;
-        snprintf(buf, sizeof buf, "Naissance du monde%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
+        snprintf(buf, sizeof buf, "A world is being born%s", dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...");
         float bs = 24 * sc;
-        ui.text((fw - ui.textWidth("Naissance du monde...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
-        snprintf(buf, sizeof buf, "graine %u", opt.seed);
+        ui.text((fw - ui.textWidth("A world is being born...", bs)) * 0.5f, fh * 0.52f, buf, bs, 0.85f, 0.88f, 0.80f, 0.9f);
+        snprintf(buf, sizeof buf, "seed %u", opt.seed);
         ui.text((fw - ui.textWidth(buf, 16 * sc)) * 0.5f, fh * 0.58f, buf, 16 * sc, 0.8f, 0.8f, 0.75f, 0.6f);
         ui.end();
         glfwSwapBuffers(gWin);
@@ -936,7 +1050,7 @@ int main(int argc, char** argv) {
         pl.vel = lerp(pl.vel, target, std::min(1.0f, dt * 5.0f));
         pl.pos += pl.vel * dt;
         pl.pos.y = std::max(pl.pos.y, std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL - 1.0f) + 0.3f);
-        pl.pos.y = std::min(pl.pos.y, 600.0f);
+        pl.pos.y = std::min(pl.pos.y, WORLD_MAX_H + 600.0f);
         pl.onGround = false;
         pl.swimming = false;
       } else {
@@ -1237,7 +1351,7 @@ int main(int argc, char** argv) {
         candTime += dt;
         if (dom != shownBiome && (candTime > 3.0f || shownBiome < 0)) {
           shownBiome = dom;
-          noteText = BIOME_NAMES_FR[dom];
+          noteText = BIOME_NAMES[dom];
           noteTime = (float)simTime;
         }
       }
@@ -1247,7 +1361,7 @@ int main(int argc, char** argv) {
         uint64_t sid = chunkKey((int64_t)std::floor(ns->x), (int64_t)std::floor(ns->z));
         if (dd < ns->radius * 0.8 + 10.0 && !seenSites.count(sid)) {
           seenSites.insert(sid);
-          noteText = STRUCTURE_NAMES_FR[ns->type];
+          noteText = STRUCTURE_NAMES[ns->type];
           noteTime = (float)simTime;
         }
       }
@@ -1267,8 +1381,8 @@ int main(int argc, char** argv) {
       }
       if (helpTimer > 0 && !paused) {
         float a = std::min(1.0f, helpTimer / 2.0f) * 0.8f;
-        const char* h1 = "\xC3\x89" "chap : pause et r\xC3\xA9glages   \xC2\xB7   ZQSD + souris : marcher   \xC2\xB7   Maj : courir";
-        const char* h2 = "Espace : sauter / remonter   \xC2\xB7   C : plonger   \xC2\xB7   F : vol libre   \xC2\xB7   T : avancer le temps";
+        const char* h1 = "Esc: pause and settings   \xC2\xB7   WASD + mouse: walk   \xC2\xB7   Shift: run";
+        const char* h2 = "Space: jump / swim up   \xC2\xB7   C: dive   \xC2\xB7   F: free flight   \xC2\xB7   T: speed up time";
         float ts = 17 * sc;
         ui.text((fbw - ui.textWidth(h1, ts)) * 0.5f, 30 * sc, h1, ts, 0.95f, 0.95f, 0.9f, a);
         ui.text((fbw - ui.textWidth(h2, ts)) * 0.5f, 56 * sc, h2, ts, 0.95f, 0.95f, 0.9f, a);
@@ -1284,7 +1398,7 @@ int main(int argc, char** argv) {
         int domNow = 0;
         for (int b = 1; b < BI_COUNT; b++)
           if (bw[b] > bw[domNow]) domNow = b;
-        snprintf(footer, sizeof footer, "Graine %u   \xC2\xB7   %02dh%02d   \xC2\xB7   %s", opt.seed, hh, mm, BIOME_NAMES_FR[domNow]);
+        snprintf(footer, sizeof footer, "Seed %u   \xC2\xB7   %02d:%02d   \xC2\xB7   %s", opt.seed, hh, mm, BIOME_NAMES[domNow]);
         menu.draw(ui, S, fbw, fbh, footer);
       }
       ui.end();
@@ -1328,7 +1442,7 @@ int main(int argc, char** argv) {
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
-           BIOME_NAMES_FR[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
+           BIOME_NAMES[shownBiome < 0 ? 0 : shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),
            underwater ? 1 : 0);
       logf("glGetError: 0x%x\n", glGetError());
       break;

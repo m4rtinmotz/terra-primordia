@@ -18,3 +18,6 @@ terra_primordia_log.txt
 terra_primordia_settings.ini
 capture_*.bmp
 *.bmp
+
+# Claude Code local state (agent worktrees)
+.claude/

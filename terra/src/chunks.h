@@ -33,13 +33,6 @@ static const float BG_STEP = 8.0f;
 
 struct SubRange { int start = 0, count = 0; float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0}; };
 struct Collider { float x, z, r, rank; };           // chunk-local; rank < 0: always solid
-static const int HERD_MAX = 12;
-// Deterministic starting animals: member positions are resolved during chunk generation
-// (pure functions of the seed and coordinates), so every client sees the same layout.
-struct HerdSpawn {
-  int type; float x, z; int count; uint32_t seed;
-  float mx[HERD_MAX], mz[HERD_MAX], myaw[HERD_MAX], mscale[HERD_MAX], mtint[HERD_MAX];  // chunk-local
-};
 
 struct StructPiece {
   StructureSite site;
@@ -52,6 +45,9 @@ struct ChunkCPU {
   double ox = 0, oz = 0;            // absolute origin of the chunk
   std::vector<float> h;             // CV*CV final heights
   std::vector<uint8_t> col;         // CV*CV*3 ground colours
+  std::vector<uint8_t> mat;         // CV*CV*3 surface masks: rock, snow, sand (0..255)
+  float temp = 0;                   // climate temperature at the chunk centre (tree line, snow line)
+  float cont = 0;                   // continentalness at the chunk centre
   std::vector<float> biome;         // BG*BG*BI_COUNT
   float minH = 0, maxH = 0;
   std::vector<TerrainVtx> tverts;
@@ -63,12 +59,13 @@ struct ChunkCPU {
   std::vector<Collider> scolliders;   // structure colliders (may extend past the chunk)
   std::vector<StructPiece> structs;   // structures whose centre lies in this chunk
   std::vector<StructureSite> sites;   // structures overlapping this chunk
-  std::vector<HerdSpawn> spawns;      // deterministic starting animals of this chunk
+  std::vector<StructSpawn> siteSpawns;  // animal hints of the structures centred here (chunk-local; runtime decides)
 
   float heightAt(float lx, float lz) const;
   vec3 normalAt(float lx, float lz) const;
   void biomeAt(float lx, float lz, float* w) const;
   vec3 colorAt(float lx, float lz) const;
+  float matAt(float lx, float lz, int k) const;  // k: 0 rock, 1 snow, 2 sand -> 0..1 (nearest vertex)
 };
 
 struct GrassCPU {
@@ -122,7 +119,8 @@ class ChunkManager {
   float height(double x, double z) const;   // final terrain height (chunk data, or slow fallback)
   vec3 normal(double x, double z) const;
   void biome(double x, double z, float* w) const;
-  float waterLevelAt(double x, double z) const;   // surface y of the water body at (x,z), or -1e9 if none
+  float waterLevelAt(double x, double z) const;
+  float material(double x, double z, int k) const;  // surface mask (0 rock, 1 snow, 2 sand), 0 if not loaded   // surface y of the water body at (x,z), or -1e9 if none
   void resolveCollision(double& x, double& z, float radius) const;
   float clearance(double x, double z, float maxR) const;
   const StructureSite* nearestSite(double x, double z, float maxDist) const;

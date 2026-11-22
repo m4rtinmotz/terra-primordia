@@ -9,9 +9,9 @@ namespace {
 struct PresetValues { int shadowQuality; float shadowDistance, viewDistance, vegDensity, grassDistance; int msaa; };
 
 const PresetValues kPresets[PRESET_COUNT] = {
-  {1, 70.f, 550.f, 0.5f, 30.f, 0},   // Faible
-  {2, 120.f, 800.f, 0.75f, 45.f, 2}, // Moyen
-  {3, 160.f, 1100.f, 1.0f, 65.f, 4}, // Eleve
+  {1, 70.f, 550.f, 0.5f, 30.f, 0},   // Low
+  {2, 120.f, 800.f, 0.75f, 45.f, 2}, // Medium
+  {3, 160.f, 1100.f, 1.0f, 65.f, 4}, // High
   {4, 280.f, 1600.f, 1.0f, 90.f, 8}, // Ultra
 };
 
@@ -95,7 +95,7 @@ void clampSettings(Settings& s) {
 }
 
 const char* presetName(int preset) {
-  static const char* const names[] = {"Faible", "Moyen", "Élevé", "Ultra", "Personnalisé"};
+  static const char* const names[] = {"Low", "Medium", "High", "Ultra", "Custom"};
   return names[clampi(preset, 0, 4)];
 }
 

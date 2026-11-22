@@ -2,7 +2,7 @@
 #pragma once
 
 struct Settings {
-  int preset = 2;              // 0 Faible, 1 Moyen, 2 Eleve, 3 Ultra, 4 Personnalise
+  int preset = 2;              // 0 Low, 1 Medium, 2 High, 3 Ultra, 4 Custom
   int shadowQuality = 3;       // 0 off, 1 low, 2 medium, 3 high, 4 ultra
   float shadowDistance = 160;  // m, 40..400
   float viewDistance = 1100;   // m, 300..2000
@@ -30,7 +30,7 @@ int matchPreset(const Settings& s);
 // Clamps every field to its valid range (msaa snapped to 0/2/4/8, NaN -> default).
 void clampSettings(Settings& s);
 
-// French display name of a preset (0..4). UTF-8.
+// Display name of a preset (0..4). UTF-8.
 const char* presetName(int preset);
 
 // Simple "key=value" text file. Unknown keys, garbage lines, '#' comments are ignored;
