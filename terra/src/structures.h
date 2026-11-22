@@ -1,7 +1,8 @@
 #pragma once
 // Rare discoverable landmarks: abandoned human traces (ruins, stone circles, camps, dolmens, cairns,
-// an overgrown temple, sunken ruins) and natural ones (carcasses, giant trees, caves, ponds, rock arches,
-// oases). Placement is fully deterministic from (worldSeed, region coordinates) and the BASE terrain.
+// an overgrown temple, sunken ruins, fishing camps, mammoth-bone huts, painted rock shelters, stilt huts,
+// jungle shrines, stone corrals, watchtowers) and natural ones (carcasses, giant trees, caves, ponds,
+// rock arches, oases). Placement is fully deterministic from (worldSeed, region coordinates) and the BASE terrain.
 #include <cstdint>
 #include <vector>
 #include "meshes.h"  // Vtx, MeshData
@@ -30,8 +31,22 @@ enum StructureType {
   ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (mountains, tundra, taiga)
   ST_SUNKEN_RUINS,  // half-submerged columns in shallow water (marsh, coastal lagoons)
   ST_DOLMEN,        // megalithic dolmen with a menhir alignment (plains, forest)
+  ST_FISH_CAMP,     // fishing camp on a shore: drying racks, beached dugouts, a stake fish trap (any coast)
+  ST_BONE_HUTS,     // mammoth-bone huts, some collapsed (tundra, taiga)
+  ST_ROCK_SHELTER,  // rock overhang with ochre paintings and a cold hearth (savanna, desert, mountains)
+  ST_STILT_HUTS,    // huts on stilts over shallow water, walkways, one collapsed (marsh)
+  ST_SHRINE,        // overgrown stone platform with a carved head and stelae (jungle)
+  ST_CORRAL,        // herders' dry-stone corral with a ruined round hut (plains, savanna)
+  ST_WATCHTOWER,    // collapsed wooden watchtower inside a broken palisade (taiga, forest)
   ST_COUNT
 };
+
+// Hook for later (roguelike / multiplayer): a human site could be lived in again. The static world only
+// ever generates SS_ABANDONED; another state would come from runtime or server data layered on top of the
+// site (keyed by its region), never from world generation. No gameplay uses it yet.
+enum SiteState { SS_ABANDONED, SS_ACTIVE, SS_HOSTILE };
+// True for types built by people that could host such a state (camps, huts, shelters, towers...).
+bool structureIsSettlement(int type);
 
 // Display names (UTF-8), shown as a discovery message.
 extern const char* const STRUCTURE_NAMES[ST_COUNT];
@@ -46,6 +61,7 @@ struct StructureSite {
   uint32_t seed;
   float waterY;     // local water disc (ponds, oases)
   float waterR;     // waterR = 0 if none
+  uint8_t state;    // SiteState; always SS_ABANDONED from world generation (see the hook above)
 };
 
 static const double STRUCT_REGION = 480.0;  // world is divided into square regions; at most one site per region

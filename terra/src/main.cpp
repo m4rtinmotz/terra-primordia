@@ -123,6 +123,8 @@ struct Options {
   int biome = -1;
   bool site = false, dive = false, menu = false;
   int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
+  int siteNth = 0;    // --siten K: pick the K-th nearest matching site instead of the nearest
+  float siteView = 0;  // --siteview D: viewing distance from the site centre (m)
   int preset = -1;
   int peek = -1;
   float fov = 0;
@@ -132,6 +134,7 @@ struct Options {
   const char* mapPath = nullptr;  // --map file.bmp SIZE_M: top-down overview of the world, then exit
   float mapSize = 16000;
   bool worldHash = false;         // --worldhash: hash of the static content around the start, then exit
+  int siteStats = 0;              // --sitestats R: site counts / spacing / mesh cost over (2R+1)^2 regions, then exit
   float modelYaw = 35;
 };
 
@@ -232,6 +235,8 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--biome") o.biome = (int)next(0);
     else if (a == "--site") o.site = true;
     else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
+    else if (a == "--siten") o.siteNth = (int)next(0);
+    else if (a == "--siteview") o.siteView = (float)next(0);
     else if (a == "--dive") o.dive = true;
     else if (a == "--menu") o.menu = true;
     else if (a == "--preset") o.preset = (int)next(2);
@@ -246,6 +251,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--detail") o.modelDetail = (int)next(0);
     else if (a == "--map" && i + 1 < argc) { o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
     else if (a == "--worldhash") o.worldHash = true;
+    else if (a == "--sitestats") o.siteStats = (int)next(40);
     else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
   return o;
@@ -552,6 +558,60 @@ static uint64_t worldHash(const WorldGen& g, double x, double z) {
   return hsh;
 }
 
+// Structure statistics around a point: how often each type appears, how far apart sites are, mesh cost.
+static void siteStats(const WorldGen& g, double x, double z, int R) {
+  int64_t rx0 = structRegionOf(x), rz0 = structRegionOf(z);
+  std::vector<StructureSite> all;
+  int cnt[ST_COUNT] = {}, land = 0;
+  for (int64_t rz = rz0 - R; rz <= rz0 + R; rz++)
+    for (int64_t rx = rx0 - R; rx <= rx0 + R; rx++) {
+      double cx = ((double)rx + 0.5) * STRUCT_REGION, cz = ((double)rz + 0.5) * STRUCT_REGION;
+      if (g.baseHeight(cx, cz, nullptr, nullptr) > WATER_LEVEL) land++;
+      StructureSite s;
+      if (!g.siteForRegion(rx, rz, s)) continue;
+      cnt[s.type]++;
+      all.push_back(s);
+    }
+  int n = (2 * R + 1) * (2 * R + 1);
+  logf("sitestats: %d regions (%d with land centre), %zu sites = 1 per %.1f km2 of land\n", n, land, all.size(),
+       all.empty() ? 0.0 : land * STRUCT_REGION * STRUCT_REGION * 1e-6 / all.size());
+  double sumNN = 0, minNN = 1e30;
+  for (size_t i = 0; i < all.size(); i++) {
+    double best = 1e30;
+    for (size_t j = 0; j < all.size(); j++) {
+      if (i == j) continue;
+      double d = std::hypot(all[i].x - all[j].x, all[i].z - all[j].z);
+      best = std::min(best, d);
+    }
+    sumNN += best;
+    minNN = std::min(minNN, best);
+  }
+  if (all.size() > 1) logf("  nearest-neighbour distance: mean %.0f m, min %.0f m\n", sumNN / all.size(), minNN);
+  TerrainQuery q = g.query();
+  for (int t = 0; t < ST_COUNT; t++) {
+    if (!cnt[t]) { logf("  %-22s %4d\n", STRUCTURE_NAMES[t], 0); continue; }
+    size_t tris = 0, verts = 0, k = 0;
+    double ms = 0;
+    const StructureSite* ex = nullptr;
+    for (const StructureSite& s : all) {
+      if (s.type != t) continue;
+      if (!ex) ex = &s;
+      if (k++ >= 8) continue;
+      MeshData m;
+      std::vector<StructCollider> c;
+      std::vector<StructSpawn> sp;
+      auto t0 = std::chrono::steady_clock::now();
+      buildStructure(s, q, m, c, sp);
+      ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      tris += m.idx.size() / 3;
+      verts += m.v.size();
+    }
+    size_t nb = std::min<size_t>(k, 8);
+    logf("  %-22s %4d  avg %5zu tris %5zu verts %5.2f ms   e.g. --pos %.0f %.0f\n", STRUCTURE_NAMES[t], cnt[t], tris / nb,
+         verts / nb, ms / nb, ex->x, ex->z);
+  }
+}
+
 // ============================================================== asset preview (--model)
 // Renders a single plant / prop / creature mesh twice (3/4 view and side-top view) on a flat stage
 // with a 1.8 m reference pole, then saves a screenshot. Used to check new meshes quickly.
@@ -694,12 +754,13 @@ int main(int argc, char** argv) {
   if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
   logf("Terra Primordia v%s - seed %u\n", TERRA_VERSION, opt.seed);
 
-  if (opt.mapPath || opt.worldHash) {  // offline world tools: no window needed
+  if (opt.mapPath || opt.worldHash || opt.siteStats) {  // offline world tools: no window needed
     WorldGen g;
     g.init(opt.seed);
     double sx = opt.px, sz = opt.pz;
     if (!opt.posSet) findStart(g, sx, sz);
     if (opt.mapPath) renderMap(g, sx, sz, opt.mapSize, opt.mapPath);
+    if (opt.siteStats) siteStats(g, sx, sz, opt.siteStats);
     if (opt.worldHash) {
       auto t0 = std::chrono::steady_clock::now();
       uint64_t h = worldHash(g, sx, sz);
@@ -798,8 +859,8 @@ int main(int argc, char** argv) {
   }
   bool hasSite = false;
   StructureSite site{};
-  if (opt.site) {  // test helper: nearest structure
-    double best = 1e30;
+  if (opt.site) {  // test helper: nearest structure (--siten K: K-th nearest of that type)
+    std::vector<std::pair<double, StructureSite>> found;
     int64_t rx0 = structRegionOf(startX), rz0 = structRegionOf(startZ);
     int RR = opt.siteType >= 0 ? 30 : 6;
     for (int64_t rz = rz0 - RR; rz <= rz0 + RR; rz++)
@@ -808,12 +869,26 @@ int main(int argc, char** argv) {
         if (!gen.siteForRegion(rx, rz, s)) continue;
         if (opt.siteType >= 0 && s.type != opt.siteType) continue;
         double d = (s.x - startX) * (s.x - startX) + (s.z - startZ) * (s.z - startZ);
-        if (d < best) { best = d; site = s; hasSite = true; }
+        found.push_back({d, s});
       }
-    if (hasSite) {
-      float back = site.radius + 14.0f;
-      startX = site.x - back * 0.7;
-      startZ = site.z - back * 0.7;
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (!found.empty()) {
+      site = found[std::min<size_t>((size_t)std::max(0, opt.siteNth), found.size() - 1)].second;
+      hasSite = true;
+      // viewpoint: dry ground about level with the site, from its front (local +Z) three-quarter side first
+      float a0 = std::atan2(std::cos(site.rot), -std::sin(site.rot)) + 0.5f;
+      float back = opt.siteView > 0 ? opt.siteView : site.radius * 0.8f + 10.0f;
+      double bx = site.x - back * 0.7071, bz = site.z - back * 0.7071;
+      float bestCost = 1e30f;
+      for (int k = 0; k < 16; k++) {
+        float a = a0 + ((k & 1) ? -1.0f : 1.0f) * (float)((k + 1) / 2) * 0.3926991f;
+        double x = site.x + std::cos(a) * back, z = site.z + std::sin(a) * back;
+        float h = gen.baseHeight(x, z, nullptr, nullptr);
+        float cost = std::fabs(h - site.y) + (h < WATER_LEVEL + 0.5f ? 100.0f : 0.0f) + k * 0.05f;
+        if (cost < bestCost) { bestCost = cost; bx = x; bz = z; }
+      }
+      startX = bx;
+      startZ = bz;
       logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES[site.type], site.x, site.z);
     }
   }
@@ -916,7 +991,7 @@ int main(int argc, char** argv) {
   if (hasSite) {
     vec3 to((float)(site.x - originX) - pl.pos.x, 0, (float)(site.z - originZ) - pl.pos.z);
     pl.yaw = std::atan2(to.z, to.x);
-    pl.pitch = -0.12f;
+    pl.pitch = -0.12f - (opt.flyStart ? std::atan2(opt.flyHeight, length(to) + 1.0f) : 0.0f);
   }
   if (opt.dive) {  // test helper: nearest deep water, 2.5 m under the surface
     for (int i = 0; i < 6000; i++) {

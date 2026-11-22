@@ -326,7 +326,26 @@ TerrainQuery WorldGen::query() const {
   return q;
 }
 
+// A region keeps its candidate site only if no neighbouring region's candidate is closer than
+// SITE_MIN_SPACING with a higher priority (pure function of the candidates: no recursion, deterministic).
 bool WorldGen::siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const {
+  const double SITE_MIN_SPACING = 300.0;
+  if (!rawSiteForRegion(rx, rz, s)) return false;
+  uint32_t pr = hash3u((int32_t)rx, (int32_t)rz, seed ^ 0x6A09E667u);
+  for (int dz = -1; dz <= 1; dz++)
+    for (int dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      StructureSite o;
+      if (!rawSiteForRegion(rx + dx, rz + dz, o)) continue;
+      double ddx = o.x - s.x, ddz = o.z - s.z;
+      if (ddx * ddx + ddz * ddz >= SITE_MIN_SPACING * SITE_MIN_SPACING) continue;
+      uint32_t po = hash3u((int32_t)(rx + dx), (int32_t)(rz + dz), seed ^ 0x6A09E667u);
+      if (po > pr || (po == pr && (dz > 0 || (dz == 0 && dx > 0)))) return false;
+    }
+  return true;
+}
+
+bool WorldGen::rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const {
   uint64_t key = ((uint64_t)(uint32_t)rx) | ((uint64_t)(uint32_t)rz << 32);
   {
     std::lock_guard<std::mutex> lk(siteMutex);

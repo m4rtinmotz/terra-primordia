@@ -85,6 +85,7 @@ struct WorldGen {
   float continentRaw(double x, double z) const;
   static float rangeLift(float belt) { return 0.42f * smoothstepf(0.10f, 0.70f, belt); }
   float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0008, pz * 0.0008, 3)); }
+  bool rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;  // before the spacing rule
   mutable std::mutex siteMutex;
   mutable std::unordered_map<uint64_t, std::pair<bool, StructureSite>> siteCache;
 };
