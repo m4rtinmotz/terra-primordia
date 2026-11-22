@@ -12,8 +12,11 @@ uniform vec3 uFogCol;       // horizon color
 uniform vec3 uZenith;
 uniform vec3 uSunDir;
 uniform vec3 uSunGlow;
-uniform float uFogDensity;
+uniform float uFogDensity;   // haze extinction at sea level (1/m); under water: 1 / murk distance
+uniform float uFogHeight;    // haze scale height (m); 0 = plain distance fog (under water)
+uniform float uFogEnd;       // horizontal distance where the drawn world ends (fully hazed there); 0 = none
 uniform float uMist;
+uniform float uHaze;         // dense near haze (jungle interior), applied in full even on summits
 uniform float uExposure;
 uniform float uNight;
 uniform vec3 uOffset;        // chunk origin relative to the render origin
@@ -29,6 +32,7 @@ uniform int uPcf;            // filter radius in texels (1 = 3x3, 2 = 5x5)
 uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
 uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
+uniform float uFarOuter;     // >0: discard fragments farther than this (where the next, coarser level takes over)
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -52,6 +56,10 @@ float vnoiseP(vec2 p, float period) {
   return mix(mix(hash12(i0), hash12(vec2(i1.x, i0.y)), u.x),
              mix(hash12(vec2(i0.x, i1.y)), hash12(i1), u.x), u.y);
 }
+// value noise with 'n' cycles per 4096 m: continuous where p wraps (p = position mod 4096)
+float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
+// octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
+float lodK(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
 float fbm2(vec2 p) {
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
@@ -62,13 +70,27 @@ vec3 fogColorDir(vec3 d) {
   float s = max(dot(d, uSunDir), 0.0);
   return uFogCol + uSunGlow * (pow(s, 8.0) * 0.6 + pow(s, 48.0) * 0.4);
 }
+// Haze between the camera and wp: exponential height fog integrated along the ray (the air thins with
+// altitude, so summits and the view from them stay clear), faded completely where the world ends.
+float hazeAmount(vec3 wp) {
+  vec3 dv = wp - uCamPos;
+  float dist = length(dv);
+  if (uFogHeight <= 0.0) return 1.0 - exp(-pow(dist * uFogDensity, 1.7));
+  float a = 1.0 / uFogHeight;
+  float y0 = max(uCamPos.y - 10.0, 0.0), y1 = max(wp.y - 10.0, 0.0);
+  float dy = y1 - y0;
+  float e0 = exp(-y0 * a);
+  float g = abs(dy) > 1.0 ? (e0 - exp(-y1 * a)) / (dy * a) : e0;
+  float f = 1.0 - exp(-uFogDensity * dist * g);
+  if (uFogEnd > 0.0) f = max(f, smoothstep(uFogEnd * 0.70, uFogEnd, length(dv.xz)));
+  return f;
+}
 vec3 applyFog(vec3 c, vec3 wp) {
   vec3 dv = wp - uCamPos;
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
-  float f = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
-  // high summits rise above the thickest haze (seen from below them)
-  f *= 1.0 - 0.45 * smoothstep(60.0, 380.0, wp.y - max(uCamPos.y, 0.0) * 0.5) * smoothstep(300.0, 1500.0, dist);
+  float f = hazeAmount(wp);
+  f = max(f, 1.0 - exp(-pow(length(dv) * uHaze, 1.7)));  // jungle interior haze (near, humid)
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
@@ -126,18 +148,18 @@ vec3 finalColor(vec3 c) {
 // ------------------------------------------------------------------ terrain
 [[maybe_unused]] static const char* SH_TERRAIN_VS = R"GLSL(
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover
+layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover (> 0) or sand (< 0)
 layout(location = 2) in vec4 aCol;   // rgb albedo, a bare rock
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out vec3 vNrm;
 out vec3 vCol;
-out vec2 vMat;                       // rock, snow
+out vec3 vMat;                       // rock, snow, sand
 void main() {
   vWPos = aPos + uOffset;
   vNrm = aNrm.xyz;
   vCol = toLinear(aCol.rgb);
-  vMat = vec2(aCol.a, aNrm.w);
+  vMat = vec3(aCol.a, max(aNrm.w, 0.0), max(-aNrm.w, 0.0));
   gl_Position = uViewProj * vec4(vWPos, 1.0);
 }
 )GLSL";
@@ -146,7 +168,7 @@ void main() {
 in vec3 vWPos;
 in vec3 vNrm;
 in vec3 vCol;
-in vec2 vMat;
+in vec3 vMat;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
@@ -155,26 +177,61 @@ void main() {
   oColor = vec4(1.0);
 #else
   if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
+  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
-  float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0);
-  float d1 = vnoiseP(np * 0.5, 32768.0);
-  float d2 = vnoiseP(np * 2.0, 131072.0);
-  float d3 = vnoiseP(np * 0.0625, 4096.0);
-  float grain = mix(0.78 + 0.28 * d1 + 0.16 * d2, 0.93 + 0.07 * d1 + 0.05 * d2, snow);
-  vec3 alb = vCol * grain * (0.9 + 0.2 * d3 * (1.0 - snow));
+  float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0), sand = clamp(vMat.z, 0.0, 1.0);
+  // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
+  float camD = length(vWPos - uCamPos);
+  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
+  if (bumpK > 0.01) {
+    vec2 q = np * 0.25;
+    float b0 = vnoiseP(q, 16384.0), bx = vnoiseP(q + vec2(0.35, 0.0), 16384.0), bz = vnoiseP(q + vec2(0.0, 0.35), 16384.0);
+    vec2 q2 = np * 0.07;
+    float c0 = vnoiseP(q2, 4096.0), cx = vnoiseP(q2 + vec2(0.35, 0.0), 4096.0), cz = vnoiseP(q2 + vec2(0.0, 0.35), 4096.0);
+    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 3.0;
+    n = normalize(n + vec3(-g.x, 0.0, -g.y) * bumpK * 3.0);
+  }
+  // Ground detail: domain-warped multi-octave noise (no lattice shows), soft contrasts, each octave fading out
+  // once a pixel covers it (no shimmering, no "QR code" squares at a distance).
+  vec2 p4 = mod(np, 4096.0);
+  float fw = max(length(fwidth(vWPos.xz)), 0.002);
+  vec2 wq = p4 + (vec2(pn(p4, 200.0), pn(p4 + vec2(37.1, 11.7), 200.0)) - 0.5) * 9.0;  // ~20 m warp
+  wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * lodK(4.5, fw);
+  float big = pn(wq, 300.0);                                                    // ~14 m mottling
+  float mid = mix(0.5, pn(wq + vec2(17.3, 3.1), 1500.0), lodK(2.7, fw));        // ~2.7 m tufts and patches
+  float fine = mix(0.5, pn(wq * 1.37 + vec2(3.7, 9.1), 5000.0), lodK(0.8, fw)); // ~0.8 m grain
+  float grain = 0.86 + 0.20 * big + 0.16 * (mid - 0.5) + 0.10 * (fine - 0.5);
+  grain = mix(grain, 0.95 + 0.05 * big + 0.04 * (fine - 0.5), snow);
+  vec3 alb = vCol * grain;
+  float soft = (1.0 - rock) * (1.0 - snow);
+  // vegetated ground: drier and fresher swathes (a few metres, warped, soft edges) and tufts
+  float veg = soft * (1.0 - sand);
+  float hue = smoothstep(0.35, 0.75, pn(wq * 0.8 + vec2(41.0, 7.0), 520.0));
+  alb = mix(alb, alb * mix(vec3(1.14, 1.04, 0.72), vec3(0.80, 1.04, 0.86), hue), veg * 0.85);
+  alb *= 1.0 + veg * ((big - 0.5) * 0.22 + (mid - 0.5) * 0.12);  // patchy density of the sward
+  // sand: wind ripples (~0.5 m, bent by the warp) with a light crest / shaded trough, fading with distance
+  if (sand > 0.05) {
+    vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
+    float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
+    float rip = 0.5 + 0.5 * sin(ph);
+    rip = rip * rip;
+    float rk = sand * soft * lodK(0.9, fw) * (0.55 + 0.45 * smoothstep(0.3, 0.7, big));
+    alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    alb = mix(alb, alb * vec3(1.05, 1.0, 0.92), sand * (big - 0.5) * 0.5);
+  }
   // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
   // directions) so steep faces get a 2D pattern too, with no horizontal layering (it read as stripes).
   if (rock > 0.01) {
     float y = vWPos.y;
     float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
-    float facet = vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0);
-    float grit = vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0);
+    float facet = mix(0.5, vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0), lodK(1.5, fw));
+    float grit = mix(0.5, vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0), lodK(3.0, fw));
     alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
   float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);
-  alb = mix(alb, alb * vec3(0.85, 1.12, 0.8), flatK * step(0.62, d2) * 0.6);
+  alb = mix(alb, alb * vec3(0.88, 1.10, 0.82), flatK * smoothstep(0.50, 0.72, mid) * 0.45);  // fresher grass tufts
   // wet darkening near water line
   alb *= mix(0.65, 1.0, smoothstep(9.6, 10.6, vWPos.y));
   // underwater caustics
@@ -186,7 +243,7 @@ void main() {
   vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
   // snow sparkle: tiny glints facing the light
   if (snow > 0.3) {
-    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0));
+    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);
     vec3 v = normalize(uCamPos - vWPos);
     c += uLightCol * gl * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
   }
@@ -341,10 +398,7 @@ in float vMarsh;
 out vec4 oColor;
 uniform float uUnderwater;
 
-// value noise with 'n' cycles per 4096 m: continuous where p wraps (p = position mod 4096)
-float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
-// octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
-float lod(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
+float lod(float cell, float fw) { return lodK(cell, fw); }
 
 // Marsh surface film: x = scum cover (0..1), y = scum tone, z = foam streaks (0..1).
 // Domain-warped, multi-octave value noise with soft thresholds so no lattice or axis shows through.
@@ -377,24 +431,26 @@ vec3 marshFilm(vec2 p, float t, float fw) {
   return vec3(cover, tone, streak * (1.0 - cover * 0.7));
 }
 
-float wavesH(vec2 p, float t) {
+float wavesH(vec2 p, float t, float fw) {
   float h = 0.0;
   // frequencies are whole multiples of 2*pi/4096 so the pattern tiles seamlessly every 4096 m
   h += sin(dot(p, vec2(0.360486, 0.219359)) + t * 1.3) * 0.05;
   h += sin(dot(p, vec2(-0.210155, 0.469398)) + t * 1.7) * 0.04;
   h += sin(dot(p, vec2(0.829880, -0.610528)) + t * 2.6) * 0.02;
-  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06;
-  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03;
+  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06 * lodK(2.4, fw);
+  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03 * lodK(1.0, fw);
   return h;
 }
 void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
   if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
+  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;
-  float h0 = wavesH(p, t), hx = wavesH(p + vec2(e, 0.0), t), hz = wavesH(p + vec2(0.0, e), t);
+  float fwW = max(length(fwidth(vWPos.xz)), 0.002);
+  float h0 = wavesH(p, t, fwW), hx = wavesH(p + vec2(e, 0.0), t, fwW), hz = wavesH(p + vec2(0.0, e), t, fwW);
   vec3 n = normalize(vec3(h0 - hx, e, h0 - hz));
   vec3 v = normalize(uCamPos - vWPos);
   float dist = length(uCamPos - vWPos);
@@ -423,8 +479,15 @@ void main() {
   vec3 col = mix(body, refl, fres);
   float alpha = mix(clamp(dk * 1.3, 0.0, 1.0) * 0.85 + 0.1, 1.0, fres);
   float marsh = smoothstep(0.25, 0.7, vMarsh);
-  float foamN = vnoiseP(p * 2.0 + vec2(t * 0.3, 0.0), 8192.0);
-  float foam = (1.0 - smoothstep(0.0, 0.35, depth)) * smoothstep(0.35, 0.8, foamN) * (1.0 - marsh);
+  // shore foam: soft lines along the depth contours that roll in towards the beach, broken up by a warped
+  // mask and fading with distance; a thin lacy fringe right at the waterline
+  vec2 fq = p + (vec2(pn(p + vec2(13.1, 7.7), 600.0), pn(p + vec2(71.3, 29.9), 600.0)) - 0.5) * 3.0;
+  float lace = pn(fq, 1400.0) * 0.6 + mix(0.5, pn(fq * 1.3 + vec2(5.0, 1.0), 3800.0), lodK(1.0, fwW)) * 0.4;
+  float roll = 0.5 + 0.5 * sin(depth * 16.0 - t * 1.4 + pn(p, 90.0) * 6.0);
+  float band = 1.0 - smoothstep(0.05, 0.55, depth);
+  float fringe = 1.0 - smoothstep(0.0, 0.09, depth);
+  float foam = (band * smoothstep(0.55, 0.95, roll) * 0.8 + fringe) * smoothstep(0.38, 0.62, lace);
+  foam *= (1.0 - marsh) * (1.0 - smoothstep(60.0, 220.0, dist));
   col = mix(col, (uSkyAmb + uLightCol * 0.5) * 0.8, foam * 0.6);
   alpha = max(alpha, foam * 0.7);
   if (marsh > 0.0) {
@@ -447,8 +510,7 @@ void main() {
   }
   alpha *= smoothstep(-0.05, 0.08, depth);
   col = applyFog(col, vWPos);
-  float fogK = 1.0 - exp(-pow(dist * uFogDensity, 1.7));
-  alpha = mix(alpha, 1.0, fogK);
+  alpha = mix(alpha, 1.0, hazeAmount(vWPos));
   oColor = vec4(finalColor(col), alpha);
 }
 )GLSL";
@@ -539,32 +601,55 @@ void main() {
 [[maybe_unused]] static const char* SH_PART_VS = R"GLSL(
 layout(location = 0) in vec4 aPosSize;
 layout(location = 1) in vec4 aCol;
+layout(location = 2) in vec4 aShape;   // shape (0 additive glow, 1 leaf, 2 dark speck), angle, squash
 uniform mat4 uViewProj;
 uniform float uViewportH;
 out vec4 vCol;
 out vec3 vWPos;
+out vec3 vShape;
 void main() {
   vWPos = aPosSize.xyz;
   vec4 cp = uViewProj * vec4(aPosSize.xyz, 1.0);
   gl_Position = cp;
-  gl_PointSize = clamp(aPosSize.w * uViewportH / max(cp.w, 0.1), 1.0, 64.0);
+  float px = aPosSize.w * uViewportH / max(cp.w, 0.1);
+  gl_PointSize = clamp(px, 1.0, 64.0);
   vCol = aCol;
+  vCol.a *= clamp(px, 0.35, 1.0);   // sub-pixel particles fade instead of turning into full pixels
+  vShape = aShape.xyz;
 }
 )GLSL";
 
+// Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA): glows add light (alpha 0),
+// leaves and specks cover what is behind them.
 [[maybe_unused]] static const char* SH_PART_FS = R"GLSL(
 in vec4 vCol;
 in vec3 vWPos;
+in vec3 vShape;
 out vec4 oColor;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(q, q);
-  if (r2 > 1.0) discard;
-  float a = exp(-r2 * 3.0) * vCol.a;
-  float dist = length(vWPos - uCamPos);
-  a *= exp(-pow(dist * uFogDensity, 1.7));
-  vec3 c = finalColor(vCol.rgb);
-  oColor = vec4(c * a, a);
+  float a, cover = 1.0;
+  vec3 col = vCol.rgb;
+  if (vShape.x < 0.5) {
+    float r2 = dot(q, q);
+    if (r2 > 1.0) discard;
+    a = exp(-r2 * 3.0) * vCol.a;
+    cover = 0.0;
+  } else if (vShape.x < 1.5) {   // leaf: pointed lens, rotated, squashed across when tumbling edge-on
+    float cs = cos(vShape.y), sn = sin(vShape.y);
+    vec2 r = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+    float hw = 0.42 * max(abs(vShape.z), 0.1) * (1.0 - r.y * r.y);
+    if (abs(r.x) > hw || abs(r.y) > 0.98) discard;
+    col *= 0.8 + 0.2 * smoothstep(0.0, 0.35, abs(r.x) / max(hw, 1e-3));   // midrib
+    a = vCol.a;
+  } else {
+    float r2 = dot(q, q);
+    if (r2 > 1.0) discard;
+    a = smoothstep(1.0, 0.2, r2) * vCol.a;
+  }
+  a *= 1.0 - hazeAmount(vWPos);
+  vec3 c = finalColor(col);
+  oColor = vec4(c * a, a * cover);
 }
 )GLSL";
 

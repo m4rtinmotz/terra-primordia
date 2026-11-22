@@ -269,7 +269,7 @@ struct Synth {
   bool snapped = false;
   // smoothed controls
   float bw[BI_COUNT] = {};
-  float night = 0, under = 0, waterNear = 0, wind = 0, alt = 0, depth = 0, master = 0;
+  float night = 0, under = 0, waterNear = 0, wind = 0, alt = 0, high = 0, depth = 0, master = 0;
   uint32_t seen[AE_COUNT] = {};
   Voice voices[MAX_VOICES];
 
@@ -320,8 +320,8 @@ struct Synth {
     for (int i = 0; i < AE_COUNT; ++i) seen[i] = g_evCount[i].load(std::memory_order_relaxed);
     muffL.set(20000, 0.707f);
     muffR.set(20000, 0.707f);
-    rumble.set(70, 0.7f);
-    rumble2.set(220, 0.9f);
+    rumble.set(45, 0.6f);
+    rumble2.set(120, 0.7f);
     lapL.set(420, 0.6f); lapR.set(460, 0.6f);
     lapFizzL.set(1300, 1.5f); lapFizzR.set(1500, 1.5f);
     jungleHiss.set(7200, 2.5f);
@@ -636,6 +636,10 @@ struct Synth {
     }
   }
 
+  // 1 on the ground .. 0 high in the air (smoothed height above the ground)
+  float groundLife() const { return 1.f - smoothstepA(25.f, 220.f, high); }
+  static float smoothstepA(float a, float b, float x) { float t = sat01((x - a) / (b - a)); return t * t * (3.f - 2.f * t); }
+
   // ------------------------------------------------------------------ control rate
   // Picks a biome index proportionally to `w` (sum must be > 0).
   int pickWeighted(const float* w, int n) {
@@ -661,7 +665,7 @@ struct Synth {
     if (!snapped) {
       for (int i = 0; i < BI_COUNT; ++i) bw[i] = s.biome[i];
       night = s.night; under = s.underwater; waterNear = s.waterNear; wind = s.wind;
-      alt = s.altitude; depth = s.depth;
+      alt = s.altitude; high = s.aboveGround; depth = s.depth;
       snapped = true;
     }
     for (int i = 0; i < BI_COUNT; ++i) bw[i] += (sat01(s.biome[i]) - bw[i]) * kSlow;
@@ -669,7 +673,8 @@ struct Synth {
     under += (sat01(s.underwater) - under) * kFast;
     waterNear += (sat01(s.waterNear) - waterNear) * kMed;
     wind += (sat01(s.wind) - wind) * kSlow;
-    alt += (clampf(s.altitude, 0.f, 500.f) - alt) * kMed;
+    alt += (clampf(s.altitude, 0.f, 3000.f) - alt) * kSlow;
+    high += (clampf(s.aboveGround, 0.f, 2000.f) - high) * kSlow;
     depth += (clampf(s.depth, 0.f, 100.f) - depth) * kMed;
     master += (clampf(masterTarget, 0.f, 1.f) - master) * smoothK(0.06f, BLK_DT);
 
@@ -684,16 +689,19 @@ struct Synth {
 
     const float day = 1.f - night;
     const float above = 1.f - under;
+    const float life = groundLife();  // birds, insects, frogs: fade away when flying high above them
     const float* b = bw;
 
     // -- wind exposure: sheltered under canopies, open on plains, exposed on summits and in high flight
     {
       float e = 0.03f * b[BI_JUNGLE] + 0.07f * b[BI_FOREST] + 0.12f * b[BI_CONIFER] + 0.22f * b[BI_MARSH] +
-                0.26f * b[BI_PLAINS] + 0.36f * b[BI_SAVANNA] + 0.42f * b[BI_DESERT] + 0.72f * b[BI_TUNDRA] +
-                1.0f * b[BI_MOUNTAIN];
-      float altE = sat01(alt / 220.f);
-      altE = altE * (2.f - altE);  // quick rise above the canopy, saturating around 200 m
-      exposure += (e + (1.f - e) * 0.85f * altE - exposure) * smoothK(1.5f, BLK_DT);  // no jumps on take-off
+                0.26f * b[BI_PLAINS] + 0.36f * b[BI_SAVANNA] + 0.42f * b[BI_DESERT] + 0.85f * b[BI_TUNDRA] +
+                0.55f * b[BI_MOUNTAIN];
+      // high ground is exposed (ridges and summits of the ranges); the camera's own height above the ground
+      // adds nothing: flying is calm, no rushing air in the ears
+      float altE = sat01((alt - 400.f) / 1600.f);
+      altE = altE * (2.f - altE);
+      exposure += (e + (1.f - e) * 0.8f * altE - exposure) * smoothK(1.5f, BLK_DT);
     }
     // -- wind gusts: alternating lulls (often near silence when sheltered) and slow swells
     if ((gustTimer -= BLK_DT) <= 0) {
@@ -730,10 +738,10 @@ struct Synth {
     muffL.set(mc, 0.75f); muffR.set(mc, 0.75f);
 
     // -- crossfaded one-shot layers (all muffled when under water via the world bus)
-    float birdRate = day * (b[BI_FOREST] * 1.0f + b[BI_PLAINS] * 0.8f + b[BI_CONIFER] * 0.45f + b[BI_SAVANNA] * 0.35f +
-                            b[BI_MARSH] * 0.45f + b[BI_JUNGLE] * 0.3f);
+    float birdRate = life * day * (b[BI_FOREST] * 1.0f + b[BI_PLAINS] * 0.8f + b[BI_CONIFER] * 0.45f + b[BI_SAVANNA] * 0.28f +
+                            b[BI_MARSH] * 0.45f + b[BI_JUNGLE] * 0.3f + b[BI_MOUNTAIN] * 0.3f);
     if (sched(tBird, birdRate, 2.5f, 7.5f)) {
-      float w[6] = {b[BI_FOREST], b[BI_PLAINS], b[BI_CONIFER] * 0.5f, b[BI_SAVANNA] * 0.4f, b[BI_MARSH] * 0.5f,
+      float w[6] = {b[BI_FOREST], b[BI_PLAINS], b[BI_CONIFER] * 0.5f + b[BI_MOUNTAIN] * 0.6f, b[BI_SAVANNA] * 0.4f, b[BI_MARSH] * 0.5f,
                     b[BI_JUNGLE] * 0.3f};
       int k = pickWeighted(w, 6);
       float pan = rng.range(-0.9f, 0.9f), g = 0.045f * rng.range(0.35f, 1.f);
@@ -741,23 +749,24 @@ struct Synth {
         case 0: if (rng.chance(0.65f)) birdWarbler(pan, g); else birdWhistle(pan, g); break;
         case 1: if (rng.chance(0.55f)) birdTrill(pan, g); else birdWhistle(pan, g); break;
         case 2: birdTsee(pan, g); break;
-        case 3: birdDove(pan, g); break;
+        case 3: birdDove(pan, g * 0.6f); break;
         case 4: birdReed(pan, g); break;
         default: birdWarbler(pan, g); break;
       }
     }
-    if (sched(tJungle, b[BI_JUNGLE] * (0.4f + 0.6f * day), 3.f, 8.f))
+    if (sched(tJungle, life * b[BI_JUNGLE] * (0.4f + 0.6f * day), 3.f, 8.f))
       jungleCall(rng.range(-0.9f, 0.9f), 0.04f * rng.range(0.4f, 1.f));
-    if (sched(tWood, day * (b[BI_CONIFER] + 0.35f * b[BI_FOREST]), 14.f, 40.f))
+    if (sched(tWood, life * day * (b[BI_CONIFER] + 0.35f * b[BI_FOREST]), 14.f, 40.f))
       woodpecker(rng.range(-0.9f, 0.9f), 0.011f * rng.range(0.4f, 1.f));
-    if (sched(tFrog, b[BI_MARSH] * (0.35f + 0.65f * night) + 0.3f * b[BI_JUNGLE] * night, 1.2f, 4.f))
+    if (sched(tFrog, life * (b[BI_MARSH] * (0.35f + 0.65f * night) + 0.3f * b[BI_JUNGLE] * night + 0.5f * waterNear * night), 1.2f, 4.f))
       frog(rng.range(-0.9f, 0.9f), 0.05f * rng.range(0.35f, 1.f));
-    if (sched(tOwl, night * (b[BI_FOREST] + b[BI_CONIFER] + 0.3f * b[BI_PLAINS] + 0.2f * b[BI_JUNGLE] + 0.2f * b[BI_TUNDRA]),
+    if (sched(tOwl, life * night * (b[BI_FOREST] + b[BI_CONIFER] + 0.3f * b[BI_PLAINS] + 0.2f * b[BI_JUNGLE] + 0.2f * b[BI_TUNDRA]),
               15.f, 40.f))
       owl(rng.range(-0.9f, 0.9f), 0.05f * rng.range(0.4f, 1.f));
-    if (sched(tHawk, day * (b[BI_DESERT] + 0.3f * b[BI_SAVANNA] + 0.2f * b[BI_TUNDRA]), 30.f, 70.f))
+    // distant cries of the soaring birds of prey: deserts, and the mountains where they circle on thermals
+    if (sched(tHawk, day * (b[BI_DESERT] + 0.3f * b[BI_SAVANNA] + 0.2f * b[BI_TUNDRA] + 0.9f * b[BI_MOUNTAIN]), 30.f, 70.f))
       hawk(rng.range(-0.8f, 0.8f), 0.018f * rng.range(0.5f, 1.f));
-    if (sched(tRustle, b[BI_FOREST] + b[BI_JUNGLE] + 0.5f * b[BI_PLAINS] + 0.5f * b[BI_CONIFER], 20.f, 50.f))
+    if (sched(tRustle, life * (b[BI_FOREST] + b[BI_JUNGLE] + 0.5f * b[BI_PLAINS] + 0.5f * b[BI_CONIFER]), 20.f, 50.f))
       rustle(rng.range(-0.9f, 0.9f), 0.005f * rng.range(0.4f, 1.f));
     if (sched(tPlip, waterNear * above, 1.f, 4.f)) plip(rng.range(-0.8f, 0.8f), 0.02f * waterNear * rng.range(0.4f, 1.f));
     if (sched(tBubble, under, 0.7f, 2.5f)) bubbles(rng.irange(1, 4), 0.03f * under, BUS_DIRECT);
@@ -791,27 +800,31 @@ struct Synth {
     // ---- levels for the beds (linear amplitudes, pre-master)
     // Wind stays a quiet background: barely there under canopies, soft on open ground,
     // fuller only on summits, tundra and in high flight, and always breathing with lulls.
-    const float windAmt = 0.6f + 0.6f * wind;
+    const float life = groundLife();
+    const float windAmt = (0.6f + 0.6f * wind) * (1.f - 0.35f * night);  // the air calms down at night
     const float gEnv = 0.015f + 0.985f * gust * (0.85f + 0.15f * flutter);
     float lWind = 0.03f * (0.05f + exposure) * windAmt * gEnv;
     float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt;
-    float lPine = (0.0035f * b[BI_CONIFER] * windAmt + 0.0012f * b[BI_FOREST]) * gEnv;
-    float lDry = (0.003f * b[BI_DESERT] + 0.002f * b[BI_SAVANNA]) * gEnv * windAmt;
-    float lBuzz = 0.0035f * b[BI_JUNGLE] * (0.6f + 0.4f * night);
-    float lJHiss = 0.0025f * b[BI_JUNGLE] * (0.5f + 0.5f * night);
-    float lMarsh = 0.002f * b[BI_MARSH] * (0.4f + 0.6f * night);
-    float lCic = 0.0035f * b[BI_SAVANNA] * day * day + 0.001f * b[BI_DESERT] * day;
-    float lCrk = 0.004f * (night * (b[BI_PLAINS] + b[BI_FOREST] + b[BI_SAVANNA] + 0.6f * b[BI_MARSH] + 0.3f * b[BI_JUNGLE] +
+    // in flight the wind bed is that of the ground below, softer the higher (no rush of air in the ears)
+    lWind *= 0.5f + 0.5f * life;
+    float lPine = (0.005f * b[BI_CONIFER] * windAmt + 0.0012f * b[BI_FOREST]) * gEnv * life;
+    float lDry = (0.003f * b[BI_DESERT] + 0.002f * b[BI_SAVANNA]) * gEnv * windAmt * life;
+    float lBuzz = 0.0028f * b[BI_JUNGLE] * (0.6f + 0.3f * night) * life;
+    float lJHiss = 0.002f * b[BI_JUNGLE] * (0.5f + 0.35f * night) * life;
+    float lMarsh = 0.0015f * b[BI_MARSH] * (0.4f + 0.6f * night) * life;
+    float lCic = (0.0018f * b[BI_SAVANNA] * day * day + 0.0008f * b[BI_DESERT] * day) * life;
+    float lCrk = life * 0.004f * (night * (b[BI_PLAINS] + b[BI_FOREST] + b[BI_SAVANNA] + 0.6f * b[BI_MARSH] + 0.3f * b[BI_JUNGLE] +
                                    0.3f * b[BI_CONIFER] + 0.2f * b[BI_DESERT]) +
                           0.3f * day * b[BI_SAVANNA]);
-    float lLap = 0.02f * waterNear * above;
-    float lRumble = 0.02f * under * (0.6f + 0.4f * sat01(depth / 8.f));
+    float lLap = 0.016f * waterNear * above;
+    // under water: no rushing noise, only a very soft, deep hum (the muffled world and bubbles do the rest)
+    float lRumble = 0.0025f * under * (0.6f + 0.4f * sat01(depth / 8.f));
 
     const float cW = bwComp(130.f + 450.f * gust) * 0.6f;
     const float cHowl = bwComp(howlF / 6.f) * 0.5f;
     const float cPine = bwComp(1600.f / 0.7f), cDry = bwComp(1000.f / 0.9f);
     const float cJ = bwComp(7200.f / 2.5f), cM = bwComp(5500.f / 2.f), cLap = bwComp(440.f) * 0.7f, cFz = bwComp(1400.f / 1.5f);
-    const float cRum = bwComp(70.f) * 0.5f, cRum2 = bwComp(220.f / 0.9f) * 0.5f;
+    const float cRum = bwComp(45.f) * 0.5f, cRum2 = bwComp(120.f / 0.7f) * 0.5f;
     float hpl, hpr;
     panGains(howlPan, 1.f, hpl, hpr);
 
@@ -910,7 +923,7 @@ struct Synth {
       }
 
     // ---- mix: muffled world bus + direct bus, master, soft limiter
-    const float worldGain = 1.f - 0.5f * under;
+    const float worldGain = 1.f - 0.8f * under;  // the world above is far away under water
     const float preGain = 12.0f * master;  // overall loudness trim (ambience around -30 dBFS, soft limiter above 0.75)
     const float relK = 1.f - std::exp(-1.f / (0.25f * SR));
     for (int i = 0; i < n; ++i) {

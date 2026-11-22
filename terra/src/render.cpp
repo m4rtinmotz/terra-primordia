@@ -327,31 +327,56 @@ void SceneTargets::resolve() {
 
 // ------------------------------------------------------------------ particles
 void Particles::init() {
-  ps.resize(560);
-  for (auto& p : ps) { p.life = -1; p.seed = rng.uniform(); p.kind = 0; }
+  // slots per role: fireflies, pollen, snow, bubbles, leaves, dust, midges, spray
+  static const int SLOTS[PR_COUNT] = {140, 180, 160, 120, 300, 160, 192, 96};
+  ps.clear();
+  for (int r = 0; r < PR_COUNT; r++)
+    for (int k = 0; k < SLOTS[r]; k++) {
+      P p;
+      p.role = r;
+      p.seed = rng.uniform();
+      ps.push_back(p);
+    }
+  for (int k = 0; k < NSWARM; k++) swarmT[k] = swarmL[k] = 0;
   glGenVertexArrays(1, &vao);
   glBindVertexArray(vao);
   glGenBuffers(1, &vbo);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(ps.size() * 8 * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
-  glEnableVertexAttribArray(0);
-  glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 32, (void*)0);
-  glEnableVertexAttribArray(1);
-  glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 32, (void*)16);
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(ps.size() * 12 * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
+  for (int k = 0; k < 3; k++) {
+    glEnableVertexAttribArray(k);
+    glVertexAttribPointer(k, 4, GL_FLOAT, GL_FALSE, 48, (void*)(uintptr_t)(16 * k));
+  }
   glBindVertexArray(0);
 }
 void Particles::burstBubbles(vec3 at, int count) {
-  for (size_t i = 3; i < ps.size() && count > 0; i += 4) {
-    P& p = ps[i];
-    p.kind = 3;
+  for (auto& p : ps) {
+    if (p.role != PR_BUBBLE) continue;
+    if (count-- <= 0) break;
     p.p = at + vec3(rng.range(-0.4f, 0.4f), rng.range(-0.6f, 0.2f), rng.range(-0.4f, 0.4f));
     p.v = vec3(0, rng.range(0.6f, 1.4f), 0);
     p.life = rng.range(1.5f, 4.0f);
-    count--;
+    p.age = 1.0f;
   }
 }
 void Particles::shift(float dx, float dz) {
-  for (auto& p : ps) { p.p.x -= dx; p.p.z -= dz; }
+  vec3 d(dx, 0, dz);
+  for (auto& p : ps) p.p -= d;
+  for (auto& s : leafSources) s.c -= d;
+  for (auto& s : swarm) s -= d;
+  sprayAt -= d;
+}
+vec3 Particles::leafColor(int pal, float v) {
+  // linear albedos, four tones per palette (picked by the leaf's variation)
+  static const vec3 PAL[LP_COUNT][4] = {
+      {{0.05f, 0.15f, 0.02f}, {0.09f, 0.21f, 0.02f}, {0.07f, 0.12f, 0.02f}, {0.30f, 0.26f, 0.04f}},  // jungle: greens, a yellowed one
+      {{0.62f, 0.36f, 0.03f}, {0.60f, 0.17f, 0.02f}, {0.30f, 0.07f, 0.02f}, {0.26f, 0.30f, 0.04f}},  // autumn: yellow, orange, russet
+      {{0.78f, 0.52f, 0.04f}, {0.66f, 0.46f, 0.07f}, {0.70f, 0.58f, 0.10f}, {0.45f, 0.40f, 0.05f}},  // golden: ginkgo, birch, larch
+      {{0.33f, 0.11f, 0.02f}, {0.26f, 0.12f, 0.04f}, {0.40f, 0.18f, 0.04f}, {0.20f, 0.14f, 0.05f}},  // rust: swamp cypress
+      {{0.30f, 0.30f, 0.06f}, {0.40f, 0.28f, 0.07f}, {0.24f, 0.22f, 0.06f}, {0.45f, 0.36f, 0.10f}},  // dry: acacia, baobab
+  };
+  int k = std::min(3, (int)(v * 4.0f));
+  return PAL[std::max(0, std::min(pal, LP_COUNT - 1))][k];
 }
 
 // ------------------------------------------------------------------ screenshots

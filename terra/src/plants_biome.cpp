@@ -43,6 +43,14 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"kelp",           160.f, 55.f,  false, 0.0f,  1.2f,  11.0f, 0.30f, 0.50f},
   {"sea_fans",       120.f, 45.f,  false, 0.0f,  1.4f,  2.0f,  0.04f, 0.35f},
   {"sponges",        110.f, 40.f,  false, 0.0f,  1.2f,  1.2f,  0.0f,  0.10f},
+  {"scree",          300.f, 80.f,  true,  0.0f,  2.6f,  0.9f,  0.0f,  0.0f},
+  {"cairn",          500.f, 130.f, true,  0.45f, 0.7f,  1.7f,  0.0f,  0.0f},
+  // v3.2 layered jungle: the canopy layer is the densest tree layer of the game, so it gets a shorter reach
+  // (the far terrain tiles darken jungle ground into a canopy mass beyond it) and early, cheap LODs
+  {"emergent",       1300.f, 260.f, true,  1.20f, 14.0f, 56.0f, 0.10f, 0.45f},
+  {"canopy_tree",    700.f, 70.f,   true,  0.45f, 7.5f,  27.0f, 0.15f, 0.45f},
+  {"vine_tree",      330.f, 70.f,   true,  0.20f, 3.6f,  10.0f, 0.25f, 0.50f},
+  {"heliconia",      150.f, 50.f,   false, 0.0f,  1.2f,  2.4f,  0.30f, 0.55f},
 };
 
 namespace {
@@ -851,7 +859,14 @@ void buildSnowPine(MeshData& m, Rng& r, int detail) {
     float th = std::fmin((H - y0) / tiers * (detail >= 2 ? 2.4f : 1.9f), H - y);
     vec3 apex(r.range(-0.08f, 0.08f), y + th, r.range(-0.08f, 0.08f));
     int n = jag ? tips * 2 : tips;
-    std::vector<vec3> ring(n), sring(n);
+    // part of this tier (from its apex) hidden under the next one: the snow band starts below it, so every LOD
+    // shows about the same amount of snow (LOD 0 has many overlapping tiers, LOD 2 three tall ones)
+    float spacing = (H * 0.8f - y0) / (tiers - 1);
+    float hidden = t < tiers - 1 ? clampf((th + rad0 * 0.22f - spacing) / (th + rad0 * 0.3f), 0.0f, 0.85f) : 0.0f;
+    // Each needle face is split at the snow line: snow on the upper part, needles below. The two parts share
+    // their edge exactly (no snow shell floating a few cm above the needles: that z-fought at a distance).
+    std::vector<vec3> ring(n);
+    std::vector<float> sk(n);  // fraction from the apex down the branch where the snow ends
     float rot = r.range(0, 2 * PI);
     for (int i = 0; i < n; i++) {
       float a = rot + (float)i / n * 2 * PI;
@@ -859,29 +874,29 @@ void buildSnowPine(MeshData& m, Rng& r, int detail) {
       float rr = rad0 * (isTip ? r.range(0.9f, 1.12f) : r.range(0.62f, 0.74f));
       float droop = rad0 * (isTip ? 0.32f : 0.18f) * r.range(0.8f, 1.2f);
       ring[i] = vec3(std::cos(a) * rr, y - droop, std::sin(a) * rr);
-      // snow sits on the upper part of each branch, slightly above the needles
-      float sr = rr * (isTip ? r.range(0.6f, 0.78f) : 0.55f);
-      float sy = lerpf(apex.y, ring[i].y, sr / rr) + 0.07f;
-      sring[i] = vec3(std::cos(a) * sr, sy, std::sin(a) * sr);
+      sk[i] = hidden + (1.0f - hidden) * (isTip ? r.range(0.42f, 0.55f) : 0.36f);
     }
     vec3 c = jitterColor(r, needle, 0.08f) * lerpf(0.85f, 1.05f, tt);
     float flr = clampf(y / H, 0, 1);
     float fRing = flr * 0.6f + 0.25f, fApex = flr * flr * 0.5f;
-    vec3 sapex = apex + vec3(0, 0.05f, 0);
     for (int i = 0; i < n; i++) {
-      vec3 a = ring[i], b = ring[(i + 1) % n];
-      m.flatTri(a, apex, b, c * r.range(0.88f, 1.08f), fRing, fApex, fRing);
+      int j = (i + 1) % n;
+      vec3 a = ring[i], b = ring[j];
+      vec3 sa = lerp(apex, a, sk[i]), sb = lerp(apex, b, sk[j]);
+      float fa = lerpf(fApex, fRing, sk[i]), fb = lerpf(fApex, fRing, sk[j]);
+      vec3 cc = c * r.range(0.88f, 1.08f);
+      m.flatTri(a, sa, b, cc, fRing, fa, fRing);
+      m.flatTri(b, sa, sb, cc, fRing, fa, fb);
       if (detail < 2) {
         vec3 inner(0, y + th * 0.2f, 0);
         m.softTri(b, inner, a, c * 0.65f, fRing, flr * 0.3f, fRing, 2.0f);
       }
-      // snow cap on top of the tier (skip the very top tier's apex region at L2 for a darker tip)
-      vec3 sa = sring[i], sb = sring[(i + 1) % n];
-      vec3 sn = normalize(cross(sapex - sa, sb - sa));
+      // snow cap: the upper part of the face, normal bent upwards (soft, bright)
+      vec3 sn = normalize(cross(sa - apex, sb - apex));
       if (sn.y < 0) sn = -sn;
       sn = normalize(sn + vec3(0, 0.5f, 0));
       vec3 sc = snow * r.range(0.95f, 1.0f);
-      m.tri(m.add(sa, sn, sc, fRing * 0.8f), m.add(sapex, sn, sc, fApex), m.add(sb, sn, sc, fRing * 0.8f));
+      m.tri(m.add(sa, sn, sc, fa), m.add(apex, sn, sc, fApex), m.add(sb, sn, sc, fb));
     }
   }
 }
@@ -1087,6 +1102,12 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_KELP: buildKelpStand(out, r, detail); break;
     case PL_SEA_FANS: buildSeaFans(out, r, detail); break;
     case PL_SPONGES: buildSponges(out, r, detail); break;
+    case PL_SCREE: buildScree(out, r, detail); break;
+    case PL_CAIRN: buildCairn(out, r, detail); break;
+    case PL_EMERGENT: buildEmergent(out, r, detail); break;
+    case PL_CANOPY_TREE: buildCanopyTree(out, r, detail); break;
+    case PL_VINE_TREE: buildVineTree(out, r, detail); break;
+    case PL_HELICONIA: buildHeliconia(out, r, detail); break;
     default: break;
   }
 }

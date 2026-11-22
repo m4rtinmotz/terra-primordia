@@ -73,12 +73,16 @@ struct GrassCPU {
   SubRange ranges[NSUBC];
 };
 
-// Distant terrain (horizon): coarse 1 km tiles drawn beyond the loaded chunks. Pure rendering aid:
-// built from the same deterministic base height and surface as the chunks, without vegetation.
-static const float FAR_TILE = 1024.0f;
-static const int FAR_N = 32;                     // cells per tile side (32 m)
+// Distant terrain (horizon): coarse tiles drawn beyond the loaded chunks, in nested levels: 1 km tiles
+// (32 m cells), then 4 km (128 m) and 16 km (512 m) tiles, so mountains show tens of km away. Pure rendering
+// aid: built from the same deterministic base height and surface as the chunks, without vegetation.
+static const int FAR_LEVELS = 3;
+static const float FAR_TILE = 1024.0f;           // level 0 tile side; level L tiles are FAR_TILE * 4^L
+static const int FAR_N = 32;                     // cells per tile side
 static const int FAR_V = FAR_N + 1;
+inline float farTileSize(int level) { return FAR_TILE * (float)(1 << (2 * level)); }
 struct FarTileCPU {
+  int level = 0;
   int64_t tx = 0, tz = 0;
   double ox = 0, oz = 0;
   float minH = 0, maxH = 0;
@@ -87,6 +91,7 @@ struct FarTileCPU {
 };
 struct FarTile {
   int state = 0;                                 // 0 queued, 1 ready (cpu), 2 uploaded
+  int level = 0;
   int64_t tx = 0, tz = 0;
   std::shared_ptr<FarTileCPU> cpu;
   GLuint vao = 0, vbo = 0, wvao = 0, wvbo = 0;
@@ -94,7 +99,7 @@ struct FarTile {
   double ox = 0, oz = 0;
   float minH = 0, maxH = 0;
 };
-std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int64_t tx, int64_t tz);
+std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int64_t tx, int64_t tz);
 
 struct GpuStruct { GLuint vao = 0, vbo = 0, ibo = 0, inst = 0; int count = 0; float mn[3], mx[3]; };
 
@@ -129,12 +134,14 @@ class ChunkManager {
  public:
   const WorldGen* gen = nullptr;
   std::unordered_map<uint64_t, Chunk> chunks;
-  std::unordered_map<uint64_t, FarTile> farTiles;
+  std::unordered_map<uint64_t, FarTile> farTiles[FAR_LEVELS];
+  float farRadius[FAR_LEVELS] = {};
   GLuint farIbo = 0;
   int farIdxCount = 0;
   float vegDensity = 1.0f;
-  // distant terrain ring: tiles within farRadius (0 = off); call from the main thread
-  void updateFar(double px, double pz, float farRadius, int maxUploads);
+  // distant terrain: level L keeps the tiles within radius[L] (0 = level off); call from the main thread
+  void updateFar(double px, double pz, const float* radius, int maxUploads);
+  bool farLevelReady(int level) const;  // every tile of that level is uploaded
 
   void init(const WorldGen* g, int threads);
   void shutdown();

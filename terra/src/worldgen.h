@@ -16,7 +16,8 @@ static const float CELL = 2.0f;           // terrain grid spacing (m)
 static const int CHUNK_CELLS = 64;        // cells per chunk side
 static const float CHUNK_SIZE = 128.0f;   // chunk side (m)
 static const float WATER_LEVEL = 10.0f;   // global sea / lake / river level
-static const float WORLD_MAX_H = 520.0f;  // upper bound of the terrain height (highest peaks)
+static const float WORLD_MAX_H = 3200.0f;  // upper bound of the terrain height (highest peaks)
+static const float CONT_SCALE = 3.5f;      // continentalness per noise unit (see continentRaw)
 
 // Large-scale fields shared by the climate, the biomes and the relief.
 struct Macro {
@@ -59,9 +60,9 @@ struct WorldGen {
   float baseHeight(double x, double z, const float* w, float* riverOut) const;
 
   // Snow line / tree line altitude for a temperature (-1..1).
-  // snow covers only the upper zones of the ranges (summits ~250-450 m, valleys ~100-170 m)
-  static float snowLine(float temp) { return 215.0f + 120.0f * (temp + 1.0f) * 0.5f; }
-  static float treeLine(float temp) { return snowLine(temp) - 60.0f; }
+  // snow covers the upper zones of the ranges (summits ~1.8-2.7 km, high valleys ~550-1100 m)
+  static float snowLine(float temp) { return 1450.0f + 450.0f * (temp + 1.0f) * 0.5f; }
+  static float treeLine(float temp) { return snowLine(temp) - 330.0f; }
 
   // Structures (rare discoverable sites). Thread-safe, cached, deterministic.
   bool siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;
@@ -84,8 +85,10 @@ struct WorldGen {
   float domes(double x, double z, float cell, uint32_t salt, float fill, float& id) const;
   float continentRaw(double x, double z) const;
   float seabed(double x, double z, double px, double pz, float d, float* reef) const;
-  static float rangeLift(float belt) { return 0.42f * smoothstepf(0.10f, 0.70f, belt); }
-  float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0008, pz * 0.0008, 3)); }
+  float rangeHeight(double x, double z, double px, double pz, float R, float hills, float* trunkOut) const;
+  static float rangeLift(float belt) { return 0.42f * CONT_SCALE * smoothstepf(0.10f, 0.70f, belt); }
+  float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0003, pz * 0.0003, 3)); }
+  bool rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;  // before the spacing rule
   mutable std::mutex siteMutex;
   mutable std::unordered_map<uint64_t, std::pair<bool, StructureSite>> siteCache;
 };

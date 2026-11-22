@@ -13,7 +13,8 @@ struct AudioState {
   float underwater;       // 0..1, 1 = head under water
   float waterNear;        // 0..1 closeness of shore / water surface
   float wind;             // 0..1
-  float altitude;         // m above ground
+  float altitude;         // m: elevation of the ground under the listener above the sea (exposure of summits)
+  float aboveGround;      // m: listener height above that ground (flight: ground life fades away)
   float speed;            // horizontal m/s
   bool onGround, swimming, running;
   float depth;            // m below surface when underwater
