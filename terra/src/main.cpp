@@ -921,6 +921,13 @@ int main(int argc, char** argv) {
   clampSettings(S);
 
   glfwSetErrorCallback(glfwErr);
+#ifdef __linux__
+  // Headless checks render under Xvfb (DISPLAY=:99). GLFW prefers Wayland and falls back to the default
+  // "wayland-0" socket even without WAYLAND_DISPLAY, so it would open a visible window on a desktop
+  // compositor (e.g. WSLg). Screenshot runs, or TERRA_X11=1, force X11 to honour DISPLAY.
+  if ((testMode || getenv("TERRA_X11")) && getenv("DISPLAY") && glfwPlatformSupported(GLFW_PLATFORM_X11))
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
   if (!glfwInit()) fatal("Could not initialise GLFW.");
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);

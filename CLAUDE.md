@@ -49,12 +49,15 @@ system `libglfw.so` and the shipped binary would require it.
 ## Screenshots and visual checks (headless)
 Dev machine: Debian 13 under WSL2 with an NVIDIA RTX 5060. **Never render on `DISPLAY=:0`** (WSLg would open a
 window on the user's Windows desktop): always use Xvfb `:99` (`Xvfb :99 -ac -screen 0 1600x900x24 &` once).
+GLFW prefers Wayland and connects to WSLg's default `wayland-0` socket even with `DISPLAY=:99`: screenshot runs
+force X11 in code; for any other run (no `--screenshot`) set `TERRA_X11=1`. A test shot whose BMP is twice the
+`--size` means it went through WSLg (HiDPI scale 2), not Xvfb.
 GPU rendering stays headless: `GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA` (Mesa d3d12 driver;
 without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot instead of ~14 s with llvmpipe
 (check with `glxinfo -B`). `shots.sh` sets this automatically when `/dev/dxg` exists (`GPU=0` forces llvmpipe).
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
   mountain valley/slope/summit/inside/far/flight/dusk, sea from high above, deep sea, marsh water, a site, underwater,
-  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes ~40 s on GPU).
+  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
   Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
 - Single shot: `DISPLAY=:99 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
