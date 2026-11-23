@@ -21,9 +21,15 @@ something (sources: `species.cpp` RULES, `structures.cpp` PREF, `fauna.cpp` land
 Coasts (any biome): sea beaches with beach grass, driftwood and palms (warm biomes), breaking waves, sea
 stacks only off rocky coasts, crabs, sea turtles, gulls; fishing camps and beached skeletons on the shore.
 Under the sea: seaweed, kelp (cool), corals and sea fans (warm), sponges, reef fish, big fish, turtles,
-plesiosaurs.
+plesiosaurs, jellyfish swarms, ammonites; ichthyosaur pods cruising at the surface and leaping out of the water.
+
+Air and light (`biomeAmbience` in `main.cpp`): plains crisp and clear; forest a mellow green-gold light; jungle
+a humid green haze under the canopy; taiga blue-grey, misty mornings; savanna golden light, warm hazy horizon;
+marsh low mist over the water and a grey-green haze; desert harsh warm sun in a dusty ochre haze; tundra pale,
+cold, flat light; snowy highlands a blizzard that never stops (~15-35 m of sight, white-out sky, driven snow,
+a gale with no lulls; it is a low layer: flying above ~160 m leaves it below).
 
 Particles: fireflies (forest, jungle, marsh at night), pollen (plains, meadows), seeds (plains, savanna),
-dust (savanna, desert), midges (marsh, jungle), falling leaves (forests), falling snow (snowy highlands, cold
-tundra). Sound beds: pines (taiga), dry wind (desert, savanna), insects (jungle buzz, savanna cicadas), marsh
-frogs, birdsong by biome, surf and gulls on sea beaches.
+dust (savanna, desert), midges (marsh, jungle), falling leaves (forests), falling snow (cold tundra, snowy
+ground), wind-driven snow streaks (blizzard). Sound beds: pines (taiga), dry wind (desert, savanna), insects (jungle buzz, savanna cicadas), marsh
+frogs, birdsong by biome, surf and gulls on sea beaches, gale and snow hiss in the blizzard.

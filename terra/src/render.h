@@ -68,8 +68,9 @@ struct SceneTargets {
 
 // Ambient particles around the camera (runtime eye candy, not part of the static world): fireflies at dusk and
 // night, pollen and wind-borne seeds, snow flakes, bubbles and marine snow under water, leaves falling from the
-// tree crowns nearby, sunlit dust motes, midge swarms over damp ground, spray on the surf line.
-enum ParticleRole { PR_FIREFLY, PR_POLLEN, PR_SNOW, PR_BUBBLE, PR_LEAF, PR_DUST, PR_MIDGE, PR_SPRAY, PR_COUNT };
+// tree crowns nearby, sunlit dust motes, midge swarms over damp ground, spray on the surf line, wind-driven snow
+// in a blizzard.
+enum ParticleRole { PR_FIREFLY, PR_POLLEN, PR_SNOW, PR_BUBBLE, PR_LEAF, PR_DUST, PR_MIDGE, PR_SPRAY, PR_DRIFT, PR_COUNT };
 enum LeafPalette { LP_JUNGLE, LP_AUTUMN, LP_GOLDEN, LP_RUST, LP_DRY, LP_COUNT };
 
 // A tree crown that sheds leaves (local frame): centre, radius, palette, shedding rate 0..1.
@@ -106,6 +107,7 @@ struct Particles {
   int drawn[PR_COUNT] = {};  // particles drawn last update, per role (logged with test screenshots)
   void init();
   void burstBubbles(vec3 at, int count);
+  void burstSpray(vec3 at, int count);  // splash on the water surface (an animal leaping)
   void shift(float dx, float dz);
   static vec3 leafColor(int pal, float v);  // linear albedo
   // groundAt(x,z) / waterAt(x,z): local-frame queries
@@ -118,7 +120,7 @@ bool saveScreenshot(const char* path, int w, int h);
 // ------------------------------------------------------------------ template implementation
 template <class G, class W>
 void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt) {
-  static const float RADIUS[PR_COUNT] = {35, 22, 30, 6, 40, 14, 40, 26};
+  static const float RADIUS[PR_COUNT] = {35, 22, 30, 6, 40, 14, 40, 26, 13};
   gpu.clear();
   for (int r = 0; r < PR_COUNT; r++) drawn[r] = 0;
   const float day = 1.0f - e.night, t0 = e.time;
@@ -219,6 +221,12 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
           p.life = rng.range(0.7f, 1.5f);
           break;
         }
+        case PR_DRIFT:  // blizzard: snow driven by the wind, some of it skimming the ground
+          p.p = cam + vec3(r.x, rng.range(-1.7f, 6.0f), r.z);
+          p.p.y = std::max(p.p.y, groundAt(p.p.x, p.p.z) + 0.05f);
+          p.v = e.wind * rng.range(0.75f, 1.2f) + vec3(rng.range(-1.0f, 1.0f), -rng.range(0.6f, 1.8f), rng.range(-1.0f, 1.0f));
+          p.life = rng.range(1.5f, 4.0f);
+          break;
         default: continue;
       }
     }
@@ -289,8 +297,7 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
         }
         a = clampf(p.age * 1.5f, 0, 1);
         size = (p.pal == LP_JUNGLE ? 0.2f : 0.15f) * (0.75f + p.var * 0.5f);
-        float facing = 0.55f + 0.45f * std::fabs(squash);
-        c = leafColor(p.pal, p.var) * (e.lightCol * (0.45f * facing) + e.skyAmb * 1.5f) * (squash < 0 ? 0.8f : 1.0f);
+        c = leafColor(p.pal, p.var) * (squash < 0 ? 0.8f : 1.0f);  // albedo: lit in the shader (shadows)
         shape = 1;
         break;
       }
@@ -323,6 +330,18 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
         shape = 2;
         break;
       }
+      case PR_DRIFT: {
+        // eddies; flakes reaching the ground skim along it (spindrift) instead of settling
+        p.v += vec3(std::sin(t * 3.1f), std::sin(t * 2.3f) * 0.5f, std::cos(t * 2.7f)) * (3.0f * dt);
+        p.v += (e.wind - vec3(p.v.x, 0.0f, p.v.z)) * (0.8f * dt);
+        float g = groundAt(p.p.x, p.p.z);
+        if (p.p.y < g + 0.05f) { p.p.y = g + 0.05f; p.v.y = std::fabs(p.v.y) * 0.3f; }
+        a = 0.6f;
+        size = 0.022f;
+        c = (e.lightCol * 0.5f + e.skyAmb * 1.2f) * 0.95f + vec3(0.04f);
+        shape = 3;
+        break;
+      }
       case PR_SPRAY:
         p.v.y -= 3.5f * dt;
         if (p.p.y < sprayAt.y - 0.5f) p.life = -1;
@@ -334,12 +353,13 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
     }
     p.p += p.v * dt;
     if (role != PR_MIDGE) {
-      float fadeIn = (role == PR_LEAF || role == PR_BUBBLE) ? 1.0f : clampf(p.age * (role == PR_SPRAY ? 8.0f : 0.5f), 0, 1);
+      float fadeIn = (role == PR_LEAF || role == PR_BUBBLE) ? 1.0f : clampf(p.age * (role == PR_SPRAY ? 8.0f : role == PR_DRIFT ? 4.0f : 0.5f), 0, 1);
       a *= clampf(p.life, 0, 1) * fadeIn;
     }
     if (a < 0.01f) continue;
     drawn[role]++;
     float pp[12] = {p.p.x, p.p.y, p.p.z, size, c.x, c.y, c.z, a, shape, p.ang, squash, 0};
+    if (role == PR_DRIFT) { pp[9] = p.v.x; pp[10] = p.v.y; pp[11] = p.v.z; }  // streak along the motion
     gpu.insert(gpu.end(), pp, pp + 12);
   }
   active = (int)(gpu.size() / 12);

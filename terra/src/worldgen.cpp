@@ -334,7 +334,9 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         ha = base + inland * (terrain + M.elev);
         if (lk > 0.0f) {
           ha = lerpf(ha, iceY, smoothstepf(0.10f, 0.42f, lk));  // flat from lk = 0.42 inwards
-          iceK = std::max(iceK, smoothstepf(0.42f, 0.47f, lk) * w[b]);
+          // a wide ramp (many vertices across it): the shader draws the shoreline where it crosses 0.5, so the
+          // edge follows a smooth curve instead of the terrain triangles
+          iceK = std::max(iceK, smoothstepf(0.42f, 0.58f, lk) * w[b]);
         }
         break;
       }
@@ -617,14 +619,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   snow *= 1.0f - smoothstepf(0.42f, 0.60f, slope);  // steep faces stay bare rock
   snow = clampf(snow, 0.0f, 1.0f);
   c = lerp(c, vec3(0.86f, 0.88f, 0.93f), snow);
-  // lake ice: dark clear ice in the middle, whiter (snow-dusted, frosted) towards the shores
-  if (ice > 0.0f) {
-    float frost = smoothstepf(-0.2f, 0.4f, nSnow.fbm(x * 0.012 + 4.0, z * 0.012 - 6.0, 3));
-    vec3 iceC = lerp(vec3(0.24f, 0.36f, 0.44f), vec3(0.66f, 0.74f, 0.80f), frost * 0.6f);
-    c = lerp(c, iceC, ice);
-    snow *= 1.0f - ice;
-    rockK *= 1.0f - ice;
-  }
+  // lake ice: colour, edge and materials are drawn by the terrain shader from 'ice' (a ramp across the shore)
 
   // woods: the ground under the canopy is dark and slightly bluish, so forests read as dark masses at any
   // distance, also beyond the tree draw distance and on the distant tiles (highland slopes are wooded below

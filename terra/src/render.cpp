@@ -327,8 +327,8 @@ void SceneTargets::resolve() {
 
 // ------------------------------------------------------------------ particles
 void Particles::init() {
-  // slots per role: fireflies, pollen, snow, bubbles, leaves, dust, midges, spray
-  static const int SLOTS[PR_COUNT] = {140, 180, 160, 120, 300, 160, 192, 96};
+  // slots per role: fireflies, pollen, snow, bubbles, leaves, dust, midges, spray, blizzard snow
+  static const int SLOTS[PR_COUNT] = {140, 180, 160, 120, 300, 160, 192, 96, 1400};
   ps.clear();
   for (int r = 0; r < PR_COUNT; r++)
     for (int k = 0; k < SLOTS[r]; k++) {
@@ -358,6 +358,17 @@ void Particles::burstBubbles(vec3 at, int count) {
     p.life = rng.range(1.5f, 4.0f);
     p.age = 1.0f;
   }
+}
+void Particles::burstSpray(vec3 at, int count) {
+  for (auto& p : ps) {
+    if (p.role != PR_SPRAY || p.life > 0) continue;
+    if (count-- <= 0) break;
+    p.p = at + vec3(rng.range(-0.8f, 0.8f), 0.05f, rng.range(-0.8f, 0.8f));
+    p.v = vec3(rng.range(-1.2f, 1.2f), rng.range(1.5f, 4.0f), rng.range(-1.2f, 1.2f));
+    p.life = rng.range(0.8f, 1.5f);
+    p.age = 1.0f;
+  }
+  sprayAt.y = at.y;  // the drops die back at this surface
 }
 void Particles::shift(float dx, float dz) {
   vec3 d(dx, 0, dz);

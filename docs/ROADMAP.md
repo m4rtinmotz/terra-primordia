@@ -97,10 +97,28 @@ biomes hard to tell apart, still not enough life (birds, animals), far too few s
 - Code: dead code removed (unused functions, site-state hook, debug counters), chunk generation 17 % faster
   (large-scale fields computed once per vertex), `tools/audiolevels.cpp` fixed for the v4 biomes.
 
+### v4.2: the air of each biome, life at sea
+Playtest of v4.1: falling leaves glowing in the shade, biomes liked but wanting their own atmosphere (the
+jungle haze praised; an oppressive snow biome asked for: a storm that never stops, ~20 m of sight), pixelated
+frozen-lake shorelines, still not enough fauna, above all at sea.
+- Per-biome air (`biomeAmbience`): **blizzard over the snowy highlands** (sight ~15-35 m breathing with the
+  gusts, white-out sky, flat shadowless light, wind-driven snow streaks skimming the ground, a gale without lulls
+  and the hiss of driven snow; a low layer: flying above ~160 m leaves it below); marsh mists (also seen from the
+  air), blue-grey taiga with misty mornings, dusty ochre desert haze and harsh sun, golden savanna light, crisp
+  plains air, pale tundra light, mellow forest light; the jungle haze kept.
+- Sea life: ichthyosaur pods cruising at the surface and leaping out of the water (with spray), drifting jellyfish
+  swarms, ammonites; twice as many fish schools and large sea animals around the player.
+- More life on land: ~30 % more herds, more small animals, more bird flocks and seabird groups.
+- Fixes: falling leaves are shaded (shadow map, foliage ambient) instead of glowing; frozen-lake shorelines are
+  smooth curves (a wide ice ramp per vertex, the edge drawn in the shader) instead of following the triangles.
+- Dev: `--peek` waits until an animal of that type appears and meets swimmers at their depth; blizzard contexts
+  in `tools/audiolevels.cpp`.
+
 ## Where we are / next steps
-- v4.1.0 (2026-11-23): playtest fixes of v4.0 (see above). `main` is clean, no WIP branch.
-- To watch in the next playtest: site density (too many now?), the new sites up close, birds and gulls
-  (numbers, gull size), breaking waves and surf sound on sea beaches, forest look after the cleanup.
+- v4.2.0 (2026-11-23): playtest fixes of v4.1 (see above). `main` is clean, no WIP branch.
+- To watch in the next playtest: the blizzard (too dense? too loud? how it feels to walk through for long),
+  the other biome moods (taiga and tundra are subtle; desert dust), ichthyosaur leaps seen from the shore,
+  jellyfish and ammonites when diving, overall animal density.
 - Ideas / known limits after v4.1:
   - Biome adjacency: the humidity field changes fast, so a jungle can border a desert directly (no savanna in
     between); a gentler humidity field or a transition rule would help.
@@ -112,11 +130,12 @@ biomes hard to tell apart, still not enough life (birds, animals), far too few s
 
 ## Next
 - [ ] Several mesh variants per animal type (mixed fish schools).
-- [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the highlands; wet ground.
+- [ ] Weather: rain showers, fog banks in valleys at dawn, thunderstorms; wet ground.
 - [ ] Rivers that flow downhill from the highlands (today rivers follow the sea level), waterfalls, mountain streams.
-- [ ] Life on the sea horizon: plesiosaur necks and blows offshore, fish jumping, pterosaurs diving for fish.
+- [ ] Life on the sea horizon: plesiosaur blows offshore, fish jumping, pterosaurs diving for fish.
 - [ ] Underwater light shafts.
-- [ ] Ambient sound for the snowy highlands (wind gusts, creaking ice); steam over the hot springs.
+- [ ] Creaking ice on the frozen lakes; steam over the hot springs.
+- [ ] Weather variety in the snowy highlands (calmer spells between storms?) if the constant blizzard tires.
 - [ ] Impostors for distant forests on the horizon tiles.
 - [ ] Animals: grazing herd migrations, drinking at watering holes, birds landing, fish jumping.
 - [ ] Naturalist notebook (seen animals and landmarks).

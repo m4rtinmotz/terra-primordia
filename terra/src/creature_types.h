@@ -34,6 +34,10 @@ enum CreatureType {
   CR_BUTTERFLY,  // butterflies fluttering over meadows, savanna and jungle clearings
   // --- v4.1: coasts
   CR_GULL,       // white seabird gliding and wheeling in small groups over beaches and coastal waters
+  // --- v4.2: more sea life (meshes in creatures_sea.cpp)
+  CR_ICHTHYO,    // ichthyosaur, dolphin-like pods cruising near the surface and leaping out of the water
+  CR_JELLY,      // jellyfish drifting in loose swarms in the upper water
+  CR_AMMONITE,   // coiled-shell cephalopod jetting slowly in small groups over the shelf
   CR_COUNT
 };
 // small schooling fish (CR_FISH, CR_FISH2) and every fish-bodied swimmer (+ CR_BIGFISH)

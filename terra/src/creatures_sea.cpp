@@ -1,4 +1,4 @@
-// v3 sea and coast creatures: reef fish, plesiosaur, giant sea turtle, crab.
+// Sea and coast creatures: reef fish, plesiosaur, giant sea turtle, crab; ichthyosaur, jellyfish, ammonite (v4.2).
 // Low-poly, flat-shaded, vertex-coloured meshes with the part conventions of SH_CREATURE_VS
 // (see creatures_sea_land.h). Everything depends only on the seed.
 #include "creatures_sea_land.h"
@@ -593,6 +593,169 @@ void crabB(SBuilder& b, uint32_t seed) {
   b.flat2(vec3(0.93f, 0.66f, -0.18f), vec3(0.93f, 0.66f, 0.18f), vec3(0.80f, 0.56f, 0.0f), legA * 0.8f, O, 0);
 }
 
+
+// ------------------------------------------------------------------ ichthyosaur (~3.9 m)
+// Dolphin-shaped marine reptile: long thin snout, huge eyes, dorsal fin, vertical crescent tail fin that
+// sweeps sideways (part 5 bends the rear body into it), front flippers 7 / 8, small rear flippers 3 / 4.
+void ichthyoB(SBuilder& b) {
+  vec3 top(0.18f, 0.24f, 0.31f), belly(0.82f, 0.82f, 0.78f), flank(0.42f, 0.48f, 0.54f);
+  if (b.r.uniform() < 0.4f) { top = vec3(0.26f, 0.27f, 0.28f); flank = vec3(0.48f, 0.48f, 0.47f); }
+  top = b.vary(top, 0.06f);
+  vec3 O(0);
+  const float ZP = -0.5f;
+  const vec3 tailPiv(0, 0, ZP);
+  PartFn bodyPart = [&](vec3 p) { return p.z < ZP ? PartAt{5, tailPiv} : PartAt{0, O}; };
+  auto skin = [&](const Face& f) {
+    float k = smoothstepf(-0.5f, 0.35f, f.n.y + f.p.y * 0.5f);
+    vec3 c = lerp(belly, top, k);
+    if (k > 0.3f && k < 0.6f && f.p.z > -1.0f && f.p.z < 1.0f) c = lerp(c, flank, 0.5f);  // pale flank streak
+    return c;
+  };
+  std::vector<Ring> R = {
+      {{0, -0.02f, 2.15f}, 0.02f, 0.02f, 0.02f}, {{0, -0.02f, 1.85f}, 0.05f, 0.05f, 0.05f},
+      {{0, -0.01f, 1.55f}, 0.09f, 0.09f, 0.08f}, {{0, 0.0f, 1.30f}, 0.17f, 0.18f, 0.16f},
+      {{0, 0.0f, 1.05f}, 0.25f, 0.27f, 0.25f},   {{0, 0.0f, 0.70f}, 0.33f, 0.36f, 0.36f},
+      {{0, 0.0f, 0.25f}, 0.36f, 0.40f, 0.40f},   {{0, 0.0f, -0.25f}, 0.33f, 0.37f, 0.36f},
+      {{0, 0.0f, -0.70f}, 0.24f, 0.27f, 0.25f},  {{0, 0.0f, -1.10f}, 0.14f, 0.15f, 0.14f},
+      {{0, 0.0f, -1.45f}, 0.08f, 0.09f, 0.08f},  {{0, 0.0f, -1.70f}, 0.06f, 0.06f, 0.06f}};
+  b.loft(R, 10, skin, bodyPart, 0.04f);
+  // crescent tail fin (vertical, part 5)
+  vec3 tc = top * 0.9f;
+  vec3 root(0, 0, -1.62f), up(0, 0.78f, -2.12f), dn(0, -0.62f, -2.05f), notch(0, 0.0f, -1.85f);
+  b.flat2(root, up, notch, tc, tailPiv, 5);
+  b.flat2(root + vec3(0, 0.06f, 0), up, vec3(0, 0.36f, -1.80f), tc, tailPiv, 5);
+  b.flat2(root, notch, dn, tc, tailPiv, 5);
+  b.flat2(root - vec3(0, 0.06f, 0), vec3(0, -0.30f, -1.78f), dn, tc, tailPiv, 5);
+  // dorsal fin
+  b.flat2(vec3(0, 0.36f, 0.25f), vec3(0, 0.80f, -0.30f), vec3(0, 0.33f, -0.45f), top, O, 0);
+  // flippers: long front paddles (7 / 8), small rear ones (3 / 4)
+  for (int s = -1; s <= 1; s += 2) {
+    vec3 fp(0.26f * s, -0.22f, 0.75f);
+    b.quad2(fp + vec3(0, 0.03f, 0.10f), fp + vec3(0.55f * s, -0.22f, -0.12f), fp + vec3(0.58f * s, -0.26f, -0.30f),
+            fp + vec3(0, -0.02f, -0.18f), lerp(top, belly, 0.3f), fp, s > 0 ? 7 : 8);
+    vec3 rp(0.20f * s, -0.18f, -0.55f);
+    b.quad2(rp + vec3(0, 0.02f, 0.06f), rp + vec3(0.30f * s, -0.12f, -0.10f), rp + vec3(0.30f * s, -0.14f, -0.22f),
+            rp + vec3(0, -0.01f, -0.12f), lerp(top, belly, 0.3f), rp, s > 0 ? 3 : 4);
+  }
+  // huge eyes with a pale bony ring; dark mouth line along the snout
+  for (int s = -1; s <= 1; s += 2) {
+    b.ellipsoid(vec3(0.165f * s, 0.07f, 1.22f), vec3(0.03f, 0.085f, 0.085f), vec3(0.78f, 0.74f, 0.62f), vec3(0.6f, 0.56f, 0.46f),
+                0, O, 0, 0.0f);
+    b.eye(vec3(0.185f * s, 0.07f, 1.22f), 0.055f, O, 0);
+    b.flat2(vec3(0.06f * s, -0.05f, 1.95f), vec3(0.13f * s, -0.07f, 1.40f), vec3(0.12f * s, -0.10f, 1.42f),
+            vec3(0.10f, 0.10f, 0.10f), O, 0);
+  }
+}
+
+// ------------------------------------------------------------------ jellyfish (~0.6 m bell)
+// Bell around the vertical axis; its two halves (+X part 7, -X part 8) close and open with the pulse;
+// tentacles and frilly oral arms hang below (part 6: they sway a little).
+void jellyB(SBuilder& b, uint32_t seed) {
+  int scheme = (int)(hash3u((int32_t)seed, 0x1e11, 0x3au) % 3u);
+  vec3 bell, inner, tent;
+  switch (scheme) {
+    case 0: bell = vec3(0.86f, 0.78f, 0.94f); inner = vec3(0.70f, 0.42f, 0.74f); tent = vec3(0.80f, 0.66f, 0.88f); break;
+    case 1: bell = vec3(0.76f, 0.88f, 0.96f); inner = vec3(0.42f, 0.60f, 0.86f); tent = vec3(0.70f, 0.82f, 0.94f); break;
+    default: bell = vec3(0.98f, 0.82f, 0.70f); inner = vec3(0.90f, 0.52f, 0.36f); tent = vec3(0.96f, 0.74f, 0.60f); break;
+  }
+  bell = b.vary(bell, 0.04f);
+  const vec3 piv(0, 0.17f, 0);
+  PartFn half = [&](vec3 p) {
+    if (std::fabs(p.x) < 0.005f) return PartAt{0, vec3(0)};
+    return PartAt{p.x > 0 ? 7 : 8, piv};
+  };
+  std::vector<Ring> R = {{{0, 0.22f, 0}, 0.02f, 0.02f, 0.02f}, {{0, 0.20f, 0}, 0.13f, 0.13f, 0.13f},
+                         {{0, 0.15f, 0}, 0.22f, 0.22f, 0.22f}, {{0, 0.07f, 0}, 0.28f, 0.28f, 0.28f},
+                         {{0, 0.0f, 0}, 0.30f, 0.30f, 0.30f},  {{0, -0.04f, 0}, 0.27f, 0.27f, 0.27f}};
+  b.loft(R, 12, [&](const Face& f) { return f.n.y < -0.3f ? lerp(bell, inner, 0.35f) : bell; }, half, 0.03f);
+  // four gonad loops seen through the bell
+  for (int k = 0; k < 4; k++) {
+    float a = k * PI * 0.5f + PI * 0.25f;
+    b.ellipsoid(vec3(std::cos(a) * 0.09f, 0.17f, std::sin(a) * 0.09f), vec3(0.06f, 0.035f, 0.06f), inner, inner, 0, vec3(0), 0, 0.0f);
+  }
+  const vec3 tp(0, 0, 0);
+  for (int k = 0; k < 10; k++) {
+    float a = k * 2 * PI / 10 + 0.2f, len = b.r.range(0.7f, 1.2f);
+    vec3 r0(std::cos(a) * 0.25f, -0.03f, std::sin(a) * 0.25f);
+    std::vector<vec3> path;
+    for (int j = 0; j <= 4; j++) {
+      float t = j / 4.0f;
+      path.push_back(r0 + vec3(std::sin(t * 5.0f + a) * 0.04f, -len * t, std::cos(t * 4.0f + a) * 0.04f));
+    }
+    b.tube(path, {0.010f, 0.009f, 0.008f, 0.006f, 0.003f}, tent, tent * 0.9f, 6, tp, 3);
+  }
+  for (int k = 0; k < 4; k++) {  // frilly oral arms
+    float a = k * PI * 0.5f;
+    std::vector<vec3> path;
+    for (int j = 0; j <= 4; j++) {
+      float t = j / 4.0f;
+      path.push_back(vec3(std::cos(a) * (0.03f + 0.05f * t), -0.02f - 0.55f * t, std::sin(a) * (0.03f + 0.05f * t)) +
+                     vec3(std::sin(t * 7.0f + k) * 0.03f, 0, std::cos(t * 6.0f + k) * 0.03f));
+    }
+    b.tube(path, {0.035f, 0.045f, 0.04f, 0.03f, 0.01f}, inner, lerp(inner, tent, 0.5f), 6, tp, 5);
+  }
+}
+
+// ------------------------------------------------------------------ ammonite (~0.5 m shell)
+// Coiled, ribbed shell in the YZ plane, swimming shell first (+Z) by jet propulsion, tentacles trailing
+// from the aperture at the back (part 6).
+void ammoniteB(SBuilder& b, uint32_t seed) {
+  int scheme = (int)(hash3u((int32_t)seed, 0xa770, 0x51u) % 3u);
+  vec3 shell, rib, body(0.62f, 0.34f, 0.28f);
+  switch (scheme) {
+    case 0: shell = vec3(0.88f, 0.80f, 0.64f); rib = vec3(0.56f, 0.40f, 0.26f); break;
+    case 1: shell = vec3(0.92f, 0.70f, 0.48f); rib = vec3(0.70f, 0.36f, 0.20f); break;
+    default: shell = vec3(0.80f, 0.82f, 0.76f); rib = vec3(0.46f, 0.48f, 0.44f); break;
+  }
+  shell = b.vary(shell, 0.05f);
+  vec3 O(0);
+  // log spiral r = a e^(k th); the coil ends at th1 where the tube runs backwards (-Z) at the bottom
+  const int N = 44, SEG = 8;
+  const float th1 = 3.5f * PI, k = 0.21f, a0 = 0.25f / std::exp(k * th1);
+  const vec3 ctr(0, 0.04f, 0.02f);
+  auto at = [&](float th) { float r = a0 * std::exp(k * th); return ctr + vec3(0, r * std::sin(th), -r * std::cos(th)); };
+  std::vector<vec3> P((size_t)(N + 1) * SEG), C(N + 1);
+  for (int i = 0; i <= N; i++) {
+    float th = th1 * (0.12f + 0.88f * i / N);
+    vec3 c = at(th), dir = normalize(at(th + 0.01f) - c);
+    vec3 side(1, 0, 0), up = cross(dir, side);
+    float tr = 0.42f * a0 * std::exp(k * th);
+    C[i] = c;
+    for (int j = 0; j < SEG; j++) {
+      float an = j * 2 * PI / SEG;
+      P[(size_t)i * SEG + j] = c + side * (std::cos(an) * tr * 0.75f) + up * (std::sin(an) * tr);
+    }
+  }
+  PartFn body0 = fixedPart(0, O);
+  for (int i = 0; i < N; i++) {
+    vec3 col = (i % 3 == 0) ? rib : shell;
+    vec3 inside = (C[i] + C[i + 1]) * 0.5f;
+    for (int j = 0; j < SEG; j++) {
+      int j2 = (j + 1) % SEG;
+      vec3 p00 = P[(size_t)i * SEG + j], p01 = P[(size_t)i * SEG + j2], p10 = P[(size_t)(i + 1) * SEG + j],
+           p11 = P[(size_t)(i + 1) * SEG + j2];
+      b.triOut(p00, p01, p11, inside, b.shadeJit(col, 0.04f), body0);
+      b.triOut(p00, p11, p10, inside, b.shadeJit(col, 0.04f), body0);
+    }
+  }
+  // aperture: dark opening, the soft body and its eyes, tentacles streaming backwards
+  vec3 ap = C[N], apDir = normalize(C[N] - C[N - 1]);
+  float tr = 0.42f * 0.25f;
+  for (int j = 0; j < SEG; j++)
+    b.triOut(P[(size_t)N * SEG + j], P[(size_t)N * SEG + (j + 1) % SEG], ap + apDir * 0.01f, ap - apDir * 0.05f,
+             vec3(0.18f, 0.10f, 0.08f), body0);
+  vec3 bc = ap + apDir * 0.05f;
+  b.ellipsoid(bc, vec3(tr * 0.6f, tr * 0.8f, tr * 0.8f), body, body * 0.8f, 0, O, 1, 0.05f);
+  for (int s = -1; s <= 1; s += 2) b.eye(bc + vec3(tr * 0.55f * s, tr * 0.3f, 0.0f), 0.018f, O, 0);
+  const vec3 tp = bc;
+  for (int t = 0; t < 8; t++) {
+    float an = t * 2 * PI / 8;
+    vec3 r0 = bc + vec3(std::cos(an) * tr * 0.4f, std::sin(an) * tr * 0.5f - 0.02f, -0.03f);
+    float len = b.r.range(0.20f, 0.34f);
+    vec3 dir = normalize(vec3(std::cos(an) * 0.35f, std::sin(an) * 0.3f - 0.25f, -1.0f));
+    b.tube({r0, r0 + dir * len * 0.5f + vec3(0, -0.02f, 0), r0 + dir * len}, {0.012f, 0.009f, 0.003f}, body, body * 0.85f, 6, tp, 3);
+  }
+}
 }  // namespace
 
 CMesh buildFish(uint32_t seed) {
@@ -640,5 +803,29 @@ CMesh buildCrab(uint32_t seed) {
   Rng r(seed * 31 + CR_CRAB * 1009 + 5);
   SBuilder b{m, r};
   crabB(b, seed);
+  return m;
+}
+
+CMesh buildIchthyo(uint32_t seed) {
+  CMesh m;
+  Rng r(seed * 31 + CR_ICHTHYO * 1009 + 5);
+  SBuilder b{m, r};
+  ichthyoB(b);
+  return m;
+}
+
+CMesh buildJelly(uint32_t seed) {
+  CMesh m;
+  Rng r(seed * 31 + CR_JELLY * 1009 + 5);
+  SBuilder b{m, r};
+  jellyB(b, seed);
+  return m;
+}
+
+CMesh buildAmmonite(uint32_t seed) {
+  CMesh m;
+  Rng r(seed * 31 + CR_AMMONITE * 1009 + 5);
+  SBuilder b{m, r};
+  ammoniteB(b, seed);
   return m;
 }

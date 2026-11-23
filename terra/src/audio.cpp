@@ -269,7 +269,7 @@ struct Synth {
   bool snapped = false;
   // smoothed controls
   float bw[BI_COUNT] = {};
-  float night = 0, under = 0, waterNear = 0, surf = 0, wind = 0, alt = 0, high = 0, depth = 0, master = 0;
+  float night = 0, under = 0, waterNear = 0, surf = 0, wind = 0, storm = 0, alt = 0, high = 0, depth = 0, master = 0;
   uint32_t seen[AE_COUNT] = {};
   Voice voices[MAX_VOICES];
 
@@ -280,7 +280,7 @@ struct Synth {
   float gust = 0.f, gustS = 0.f, gustT = 0.f, gustTimer = 4, gustTau = 4, flutter = 0.5f, flutterT = 0.5f, flutterTimer = 1;
   float exposure = 0.3f;
   float howlF = 400, howlFT = 400, howlTimer = 2, howlPan = 0, howlPanPh = 0;
-  SVF wL, wR, wL2, wR2, howlL, howlR, pineL, pineR, dryL, dryR;
+  SVF wL, wR, wL2, wR2, howlL, howlR, pineL, pineR, dryL, dryR, snowL, snowR;
   // insects / creatures
   Buzzer buzz[3];
   SVF jungleHiss, marshHissL, marshHissR;
@@ -682,7 +682,7 @@ struct Synth {
     float kSlow = smoothK(1.2f, BLK_DT), kMed = smoothK(0.35f, BLK_DT), kFast = smoothK(0.06f, BLK_DT);
     if (!snapped) {
       for (int i = 0; i < BI_COUNT; ++i) bw[i] = s.biome[i];
-      night = s.night; under = s.underwater; waterNear = s.waterNear; surf = s.surf; wind = s.wind;
+      night = s.night; under = s.underwater; waterNear = s.waterNear; surf = s.surf; wind = s.wind; storm = s.storm;
       alt = s.altitude; high = s.aboveGround; depth = s.depth;
       snapped = true;
     }
@@ -692,6 +692,7 @@ struct Synth {
     waterNear += (sat01(s.waterNear) - waterNear) * kMed;
     surf += (sat01(s.surf) - surf) * kSlow;
     wind += (sat01(s.wind) - wind) * kSlow;
+    storm += (sat01(s.storm) - storm) * kSlow;
     alt += (clampf(s.altitude, 0.f, 3000.f) - alt) * kSlow;
     high += (clampf(s.aboveGround, 0.f, 2000.f) - high) * kSlow;
     depth += (clampf(s.depth, 0.f, 100.f) - depth) * kMed;
@@ -720,18 +721,20 @@ struct Synth {
       // adds nothing: flying is calm, no rushing air in the ears
       float altE = sat01((alt - 400.f) / 1600.f);
       altE = altE * (2.f - altE);
-      exposure += (e + (1.f - e) * 0.8f * altE - exposure) * smoothK(1.5f, BLK_DT);
+      e += (1.f - e) * 0.8f * altE;
+      exposure += (e + (1.f - e) * storm - exposure) * smoothK(1.5f, BLK_DT);  // a blizzard is fully exposed
     }
     // -- wind gusts: alternating lulls (often near silence when sheltered) and slow swells
     if ((gustTimer -= BLK_DT) <= 0) {
-      float pLull = 0.3f + 0.4f * (1.f - exposure);
+      float pLull = (0.3f + 0.4f * (1.f - exposure)) * (1.f - storm);  // the blizzard never goes still
       if (rng.chance(pLull)) {
         gustT = rng.range(0.f, 0.08f);
         gustTimer = rng.range(8.f, 22.f) * (1.3f - 0.5f * exposure);
       } else {
         float u = rng.uni();
         gustT = 0.25f + 0.75f * u * u * (0.6f + 0.4f * exposure);  // strong gusts are rare
-        gustTimer = rng.range(5.f, 14.f);
+        gustT += (0.55f + 0.45f * u - gustT) * storm;                 // ... except in a blizzard
+        gustTimer = rng.range(5.f, 14.f) * (1.f - 0.5f * storm);
       }
       gustTau = rng.range(2.5f, 5.5f);
     }
@@ -748,6 +751,7 @@ struct Synth {
     howlL.set(howlF, 6.f); howlR.set(howlF * 1.03f, 6.f);
     pineL.set(1500.f + 500.f * gust, 0.7f); pineR.set(1650.f + 500.f * gust, 0.7f);
     dryL.set(900.f + 400.f * gust, 0.9f); dryR.set(1000.f + 400.f * gust, 0.9f);
+    snowL.set(3200.f + 1400.f * gust, 0.6f); snowR.set(3500.f + 1400.f * gust, 0.6f);
     howlPanPh += BLK_DT * 0.07f * TAU;
     if (howlPanPh > TAU) howlPanPh -= TAU;
     howlPan = 0.6f * std::sin(howlPanPh);
@@ -822,10 +826,13 @@ struct Synth {
     // Wind stays a quiet background: barely there under canopies, soft on open ground,
     // fuller only on summits, tundra and in high flight, and always breathing with lulls.
     const float life = groundLife();
-    const float windAmt = (0.6f + 0.6f * wind) * (1.f - 0.35f * night);  // the air calms down at night
+    const float windAmt = (0.6f + 0.6f * wind) * (1.f - 0.35f * night * (1.f - storm));  // the air calms at night
     const float gEnv = 0.015f + 0.985f * gust * (0.85f + 0.15f * flutter);
     float lWind = 0.03f * (0.05f + exposure) * windAmt * gEnv;
-    float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt;
+    float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt * (1.f + 1.5f * storm);
+    // blizzard: the gale (full exposure, no lulls) and the fine hiss of driven snow (fades with the storm in flight)
+    lWind *= 1.f - 0.3f * storm;
+    float lSnow = 0.0035f * storm * (0.35f + 0.65f * gust) * windAmt;
     // in flight the wind bed is that of the ground below, softer the higher (no rush of air in the ears)
     lWind *= 0.5f + 0.5f * life;
     float lPine = (0.005f * b[BI_CONIFER] * windAmt + 0.0012f * b[BI_FOREST]) * gEnv * life;
@@ -844,7 +851,7 @@ struct Synth {
 
     const float cW = bwComp(130.f + 450.f * gust) * 0.6f;
     const float cHowl = bwComp(howlF / 6.f) * 0.5f;
-    const float cPine = bwComp(1600.f / 0.7f), cDry = bwComp(1000.f / 0.9f);
+    const float cPine = bwComp(1600.f / 0.7f), cDry = bwComp(1000.f / 0.9f), cSnow = bwComp(3800.f / 0.6f);
     const float cJ = bwComp(7200.f / 2.5f), cM = bwComp(5500.f / 2.f), cLap = bwComp(440.f) * 0.7f, cFz = bwComp(1400.f / 1.5f);
     const float cSurf = bwComp(540.f) * 0.7f, cWash = bwComp(2700.f / 0.8f);
     const float cRum = bwComp(45.f) * 0.5f, cRum2 = bwComp(120.f / 0.7f) * 0.5f;
@@ -871,7 +878,7 @@ struct Synth {
 
     const bool doBuzz = lBuzz > 1e-5f, doCic = lCic > 1e-5f, doCrk = lCrk > 1e-5f, doLap = lLap > 1e-5f;
     const bool doRum = lRumble > 1e-5f, doHowl = lHowl > 1e-5f, doPine = lPine > 1e-5f, doDry = lDry > 1e-5f;
-    const bool doJ = lJHiss > 1e-5f, doM = lMarsh > 1e-5f, doSurf = lSurf > 1e-5f;
+    const bool doJ = lJHiss > 1e-5f, doM = lMarsh > 1e-5f, doSurf = lSurf > 1e-5f, doSnow = lSnow > 1e-5f;
 
     for (int i = 0; i < n; ++i) {
       float nl = rng.white(), nr = rng.white();
@@ -882,6 +889,7 @@ struct Synth {
       }
       if (doPine) { L += pineL.bp(nr) * cPine * lPine; R += pineR.bp(nl) * cPine * lPine; }
       if (doDry) { L += dryL.bp(nl) * cDry * lDry; R += dryR.bp(nr) * cDry * lDry; }
+      if (doSnow) { L += snowL.bp(nr) * cSnow * lSnow; R += snowR.bp(nl) * cSnow * lSnow; }
       if (doJ) { float j = jungleHiss.bp(rng.white()) * cJ * lJHiss; L += j * 0.8f; R += j * 0.8f; }
       if (doM) { float m = marshSw * lMarsh; L += marshHissL.bp(nr) * cM * m; R += marshHissR.bp(nl) * cM * m; }
       if (doBuzz) {

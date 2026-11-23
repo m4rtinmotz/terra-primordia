@@ -19,6 +19,9 @@ CMesh buildBigFish(uint32_t seed);   // large slender fish (x10 mesh, drawn at s
 CMesh buildPlesio(uint32_t seed);    // ~9 m plesiosaur, body axis at y = 0 (surface swimmer), 4 flippers
 CMesh buildTurtle(uint32_t seed);    // ~3 m giant sea turtle, ground at y = 0 (also used while swimming)
 CMesh buildCrab(uint32_t seed);      // ~0.3 m crab (x10 mesh), ground at y = 0
+CMesh buildIchthyo(uint32_t seed);   // ~3.9 m ichthyosaur, body axis at y = 0, crescent tail fin on part 5
+CMesh buildJelly(uint32_t seed);     // ~0.6 m jellyfish bell (halves on parts 7 / 8), tentacles below (part 6)
+CMesh buildAmmonite(uint32_t seed);  // ~0.5 m coiled ammonite, swims shell first (+Z), tentacles on part 6
 CMesh buildCeratops(uint32_t seed);  // ~2.4 m at the hips, ~7 m long frilled quadruped
 CMesh buildSailback(uint32_t seed);  // ~3 m long sail-backed synapsid, low sprawling quadruped
 CMesh buildIbex(uint32_t seed);      // ~0.9 m at the shoulder goat-antelope with curved horns
