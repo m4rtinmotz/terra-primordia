@@ -18,6 +18,10 @@ something (sources: `species.cpp` RULES, `structures.cpp` PREF, `fauna.cpp` land
 | **Tundra** | cold flat plains, kettle lakes | dwarf birch | dwarf shrubs, cotton grass, frosted shrubs, alpine flowers, lichen boulders, erratics, cairns, bones | bone huts, stone circle, camp, old hut (log cabin), abandoned house, cairns, igloo camp, hot springs, giant carcass, tar pit, barrow | mammoths, woolly rhinos, hoppers, ibex, giant deer, fox |
 | **Mountains** | craggy snowy peaks, frozen lakes (above the snow line) | snow-laden pine, stone pine, larch | ice spires, snow-capped rocks, snowdrifts, frosted shrubs, ice ridges on the lakes, scree, cairns, alpine flowers | igloo camp, frozen mammoth, cairns, cave, stone arch, hot springs | ibex, woolly rhinos, mammoths, fox, hoppers |
 
+Highland tarns (small lakes in gentle hollows of the uplands, any biome below the snow): an irregular shore with
+boulders and sedges; reeds and cattails in the shallows, lily pads, horsetails and (in damp woods) ferns in
+temperate lands; cotton grass where it is cold. Watering holes: reeds, lily pads, a fallen log, horsetails.
+
 Coasts (any biome): sea beaches with beach grass, driftwood and palms (warm biomes), breaking waves, sea
 stacks only off rocky coasts, crabs, sea turtles, gulls; fishing camps and beached skeletons on the shore.
 Under the sea: seaweed, kelp (cool), corals and sea fans (warm), sponges, reef fish, big fish, turtles,
@@ -27,7 +31,7 @@ Air and light (`biomeAmbience` in `main.cpp`), each biome with a haze of its own
 blue air; forest a green-gold haze and mellow light; jungle a humid green haze under the canopy; taiga blue-grey,
 misty mornings; savanna a golden haze and light; marsh a grey-green haze and low mist over the water; desert harsh
 warm sun in a dense beige dust; tundra pale lavender air, cold flat light. Mountains: a blizzard that never stops,
-a volume in the world (`storm.*`): ~30-70 m of sight inside, a white wall of driven snow seen from outside, a
+a volume in the world (`storm.*`): ~40-90 m of sight inside, a white wall of driven snow seen from outside, a
 layer ~150 m thick over the ground (flying above it leaves it below), a gale with no lulls.
 
 Particles: fireflies (forest, jungle, marsh at night), pollen (plains, meadows), seeds (plains, savanna),

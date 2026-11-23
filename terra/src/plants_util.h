@@ -202,14 +202,15 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
       m.add(path[k] + nn * radius(tt, a), nn, col(tt, a), fl);
     }
   }
-  // winding: (s, t, dir) right-handed -> ring angle increases counter-clockwise around dir
+  // winding: t = s x dir, so the ring angle turns clockwise seen from ahead (along -dir): faces are wound
+  // (a, d, b) to be front-facing from outside
   for (size_t k = 0; k + 1 < n; k++)
     for (int i = 0; i < segs; i++) {
       int j = (i + 1) % segs;
       uint32_t a = start + (uint32_t)(k * segs + i), b = start + (uint32_t)(k * segs + j);
       uint32_t c = a + segs, d = b + segs;
-      m.tri(a, b, d);
-      m.tri(a, d, c);
+      m.tri(a, d, b);
+      m.tri(a, c, d);
     }
   auto cap = [&](size_t k, bool atEnd) {
     vec3 dir = atEnd ? normalize(path[n - 1] - path[n - 2]) : normalize(path[0] - path[1]);
@@ -223,12 +224,65 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
     }
     for (int i = 0; i < segs; i++) {
       int j = (i + 1) % segs;
-      if (atEnd) m.tri(first + i, first + j, ci);
-      else m.tri(first + j, first + i, ci);
+      if (atEnd) m.tri(first + j, first + i, ci);
+      else m.tri(first + i, first + j, ci);
     }
   };
   if (capStart) cap(0, false);
   if (capEnd) cap(n - 1, true);
+}
+
+// Buttress root of a big tropical tree, for a trunk standing at the origin: a plank root that flows out of the
+// trunk at height h and sweeps down in a concave curve to the ground L metres out, bending sideways (bend -1..1),
+// wedge-shaped in section (half thickness th at the foot, thinner at the crest), smooth-shaded. Rigid.
+inline void buttressRoot(MeshData& m, float yaw, float trunkR, float L, float h, float th, float bend, vec3 col, int detail) {
+  const int K = detail == 0 ? 8 : 4, NR = 7;  // stations along the root, points around its section
+  vec3 d(std::cos(yaw), 0, std::sin(yaw)), sd(-d.z, 0, d.x);
+  auto centre = [&](float t) {  // bends to one side and snakes a little
+    return d * (trunkR * 0.55f + t * (L + trunkR * 0.45f)) + sd * (bend * L * (0.25f * t * t + 0.07f * std::sin(t * 4.5f)));
+  };
+  std::vector<vec3> P((size_t)(K + 1) * NR);
+  std::vector<vec3> mid(K + 1);
+  for (int k = 0; k <= K; k++) {
+    float t = (float)k / K;
+    vec3 c = centre(t), tan = centre(std::min(t + 0.05f, 1.0f)) - centre(std::max(t - 0.05f, 0.0f));
+    vec3 side = normalize(vec3(-tan.z, 0, tan.x));
+    float y0 = -0.4f, y1 = -0.15f + (h + 0.15f) * std::pow(1.0f - t, 1.8f);
+    float wb = th * (1.6f - 1.1f * t), wt = th * 0.4f * (1.0f - 0.5f * t), wm = lerpf(wb, wt, 0.55f) * 1.05f;
+    float ym = lerpf(y0, y1, 0.55f);
+    vec3 ring[NR] = {c + side * -wb + vec3(0, y0, 0), c + side * -wm + vec3(0, ym, 0), c + side * -wt + vec3(0, y1, 0),
+                     c + vec3(0, y1 + wt * 0.6f, 0),
+                     c + side * wt + vec3(0, y1, 0), c + side * wm + vec3(0, ym, 0), c + side * wb + vec3(0, y0, 0)};
+    for (int i = 0; i < NR; i++) P[(size_t)k * NR + i] = ring[i];
+    mid[k] = c + vec3(0, (y0 + y1) * 0.5f, 0);
+  }
+  // smooth normals: area-weighted face normals, each turned away from the section's middle line
+  std::vector<vec3> N(P.size(), vec3(0));
+  auto face = [&](size_t a, size_t b, size_t c, vec3 in) {
+    vec3 n = cross(P[b] - P[a], P[c] - P[a]);
+    if (dot(n, (P[a] + P[b] + P[c]) / 3.0f - in) < 0) n = -n;
+    N[a] += n; N[b] += n; N[c] += n;
+  };
+  for (int k = 0; k < K; k++)
+    for (int i = 0; i + 1 < NR; i++) {
+      size_t a = (size_t)k * NR + i, b = a + 1, c = a + NR, e = c + 1;
+      vec3 in = (mid[k] + mid[k + 1]) * 0.5f;
+      face(a, b, e, in);
+      face(a, e, c, in);
+    }
+  uint32_t base = (uint32_t)m.v.size();
+  for (size_t i = 0; i < P.size(); i++) {
+    float hf = clampf((P[i].y + 0.4f) / std::max(h, 0.5f), 0.0f, 1.0f);
+    m.add(P[i], normalize(N[i] + vec3(0, 1e-4f, 0)), col * (0.82f + 0.18f * std::sqrt(hf)), 0.0f);
+  }
+  for (int k = 0; k < K; k++)
+    for (int i = 0; i + 1 < NR; i++) {
+      uint32_t a = base + (uint32_t)(k * NR + i), b = a + 1, c = a + NR, e = c + 1;
+      vec3 in = (mid[k] + mid[k + 1]) * 0.5f;
+      vec3 n = cross(P[b - base] - P[a - base], P[e - base] - P[a - base]);
+      if (dot(n, (P[a - base] + P[e - base]) * 0.5f - in) >= 0) { m.tri(a, b, e); m.tri(a, e, c); }
+      else { m.tri(a, e, b); m.tri(a, c, e); }
+    }
 }
 
 }  // namespace plantutil

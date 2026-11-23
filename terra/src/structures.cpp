@@ -176,6 +176,19 @@ float templeMound(const TempleDims& T, float lx, float lz) {
   return h;
 }
 
+// Irregular shoreline of a pond, oasis or tarn basin: 1 in some directions, down to ~0.7 in others (lobes and
+// bays from the site seed). Polynomial in the direction (no libm), so it is identical on every platform.
+float shoreShape(uint32_t seed, float dx, float dz, float d) {
+  if (d < 1e-3f) return 1.0f;
+  float u = dx / d, v = dz / d;
+  float c2 = u * u - v * v, s2 = 2.0f * u * v;
+  float c3 = u * (4.0f * u * u - 3.0f), s3 = v * (3.0f - 4.0f * v * v);
+  float c4 = c2 * c2 - s2 * s2, s4 = 2.0f * c2 * s2;
+  auto k = [&](int sh) { return (float)((seed >> sh) & 255u) / 127.5f - 1.0f; };
+  float lobe = 0.5f * (k(0) * c2 + k(8) * s2) + 0.35f * (k(16) * c3 + k(24) * s3) + 0.25f * (k(4) * c4 + k(12) * s4);
+  return 1.0f - 0.3f * (0.5f + 0.5f * clampf(lobe, -1.0f, 1.0f));
+}
+
 }  // namespace
 
 // ============================================================== terrain shaping
@@ -213,7 +226,7 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
       if (s.waterR <= 0.0f) return baseH;
       float a = s.waterR * 1.15f;
       float depth = 3.5f + s.waterR * 0.08f;
-      float target = s.waterY + 0.5f - depth * bump(d / a);
+      float target = s.waterY + 0.5f - depth * bump(d / (a * shoreShape(s.seed, dx, dz, d)));
       float g = 1.0f - smoothstepf(a, R, d);
       return std::min(baseH, lerpf(baseH, target, g));
     }
@@ -221,7 +234,7 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
     case ST_OASIS: {
       if (s.waterR <= 0.0f) return baseH;
       float a = s.waterR * 1.25f;
-      float target = s.waterY + 0.4f - 1.9f * bump(d / a);
+      float target = s.waterY + 0.4f - 1.9f * bump(d / (a * shoreShape(s.seed, dx, dz, d)));
       float shelf = s.type == ST_OASIS ? 5.0f : 0.0f;  // flat green ring for the palms
       float g = 1.0f - smoothstepf(a + shelf, R, d);
       return lerpf(baseH, target, g);
@@ -1746,19 +1759,150 @@ void buildCave(Builder& b) {
 }
 
 // ================================================================= POND
-// alpine tarn: the water itself is the site's water disc; boulders and a few cushion plants on the shore
+void tuft(Builder& b, float x, float z, int n, float hMin, float hMax, vec3 cb, vec3 ct, float dy);
+void fernAt(Builder& b, vec3 base, float scale, vec3 leaf);
+
+// floating lily pad (a disc with a notch), sometimes with a small flower
+void lilyPad(Builder& b, float x, float z, float wy) {
+  Rng& r = b.r;
+  vec3 padC(0.24f, 0.40f, 0.16f);
+  float pr = r.range(0.3f, 0.55f), a0 = r.range(0, TWO_PI_F);
+  vec3 c(x, wy + 0.03f, z);
+  vec3 col = jit(r, padC, 0.12f);
+  const int NS = 8;
+  for (int k = 1; k < NS; k++) {  // k=0 wedge missing: the notch
+    float a = a0 + k * (TWO_PI_F / NS), a2 = a0 + (k + 1) * (TWO_PI_F / NS);
+    vec3 p1 = c + vec3(std::cos(a) * pr, 0, std::sin(a) * pr), p2 = c + vec3(std::cos(a2) * pr, 0, std::sin(a2) * pr);
+    b.m.tri(b.m.add(c, vec3(0, 1, 0), col, 0), b.m.add(p2, vec3(0, 1, 0), col * 0.95f, 0),
+            b.m.add(p1, vec3(0, 1, 0), col * 0.95f, 0));
+  }
+  if (r.uniform() < 0.25f) {  // small flower
+    vec3 fc = r.uniform() < 0.5f ? vec3(0.92f, 0.90f, 0.84f) : vec3(0.88f, 0.62f, 0.70f);
+    vec3 fp = c + vec3(r.range(-0.1f, 0.1f), 0.02f, r.range(-0.1f, 0.1f));
+    for (int k = 0; k < 5; k++) {
+      float a = k * (TWO_PI_F / 5.0f);
+      vec3 tip = fp + vec3(std::cos(a) * 0.14f, 0.1f, std::sin(a) * 0.14f);
+      vec3 s1 = fp + vec3(std::cos(a + 0.6f) * 0.05f, 0.0f, std::sin(a + 0.6f) * 0.05f);
+      vec3 s2 = fp + vec3(std::cos(a - 0.6f) * 0.05f, 0.0f, std::sin(a - 0.6f) * 0.05f);
+      b.tri2(s1, tip, s2, fc, 0, 0, 0);
+    }
+  }
+}
+
+// clump of reeds with a few cattail heads
+void reedClump(Builder& b, vec3 p) {
+  Rng& r = b.r;
+  int n = r.irange(9, 15);
+  b.blades(p, n, 1.1f, 2.2f, 0.55f, 0.035f, vec3(0.34f, 0.42f, 0.20f), vec3(0.60f, 0.62f, 0.36f), 0.5f);
+  // cattail heads
+  for (int k = 0; k < 3; k++) {
+    vec3 bs = p + vec3(r.range(-0.4f, 0.4f), 0, r.range(-0.4f, 0.4f));
+    float hh = r.range(1.5f, 2.2f);
+    vec3 top = bs + vec3(r.range(-0.1f, 0.1f), hh, r.range(-0.1f, 0.1f));
+    b.tube({bs, top}, {0.015f, 0.01f}, 3, vec3(0.36f, 0.42f, 0.22f), vec3(0.45f, 0.48f, 0.28f), 0, 0.5f);
+    vec3 hd = top - vec3(0, 0.12f, 0);
+    b.tube({hd - vec3(0, 0.15f, 0), hd + vec3(0, 0.1f, 0)}, {0.04f, 0.04f}, 4, vec3(0.32f, 0.22f, 0.14f),
+           vec3(0.36f, 0.25f, 0.16f), 0.45f, 0.5f, true, true);
+  }
+}
+
+// tarn: a small lake in a basin; the water itself is the site's water disc. Its shore is dressed for the
+// country around it: boulders everywhere; reeds and cattails in the shallows, lily pads, sedges, horsetails and
+// ferns in temperate lands; sedges, cotton grass and mossy stones where it is cold.
 void buildTarn(Builder& b) {
   Rng& r = b.r;
-  float WR = b.s.waterR;
-  int n = 14 + (int)(WR * 0.4f);
-  for (int i = 0; i < n; i++) {
-    float a = r.range(0, TWO_PI_F), d = WR * r.range(0.95f, 1.45f);
-    float x = std::cos(a) * d, z = std::sin(a) * d;
-    float sz = r.uniform() < 0.2f ? r.range(1.0f, 2.2f) : r.range(0.3f, 0.9f);
-    b.rock(vec3(x, b.ground(x, z) + sz * 0.1f, z), vec3(sz, sz * 0.6f, sz * 0.85f), sz > 0.8f ? 1 : 0, C_STONE,
-           vec3(0.45f, 0.46f, 0.30f));
-    if (sz > 0.8f) b.collider(x, z, sz * 0.9f);
+  float WR = b.s.waterR, wy = b.s.waterY - b.s.y;
+  bool cold = b.bw[BI_MOUNTAIN] + b.bw[BI_TUNDRA] > 0.4f;
+  bool lush = b.bw[BI_FOREST] + b.bw[BI_JUNGLE] + b.bw[BI_MARSH] + b.bw[BI_CONIFER] > 0.4f;
+  // the real shoreline, found along 64 directions (the basin also follows the ground around it)
+  const int NA = 64;
+  float shore[NA];
+  for (int k = 0; k < NA; k++) {
+    float a = k * (TWO_PI_F / NA), d = WR * 0.6f;
+    while (d < WR && b.ground(std::cos(a) * d, std::sin(a) * d) < wy) d += 0.5f;
+    shore[k] = d;
   }
+  // a spot at 'off' metres outside (> 0) or inside (< 0) the shoreline
+  auto atShore = [&](float a, float off) {
+    float u = a / TWO_PI_F * NA;
+    u -= std::floor(u / NA) * NA;
+    int k = (int)u % NA;
+    float d = lerpf(shore[k], shore[(k + 1) % NA], u - std::floor(u)) + off;
+    return vec3(std::cos(a) * d, 0.0f, std::sin(a) * d);
+  };
+  auto depthAt = [&](vec3 p) { return wy - b.ground(p.x, p.z); };
+  int n = (cold ? 14 : 8) + (int)(WR * (cold ? 0.4f : 0.25f));
+  for (int i = 0; i < n; i++) {
+    vec3 p = atShore(r.range(0, TWO_PI_F), r.range(-0.5f, 0.45f * WR));
+    float sz = r.uniform() < 0.2f ? r.range(1.0f, 2.2f) : r.range(0.3f, 0.9f);
+    b.rock(vec3(p.x, b.ground(p.x, p.z) + sz * 0.1f, p.z), vec3(sz, sz * 0.6f, sz * 0.85f), sz > 0.8f ? 1 : 0, C_STONE,
+           vec3(0.45f, 0.46f, 0.30f));
+    if (sz > 0.8f) b.collider(p.x, p.z, sz * 0.9f);
+  }
+  vec3 sedgeB = cold ? vec3(0.36f, 0.36f, 0.22f) : vec3(0.28f, 0.40f, 0.16f);
+  vec3 sedgeT = cold ? vec3(0.62f, 0.58f, 0.38f) : vec3(0.52f, 0.60f, 0.30f);
+  int nSedge = 18 + (int)(WR * 0.8f);
+  for (int i = 0; i < nSedge; i++) {  // sedge tufts all along the bank and in the wet margin
+    vec3 p = atShore(r.range(0, TWO_PI_F), r.range(-0.6f, 3.5f));
+    tuft(b, p.x, p.z, 7, 0.35f, cold ? 0.6f : 0.9f, sedgeB, sedgeT, 0.0f);
+  }
+  if (cold) {
+    for (int i = 0; i < 10 + (int)(WR * 0.3f); i++) {  // cotton grass: slender stems with white tufts
+      vec3 p = atShore(r.range(0, TWO_PI_F), r.range(-0.3f, 2.5f));
+      p.y = b.ground(p.x, p.z);
+      for (int k = 0; k < 5; k++) {
+        vec3 bs = p + vec3(r.range(-0.3f, 0.3f), -0.05f, r.range(-0.3f, 0.3f));
+        vec3 top = bs + vec3(r.range(-0.08f, 0.08f), r.range(0.35f, 0.6f), r.range(-0.08f, 0.08f));
+        b.tube({bs, top}, {0.01f, 0.007f}, 3, vec3(0.38f, 0.40f, 0.22f), vec3(0.48f, 0.48f, 0.30f), 0, 0.6f);
+        b.blob(top + vec3(0, 0.04f, 0), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.05f, 0.07f, 0.05f), 0,
+               vec3(0.93f, 0.93f, 0.90f), 0.05f, 0.1f, true);
+      }
+    }
+    return;
+  }
+  // reed beds standing in the shallows, in a few stretches of the shore
+  int beds = 2 + (int)(WR / 15.0f);
+  for (int bd = 0; bd < beds; bd++) {
+    float a0 = r.range(0, TWO_PI_F), span = r.range(4.0f, 9.0f) / WR;
+    int nc = 3 + (int)(span * WR / 2.0f);
+    for (int i = 0; i < nc; i++) {
+      vec3 p = atShore(a0 + span * (float)i / nc + r.range(-0.03f, 0.03f), -r.range(0.2f, 2.2f));
+      if (depthAt(p) > 0.9f) continue;
+      reedClump(b, b.onGround(p.x, p.z));
+    }
+  }
+  // lily pads in sheltered water a few metres out
+  int clusters = 1 + (int)(WR / 18.0f);
+  for (int cl = 0; cl < clusters; cl++) {
+    vec3 c0 = atShore(r.range(0, TWO_PI_F), -r.range(3.0f, 7.0f));
+    int np = r.irange(7, 12);
+    for (int i = 0; i < np; i++) {
+      float x = c0.x + r.range(-2.5f, 2.5f), z = c0.z + r.range(-2.5f, 2.5f);
+      float dpt = depthAt(vec3(x, 0, z));
+      if (dpt < 0.4f || dpt > 3.0f || x * x + z * z > WR * WR * 0.9f) continue;
+      lilyPad(b, x, z, wy);
+    }
+  }
+  // horsetails and (in damp woods) ferns on the bank
+  for (int i = 0; i < 4 + (int)(WR * 0.1f); i++) {
+    vec3 p = atShore(r.range(0, TWO_PI_F), r.range(0.3f, 2.5f));
+    p.y = b.ground(p.x, p.z);
+    for (int k = 0; k < 6; k++) {
+      vec3 bs = p + vec3(r.range(-0.4f, 0.4f), -0.1f, r.range(-0.4f, 0.4f));
+      float hh = r.range(0.8f, 1.4f);
+      b.tube({bs, bs + vec3(r.range(-0.1f, 0.1f), hh, r.range(-0.1f, 0.1f))}, {0.035f, 0.012f}, 4, vec3(0.32f, 0.42f, 0.18f),
+             vec3(0.44f, 0.56f, 0.24f), 0, 0.8f, true);
+    }
+  }
+  if (lush)
+    for (int i = 0; i < 6 + (int)(WR * 0.15f); i++) {
+      vec3 p = atShore(r.range(0, TWO_PI_F), r.range(1.5f, 5.0f));
+      fernAt(b, b.onGround(p.x, p.z, 0.0f), r.range(0.7f, 1.1f), vec3(0.26f, 0.42f, 0.16f));
+    }
+  float fa = r.range(0, TWO_PI_F);
+  vec3 fp = atShore(fa, 0.5f);
+  b.spawn(CR_FROG, fp.x, fp.z, 4);
+  b.spawn(CR_DRAGONFLY, fp.x * 0.6f, fp.z * 0.6f, 3);
 }
 
 void buildPond(Builder& b) {
@@ -1767,35 +1911,14 @@ void buildPond(Builder& b) {
   float WR = b.s.waterR;
   float shore = WR * 0.92f;
   // lily pads in a couple of clusters
-  vec3 padC(0.24f, 0.40f, 0.16f);
   for (int cl = 0; cl < 2; cl++) {
     float ca = r.range(0, TWO_PI_F), cd = r.range(0.25f, 0.6f) * WR;
     float cx = std::cos(ca) * cd, czc = std::sin(ca) * cd;
     int np = r.irange(5, 8);
     for (int i = 0; i < np; i++) {
       float x = cx + r.range(-1.8f, 1.8f), z = czc + r.range(-1.8f, 1.8f);
-      if (x * x + z * z > (shore - 1.0f) * (shore - 1.0f)) continue;
-      float pr = r.range(0.3f, 0.55f), a0 = r.range(0, TWO_PI_F);
-      vec3 c(x, wy + 0.03f, z);
-      vec3 col = jit(r, padC, 0.12f);
-      const int NS = 8;
-      for (int k = 1; k < NS; k++) {  // k=0 wedge missing: the notch
-        float a = a0 + k * (TWO_PI_F / NS), a2 = a0 + (k + 1) * (TWO_PI_F / NS);
-        vec3 p1 = c + vec3(std::cos(a) * pr, 0, std::sin(a) * pr), p2 = c + vec3(std::cos(a2) * pr, 0, std::sin(a2) * pr);
-        b.m.tri(b.m.add(c, vec3(0, 1, 0), col, 0), b.m.add(p2, vec3(0, 1, 0), col * 0.95f, 0),
-                b.m.add(p1, vec3(0, 1, 0), col * 0.95f, 0));
-      }
-      if (r.uniform() < 0.25f) {  // small flower
-        vec3 fc = r.uniform() < 0.5f ? vec3(0.92f, 0.90f, 0.84f) : vec3(0.88f, 0.62f, 0.70f);
-        vec3 fp = c + vec3(r.range(-0.1f, 0.1f), 0.02f, r.range(-0.1f, 0.1f));
-        for (int k = 0; k < 5; k++) {
-          float a = k * (TWO_PI_F / 5.0f);
-          vec3 tip = fp + vec3(std::cos(a) * 0.14f, 0.1f, std::sin(a) * 0.14f);
-          vec3 s1 = fp + vec3(std::cos(a + 0.6f) * 0.05f, 0.0f, std::sin(a + 0.6f) * 0.05f);
-          vec3 s2 = fp + vec3(std::cos(a - 0.6f) * 0.05f, 0.0f, std::sin(a - 0.6f) * 0.05f);
-          b.tri2(s1, tip, s2, fc, 0, 0, 0);
-        }
-      }
+      if (x * x + z * z > (shore - 1.0f) * (shore - 1.0f) || b.ground(x, z) > wy - 0.25f) continue;
+      lilyPad(b, x, z, wy);
     }
   }
   // reed clumps along the shore (some in shallow water)
@@ -1804,19 +1927,7 @@ void buildPond(Builder& b) {
   for (int i = 0; i < nc; i++) {
     float a = ra + i * (TWO_PI_F / nc) * r.range(0.6f, 1.0f);
     float d = shore * r.range(0.82f, 1.02f);
-    vec3 p = b.onGround(std::cos(a) * d, std::sin(a) * d);
-    int n = r.irange(9, 15);
-    b.blades(p, n, 1.1f, 2.2f, 0.55f, 0.035f, vec3(0.34f, 0.42f, 0.20f), vec3(0.60f, 0.62f, 0.36f), 0.5f);
-    // cattail heads
-    for (int k = 0; k < 3; k++) {
-      vec3 bs = p + vec3(r.range(-0.4f, 0.4f), 0, r.range(-0.4f, 0.4f));
-      float hh = r.range(1.5f, 2.2f);
-      vec3 top = bs + vec3(r.range(-0.1f, 0.1f), hh, r.range(-0.1f, 0.1f));
-      b.tube({bs, top}, {0.015f, 0.01f}, 3, vec3(0.36f, 0.42f, 0.22f), vec3(0.45f, 0.48f, 0.28f), 0, 0.5f);
-      vec3 hd = top - vec3(0, 0.12f, 0);
-      b.tube({hd - vec3(0, 0.15f, 0), hd + vec3(0, 0.1f, 0)}, {0.04f, 0.04f}, 4, vec3(0.32f, 0.22f, 0.14f),
-             vec3(0.36f, 0.25f, 0.16f), 0.45f, 0.5f, true, true);
-    }
+    reedClump(b, b.onGround(std::cos(a) * d, std::sin(a) * d));
   }
   // shore stones
   for (int i = 0; i < 10; i++) {
@@ -2086,25 +2197,32 @@ void buildRockArch(Builder& b) {
   float legW = r.range(2.4f, 3.4f), topW = r.range(1.4f, 2.2f);
   float legD = r.range(3.2f, 4.8f), topD = r.range(2.2f, 3.2f);
   float gA = b.gmin(-S * 0.5f, 0, legW), gB = b.gmin(S * 0.5f, 0, legW);
-  float gLo = gA < gB ? gA : gB;
   float Hc = H - topW;  // centreline apex
-  // centreline: legs nearly vertical, round crown; extended underground at both ends
-  const int NR = 40;
+  // centreline: an inverted catenary (the curve a free-standing arch erodes to), a little lopsided, sampled
+  // evenly along its length; continued underground along the legs
+  float cat = r.range(1.0f, 1.7f), skew = r.range(-0.12f, 0.12f);
+  float chA = std::cosh(cat);
+  auto centre = [&](float t) {
+    float u = 2.0f * t - 1.0f;
+    float shape = (chA - std::cosh(cat * u)) / (chA - 1.0f);
+    return vec3(S * 0.5f * (u + skew * (1.0f - u * u)), lerpf(gA, gB, t) + Hc * shape, 0);
+  };
+  const int NR = 56, FINE = 400;
+  std::vector<float> arc(FINE + 1, 0.0f);
+  for (int i = 1; i <= FINE; i++) arc[i] = arc[i - 1] + length(centre((float)i / FINE) - centre((float)(i - 1) / FINE));
   std::vector<vec3> P;
   std::vector<float> T;
-  P.push_back(vec3(-S * 0.5f - 0.3f, gLo - 3.0f, 0));
+  P.push_back(vec3(0));
   T.push_back(0.0f);
-  for (int i = 0; i <= NR; i++) {
-    float t = (float)i / NR;
-    float u = 2.0f * t - 1.0f;
-    float au = u < 0 ? -u : u;
-    float shape = 1.0f - au * au * au * (0.35f + 0.65f * au);  // flat-ish crown, steep legs
-    float yb = lerpf(gA, gB, t);
-    float x = u * S * 0.5f * (1.0f - 0.08f * (1.0f - au));
-    P.push_back(vec3(x, yb + Hc * shape, 0));
+  for (int i = 0, f = 0; i <= NR; i++) {
+    float want = arc[FINE] * i / NR;
+    while (f < FINE - 1 && arc[f + 1] < want) f++;
+    float t = (f + clampf((want - arc[f]) / std::max(arc[f + 1] - arc[f], 1e-5f), 0.0f, 1.0f)) / FINE;
+    P.push_back(centre(t));
     T.push_back(t);
   }
-  P.push_back(vec3(S * 0.5f + 0.3f, gLo - 3.0f, 0));
+  P[0] = P[1] - normalize(P[2] - P[1]) * 3.5f;
+  P.push_back(P.back() + normalize(P.back() - P[P.size() - 2]) * 3.5f);
   T.push_back(1.0f);
   // cross-section rings (rounded square, eroded)
   const int M = 12;
@@ -2120,8 +2238,8 @@ void buildRockArch(Builder& b) {
     float t = T[l];
     float u = 2.0f * t - 1.0f;
     float au = u < 0 ? -u : u;
-    float k = au * au;
-    float hr = lerpf(topW, legW, k), hd = lerpf(topD, legD, k);
+    float k = std::pow(au, 2.2f), flare = smoothstepf(0.72f, 1.0f, au);  // thin crown, legs swelling to the ground
+    float hr = lerpf(topW, legW, k) * (1.0f + 0.4f * flare), hd = lerpf(topD, legD, k) * (1.0f + 0.25f * flare);
     for (int j = 0; j < M; j++) {
       float a = (float)j / M * TWO_PI_F;
       float ca = std::cos(a), sa = std::sin(a);
@@ -4993,7 +5111,8 @@ void buildManor(Builder& b) {
   {
     const float th = 2.4f;  // half size; the tower stands against the front corner (-x, +z), its door to the front
     float tx = -hx - th + 0.35f, tz = hz + th - 0.35f, TH = H + r.range(3.0f, 4.0f);
-    std::vector<Opening> tdoor = {{th - 0.55f, th + 0.55f, 0.0f, 2.4f}};
+    // the door sits off centre towards the court: the forecourt's side wall meets the tower front at its middle
+    std::vector<Opening> tdoor = {{th + 0.5f, th + 1.65f, 0.0f, 2.4f}};
     std::vector<Opening> slit = {{th - 0.2f, th + 0.2f, TH - 3.0f, TH - 1.8f}};
     auto ttop = [&](float) { return TH - base; };
     // walls (outside faces), the door towards the courtyard (+z side)

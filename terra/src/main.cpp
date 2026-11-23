@@ -113,7 +113,7 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
 // ============================================================== biome ambience
 // Each biome has its own air, applied on top of the time of day (not under water):
 //  - jungle: a humid green-grey haze under the canopy, soft green light (fades above the canopy);
-//  - mountains: a blizzard that never stops, a volume in the world (storm.h): ~30-70 m of sight inside breathing
+//  - mountains: a blizzard that never stops, a volume in the world (storm.h): ~40-90 m of sight inside breathing
 //    with the gusts, a white wall seen from outside, a layer ~150 m thick seen from the air; inside: flat
 //    shadowless light, driven snow;
 //  - every other biome a haze of its own colour and depth: crisp blue plains air, green-gold forest, golden
@@ -132,7 +132,7 @@ static Ambience biomeAmbience(Atmos& a, const float* sb, float aboveGround, floa
   auto lumOf = [](vec3 c) { return c.x * 0.3f + c.y * 0.6f + c.z * 0.1f; };
   const float lum = lumOf(a.fogCol);
   am.gust = clampf(0.5f + 0.32f * std::sin(t * 0.29f) + 0.18f * std::sin(t * 0.71f + 2.0f) + 0.1f * std::sin(t * 1.9f), 0.0f, 1.0f);
-  am.sigma = 3.0f / lerpf(72.0f, 30.0f, am.gust);  // ~95 % white at this distance
+  am.sigma = 3.0f / lerpf(90.0f, 40.0f, am.gust);  // ~95 % white at this distance
   am.stormCol = lerp(vec3(0.84f, 0.88f, 0.97f) * 1.2f * lum, a.fogCol, 0.25f);
   const float morning = std::exp(-std::pow((hours - 7.0f) / 1.8f, 2.0f));
   float haze = 0.0f;
@@ -1202,7 +1202,7 @@ int main(int argc, char** argv) {
       }
       startX = bx;
       startZ = bz;
-      logf("site: %s at %.0f %.0f\n", STRUCTURE_NAMES[site.type], site.x, site.z);
+      logf("site: %s at %.0f %.0f rot %.3f\n", STRUCTURE_NAMES[site.type], site.x, site.z, site.rot);
     }
   }
   double originX = std::floor(startX / REBASE_STEP) * REBASE_STEP, originZ = std::floor(startZ / REBASE_STEP) * REBASE_STEP;

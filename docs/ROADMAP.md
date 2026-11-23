@@ -139,7 +139,30 @@ more sites (huts, houses, manors), colliders spanning the whole height of the wo
 - About 25 % more herds and small animals on land.
 
 ## Where we are / next steps
-- v4.3.0 (2026-11-23): playtest fixes of v4.2 (see above). `main` is clean, no WIP branch.
+- v4.3.0 (2026-11-23): playtest fixes of v4.2 (see above).
+- **Playtest of v4.3 (2026-11-23), done on branch `wip-v4.4`** (not released yet):
+  - Tundra dwarf shrub rebuilt: a low mat of twigs ending in tufts of small russet/orange/olive leaves, with
+    berries (it read as a faceted rock).
+  - Buttress roots of the emergent, the jungle giant and the vine tree: one shared builder
+    (`plantutil::buttressRoot`): plank roots flowing out of the trunk in a concave sweep down to the ground,
+    snaking sideways, wedge-shaped, smooth-shaded (were flat triangular "rocket" fins).
+  - Larch slimmer and airier: slim inner cone, narrower sprays, crown ~10 % narrower.
+  - Tarns and watering holes: irregular shores (lobes and bays from the site seed, libm-free); the water is a
+    polar grid with the true depth at every vertex, so shallows, foam fringe and edge follow the shore like the
+    sea and lakes; tarns dressed by biome (reeds and cattails, lily pads, sedges, horsetails, ferns; sedges and
+    cotton grass where cold).
+  - Driftwood, bones, frosted shrubs and snags were drawn inside out (`tubeCol` winding), hence too dark: fixed.
+  - Stone arch: an inverted catenary sampled along its length, a little lopsided, thin crown, legs swelling
+    to the ground (was a flat crown on straight legs).
+  - Rock and snow bump shading toned down and kept in the surface plane (strong tilts flipped normals on
+    cliffs: dark blotches on savanna and desert butte faces).
+  - Storm: mountain weight blurred (~250 m) so the storm thins out and sinks towards its edge instead of
+    standing as a block; ~25 % less dense (sight ~40-90 m inside).
+  - Animals interpolated between the 30 Hz simulation steps (smooth on high-refresh screens).
+  - Every site piece can be stood on (thin walls and tall stones made the player slide off sideways).
+  - Ruined manor: the tower door moved off the forecourt wall that blocked it.
+  - World changed on purpose (pond/tarn basins, arch shape, manor door): new `--worldhash` 9c51f53b5b3d2c3c.
+- Next: playtest `wip-v4.4`, then release it as v4.4.0 (hygiene pass, version bump, merge, packages).
 - The long-term idea list was cleared on request (2026-11-23): the user says what to build next.
 - To watch in the next playtest: the storm wall seen from outside and from the air (too uniform? too bright at
   night?), the sight inside it; the new biome hazes; walking into houses and up the manor tower; the gentler climb

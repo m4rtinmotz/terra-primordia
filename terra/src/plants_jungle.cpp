@@ -3,6 +3,7 @@
 // soft-shaded triangles, natural desaturated vertex colours. Shape-defining random values are drawn first
 // so the 3 LODs of one seed match; far LODs stay very cheap because the jungle is the densest biome.
 #include "plants_biome.h"
+#include "plants_util.h"
 #include <cmath>
 #include <vector>
 
@@ -96,31 +97,6 @@ void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec
   m.tri(ia, ic, id);
 }
 
-// Plank buttress root: a thin curved fin from the trunk out to the ground (both faces at detail 0).
-void buttress(MeshData& m, float a, float trunkR, float L, float h, float th, vec3 col, int detail) {
-  vec3 d = dirYaw(a), sd(-d.z, 0, d.x);
-  vec3 T = d * (trunkR * 0.7f) + vec3(0, h, 0), M = d * (trunkR + L * 0.4f) + vec3(0, h * 0.3f, 0);
-  vec3 O = d * (trunkR + L) + vec3(0, -0.3f, 0), B = d * (trunkR * 0.7f) + vec3(0, -0.3f, 0);
-  vec3 Mb = d * (trunkR + L * 0.4f) + vec3(0, -0.3f, 0);
-  if (detail == 0) {
-    for (int s = -1; s <= 1; s += 2) {
-      vec3 o = sd * (th * s), ins = sd * (-s * 1.0f);
-      flatTriOut(m, B + o, Mb + o, M + o * 0.8f, col, 0, 0, 0, ins);
-      flatTriOut(m, B + o, M + o * 0.8f, T + o * 0.6f, col, 0, 0, 0, ins);
-      flatTriOut(m, Mb + o, O + o * 0.4f, M + o * 0.8f, col, 0, 0, 0, ins);
-    }
-    vec3 c = col * 1.06f;
-    flatTriOut(m, T + sd * (th * 0.6f), T - sd * (th * 0.6f), M + sd * (th * 0.8f), c, 0, 0, 0, Mb);
-    flatTriOut(m, M + sd * (th * 0.8f), T - sd * (th * 0.6f), M - sd * (th * 0.8f), c, 0, 0, 0, Mb);
-    flatTriOut(m, M + sd * (th * 0.8f), M - sd * (th * 0.8f), O + sd * (th * 0.4f), c, 0, 0, 0, Mb);
-    flatTriOut(m, O + sd * (th * 0.4f), M - sd * (th * 0.8f), O - sd * (th * 0.4f), c, 0, 0, 0, Mb);
-  } else {
-    m.flatTri(B, Mb, M, col, 0, 0, 0);
-    m.flatTri(B, M, T, col, 0, 0, 0);
-    m.flatTri(Mb, O, M, col, 0, 0, 0);
-  }
-}
-
 // Hanging liana: a thin rope from s dropping by `drop`, slightly swinging out; sways most at the bottom.
 void liana(MeshData& m, vec3 s, float drop, float swing, float yaw, float rad, vec3 col, int segs) {
   vec3 d = dirYaw(yaw);
@@ -188,7 +164,7 @@ void buildEmergent(MeshData& m, Rng& r, int detail) {
     tips[b] = vec3(lx, 0, lz) + dirYaw(brA[b]) * L + vec3(0, H * r.range(0.88f, 0.93f), 0);
   }
   float butL[5], butH[5];
-  for (int b = 0; b < 5; b++) { butL[b] = r.range(3.0f, 4.6f); butH[b] = r.range(4.5f, 7.0f); }
+  for (int b = 0; b < 5; b++) { butL[b] = r.range(2.4f, 5.2f); butH[b] = r.range(3.0f, 7.5f); }
   // trunk: tall, straight, pale
   vec3 top(lx, crownY, lz);
   std::vector<vec3> path = {{0, -0.5f, 0}, {0, 6.0f, 0}, {lx * 0.4f, H * 0.45f, lz * 0.4f}, top, top + vec3(0, H * 0.08f, 0)};
@@ -196,7 +172,9 @@ void buildEmergent(MeshData& m, Rng& r, int detail) {
   if (detail >= 2) { path = {path[0], path[2], path[4]}; rad = {1.2f, 0.75f, 0.38f}; }
   tube(m, path, rad, lodPick(detail, 8, 6, 4), bark * 0.8f, bark, H, 0.05f);
   if (detail <= 1)
-    for (int b = 0; b < 5; b++) buttress(m, rot + 0.6f + b * (2 * PI / 5), 1.0f, butL[b], butH[b], 0.2f, bark * 0.85f, detail);
+    for (int b = 0; b < 5; b++)
+      plantutil::buttressRoot(m, rot + 0.6f + b * (2 * PI / 5), 1.1f, butL[b], butH[b], 0.45f, (float)((b * 3) % 5 - 2) * 0.4f,
+                              bark * 0.85f, detail);
   // near-horizontal limbs to the umbrella
   if (detail <= 1)
     for (int b = 0; b < NB; b++) {
@@ -265,7 +243,10 @@ void buildCanopyTree(MeshData& m, Rng& r, int detail) {
   if (detail >= 2) { path = {path[0], top}; rad = {0.55f, 0.28f}; }
   tube(m, path, rad, lodPick(detail, 6, 5, 3), bark * 0.8f, bark, H, 0.05f);
   if (detail == 0)
-    for (int b = 0; b < 3; b++) buttress(m, rot + b * 2.1f, 0.4f, r.range(0.8f, 1.4f), r.range(1.2f, 2.2f), 0.09f, bark * 0.85f, 0);
+    for (int b = 0; b < 3; b++) {
+      float L = r.range(0.8f, 1.4f), h = r.range(1.2f, 2.2f);
+      plantutil::buttressRoot(m, rot + b * 2.1f, 0.45f, L, h, 0.18f, (float)(b - 1) * 0.6f, bark * 0.85f, 0);
+    }
   // limbs to the outer clumps
   if (detail <= 1)
     for (int c = 1; c < NC; c += (detail ? 2 : 1)) {

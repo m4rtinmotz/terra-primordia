@@ -1,7 +1,7 @@
 #pragma once
 // The blizzard of the mountains as a volume in the world: a map of the storm around the player (strength, top of
 // the storm layer) built on a worker thread from the world generator. The shaders integrate it along each view
-// ray (stormAmount in shaders.h), so the storm is a white wall seen from outside and ~30-70 m of sight inside.
+// ray (stormAmount in shaders.h), so the storm is a white wall seen from outside (thinning out over ~300 m at the edge of the mountains) and ~40-90 m of sight inside.
 // Weather, not static content: it may depend on the player's position and time.
 #include <cstdint>
 #include <future>

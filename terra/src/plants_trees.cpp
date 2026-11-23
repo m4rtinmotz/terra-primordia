@@ -801,7 +801,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
   float tintG = r.range(0.0f, 0.3f);
   vec3 leaf = lerp(vec3(0.42f, 0.55f, 0.20f), vec3(0.62f, 0.58f, 0.18f), tintG);
   float crownBase = H * r.range(0.14f, 0.22f);
-  float maxR = r.range(3.0f, 3.6f) * S;
+  float maxR = r.range(2.7f, 3.2f) * S;
   float lean = r.range(-0.2f, 0.2f), leanA = r.range(0, 2 * PI);
   vec3 leanD = dirYaw(leanA) * lean;
   auto trunkAt = [&](float y) { return leanD * (y / H) * (y / H) + vec3(0, y, 0); };
@@ -821,7 +821,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
     br[b].a = b * 2.39996f + r.range(-0.3f, 0.3f);
     br[b].len = crownR(br[b].y) * r.range(0.8f, 1.12f) + 0.25f;
     br[b].rise = r.range(0.0f, 0.2f);
-    br[b].droop = r.range(0.4f, 0.7f);
+    br[b].droop = r.range(0.4f, 0.72f);
     br[b].tint = r.range(-0.1f, 0.1f);
   }
 
@@ -868,7 +868,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
     vec3 side(-d.z, 0, d.x);
     vec3 s = trunkAt(p.y) - vec3(0, 0.1f, 0);
     float len = p.len * (detail == 1 ? 1.1f : 1.0f);
-    float w0 = (0.3f + len * 0.2f) * (detail == 1 ? 1.4f : 1.0f);
+    float w0 = (0.24f + len * 0.14f) * (detail == 1 ? 1.4f : 1.0f);
     std::vector<vec3> c(segs + 1), lft(segs + 1), rgt(segs + 1);
     for (int k = 0; k <= segs; k++) {
       float t = (float)k / segs;
@@ -891,13 +891,13 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
       softQuad(m, c[k], rgt[k], rgt[k + 1], c[k + 1], ct, cs, cs, ct, f0, f0, f1, f1, 0.7f);
     }
   }
-  // dark inner cone fills the gaps between sprays so the crown reads as one soft mass
+  // slim dark inner cone along the trunk: the gaps between the sprays stay airy, without seeing straight through
   {
     const int n = detail == 0 ? 9 : 7;
     float ys[4] = {crownBase + 0.2f, lerpf(crownBase, H, 0.3f), lerpf(crownBase, H, 0.62f), H * 0.97f};
     vec3 cc = leaf * (detail == 0 ? 0.72f : 0.8f);
     for (int k = 0; k < 3; k++) {
-      float r0 = crownR(ys[k]) * 0.42f, r1 = k == 2 ? 0.05f : crownR(ys[k + 1]) * 0.42f;
+      float r0 = crownR(ys[k]) * 0.24f, r1 = k == 2 ? 0.05f : crownR(ys[k + 1]) * 0.24f;
       float f0 = flexAt(ys[k], H, 0.4f), f1 = flexAt(ys[k + 1], H, 0.4f);
       for (int i = 0; i < n; i++) {
         float a0 = (float)i / n * 2 * PI, a1 = (float)(i + 1) / n * 2 * PI;

@@ -206,32 +206,36 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     for (int k = 0; k < 3; k++) { piece.mn[k] = mn[k]; piece.mx[k] = mx[k]; }
     if (!piece.mesh.idx.empty()) c.structs.push_back(std::move(piece));
     for (const StructCollider& sc : cols)
-      c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, sc.y0 + s.y, sc.y1 + s.y, sc.hx, sc.hz, sc.ca, sc.sa,
-                              sc.hx > 0 ? (std::min(sc.hx, sc.hz) >= 0.5f ? 1u : 0u) : colliderTop(sc.r, sc.y1 - sc.y0)});
+      c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, sc.y0 + s.y, sc.y1 + s.y, sc.hx, sc.hz, sc.ca, sc.sa, 1u});  // every site piece can be stood on
     for (const StructSpawn& ss : sp) {
       if (ss.count <= 0) continue;
       c.siteSpawns.push_back({ss.creature, ss.x + dx, ss.z + dz, ss.count});
     }
-    if (s.waterR > 0.5f) {  // pond water disc (may slightly overhang the chunk: fine)
-      const int SEG = 28;
-      auto depthAt = [&](double ax, double az) {
+    if (s.waterR > 0.5f) {
+      // pond / tarn water: a polar grid with the true depth at every vertex (rings closer together towards the
+      // shore), so the shallows, the foam fringe and the edge (depth < 0 is discarded) follow the real shoreline
+      // like the sea and lakes do; it never reaches past waterR (where the swimmable water ends)
+      const float RING[] = {0.0f, 0.3f, 0.52f, 0.68f, 0.78f, 0.85f, 0.9f, 0.94f, 0.97f, 1.0f};
+      const int NRING = (int)(sizeof(RING) / sizeof(RING[0]));
+      const int SEG = std::min(128, std::max(32, (int)(2.0f * PI * s.waterR / 2.5f)));
+      auto vtx = [&](float rad, int k) {
+        float a = k * 2.0f * PI / SEG, rx = std::cos(a) * rad, rz = std::sin(a) * rad;
         std::vector<StructureSite> one{s};
-        float h = WorldGen::applySites(one, ax, az, gen.baseHeight(ax, az, nullptr, nullptr));
-        return s.waterY - h;
-      };
-      auto marshAt = [&](float lx, float lz) {
+        float h = WorldGen::applySites(one, s.x + rx, s.z + rz, gen.baseHeight(s.x + rx, s.z + rz, nullptr, nullptr));
         float w[BI_COUNT];
-        c.biomeAt(lx, lz, w);
-        return w[BI_MARSH];
+        c.biomeAt(dx + rx, dz + rz, w);
+        return WaterVtx{dx + rx, s.waterY, dz + rz, s.waterY - h, w[BI_MARSH]};
       };
-      WaterVtx center{dx, s.waterY, dz, depthAt(s.x, s.z), marshAt(dx, dz)};
-      std::vector<WaterVtx> rim(SEG);
-      for (int k = 0; k < SEG; k++) {
-        float a = k * 2.0f * PI / SEG;
-        float rx = std::cos(a) * s.waterR, rz = std::sin(a) * s.waterR;
-        rim[k] = {dx + rx, s.waterY, dz + rz, depthAt(s.x + rx, s.z + rz), marshAt(dx + rx, dz + rz)};
+      std::vector<WaterVtx> prev(SEG, vtx(0.0f, 0)), cur(SEG);
+      for (int g = 1; g < NRING; g++) {
+        for (int k = 0; k < SEG; k++) cur[k] = vtx(RING[g] * s.waterR, k);
+        for (int k = 0; k < SEG; k++) {
+          int k2 = (k + 1) % SEG;
+          if (g == 1) c.water.insert(c.water.end(), {prev[0], cur[k2], cur[k]});
+          else c.water.insert(c.water.end(), {prev[k], prev[k2], cur[k2], prev[k], cur[k2], cur[k]});
+        }
+        prev.swap(cur);
       }
-      for (int k = 0; k < SEG; k++) c.water.insert(c.water.end(), {center, rim[(k + 1) % SEG], rim[k]});
     }
   }
 

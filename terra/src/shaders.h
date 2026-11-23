@@ -120,7 +120,7 @@ float stormDensity(vec3 p) {
   vec2 q = p.xz + uNoiseOffset;
   float drift = vnoise(q * 0.011 + vec2(uTime * 0.09, uTime * 0.03));
   float billow = vnoise(q * 0.031 - vec2(uTime * 0.14, uTime * 0.05));
-  float top = s.g - 60.0 * billow - 30.0 * drift;
+  float top = s.g - 60.0 * billow - 30.0 * drift - 90.0 * (1.0 - s.r);  // lower towards its edge (storm.cpp)
   return s.r * (1.0 - smoothstep(top - 70.0, top, p.y)) * (0.6 + 0.8 * drift);
 }
 float stormAmount(vec3 wp) {
@@ -265,14 +265,16 @@ void main() {
   }
   // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
   float camD = length(vWPos - uCamPos);
-  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
+  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(80.0, 450.0, camD));
   if (bumpK > 0.01) {
     vec2 q = np * 0.25;
     float b0 = vnoiseP(q, 16384.0), bx = vnoiseP(q + vec2(0.35, 0.0), 16384.0), bz = vnoiseP(q + vec2(0.0, 0.35), 16384.0);
     vec2 q2 = np * 0.07;
     float c0 = vnoiseP(q2, 4096.0), cx = vnoiseP(q2 + vec2(0.35, 0.0), 4096.0), cz = vnoiseP(q2 + vec2(0.0, 0.35), 4096.0);
-    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 3.0;
-    n = normalize(n + vec3(-g.x, 0.0, -g.y) * bumpK * 3.0);
+    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 0.8;
+    // a gentle tilt within the surface plane only: strong or flipped normals read as dark blotches on cliffs
+    vec3 tilt = vec3(-g.x, 0.0, -g.y) * bumpK * 1.6;
+    n = normalize(n + tilt - n * dot(tilt, n));
   }
   // Ground detail: domain-warped multi-octave noise (no lattice shows), soft contrasts, each octave fading out
   // once a pixel covers it (no shimmering, no "QR code" squares at a distance).
