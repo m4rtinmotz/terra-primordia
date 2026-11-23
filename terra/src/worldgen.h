@@ -83,8 +83,11 @@ struct WorldGen {
 
  private:
   float domes(double x, double z, float cell, uint32_t salt, float fill, float& id) const;
-  // frozen lake basins (0..1), their centre, and a wider 0..1 shelter around them where the peaks fade out
-  float lakes(double x, double z, double& cx, double& cz, float& wide) const;
+  // frozen lake basins (0..1), their ice level, and a wider 0..1 shelter around them where the peaks fade out
+  float lakes(double x, double z, float& level, float& wide) const;
+  float lakeLevel(int64_t cellX, int64_t cellZ, double cx, double cz, float R) const;
+  float snowGround(double x, double z, float* snow) const;
+  float cliffs(double x, double z, float cont, float marsh) const;
   float continentRaw(double x, double z) const;
   float seabed(double x, double z, double px, double pz, float d, float* reef) const;
   float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0009, pz * 0.0009, 3)); }
