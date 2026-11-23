@@ -41,6 +41,7 @@ uniform vec4 uStormInfo;       // xy: render-local corner of texel (0,0), z: tex
 uniform vec3 uStormCol;        // colour of the driven snow
 uniform float uStormSigma;     // extinction inside the storm (1/m), breathing with the gusts
 uniform float uStormTop;       // highest top of the storm in the map (world y): nothing above
+uniform vec4 uStormBox;        // render-local x0, z0, x1, z1 around the stormy cells: nothing outside
 
 bool chunkDrawn(vec2 p) {
   ivec2 t = ivec2(floor((p - uMaskInfo.xy) / 128.0));
@@ -85,6 +86,9 @@ float vnoiseP(vec2 p, float period) {
 float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
 // octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
 float lodK(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
+// a faded octave: pn blended to its mean 0.5 with weight k, not evaluated at all once fully faded
+float pnFade(vec2 p, float n, float k) { return k > 0.001 ? mix(0.5, pn(p, n), k) : 0.5; }
+float vnoisePFade(vec2 p, float period, float k) { return k > 0.001 ? mix(0.5, vnoiseP(p, period), k) : 0.5; }
 float fbm2(vec2 p) {
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
@@ -116,11 +120,12 @@ float hazeAmount(vec3 wp) {
 float stormDensity(vec3 p) {
   vec2 s = texture(uStormMap, (p.xz - uStormInfo.xy) / (uStormInfo.z * uStormInfo.w)).rg;
   if (s.r <= 0.0) return 0.0;
+  s.r = smoothstep(0.0, 80.0, s.r);  // the distance inside the mountains -> strength (STORM_RAMP in storm.cpp)
   // drifting billows of snow, a ragged top
   vec2 q = p.xz + uNoiseOffset;
   float drift = vnoise(q * 0.011 + vec2(uTime * 0.09, uTime * 0.03));
   float billow = vnoise(q * 0.031 - vec2(uTime * 0.14, uTime * 0.05));
-  float top = s.g - 60.0 * billow - 30.0 * drift;
+  float top = s.g - 60.0 * billow - 30.0 * drift - 90.0 * (1.0 - s.r);  // lower towards its edge (storm.cpp)
   return s.r * (1.0 - smoothstep(top - 70.0, top, p.y)) * (0.6 + 0.8 * drift);
 }
 float stormAmount(vec3 wp) {
@@ -133,6 +138,12 @@ float stormAmount(vec3 wp) {
   float t0 = 0.0, t1 = min(len, 2500.0);
   if (d.y > 1e-4) t1 = min(t1, max(uStormTop - uCamPos.y, 0.0) / d.y);
   else if (uCamPos.y > uStormTop) t0 = d.y < -1e-4 ? (uCamPos.y - uStormTop) / -d.y : t1;
+  // and only the stretch inside the box around the storm (most rays miss it: no integration at all)
+  vec2 dd = vec2(abs(d.x) < 1e-6 ? 1e-6 : d.x, abs(d.z) < 1e-6 ? 1e-6 : d.z);
+  vec2 ta = (uStormBox.xy - uCamPos.xz) / dd, tb = (uStormBox.zw - uCamPos.xz) / dd;
+  vec2 tn = min(ta, tb), tf = max(ta, tb);
+  t0 = max(t0, max(tn.x, tn.y));
+  t1 = min(t1, min(tf.x, tf.y));
   if (t1 <= t0) return 0.0;
   float L = t1 - t0;
   float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -244,6 +255,7 @@ in float vIce;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
+uniform float uWet;   // 0..1 ground wet from the rain
 void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
@@ -265,24 +277,27 @@ void main() {
   }
   // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
   float camD = length(vWPos - uCamPos);
-  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
+  float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(80.0, 450.0, camD));
   if (bumpK > 0.01) {
     vec2 q = np * 0.25;
     float b0 = vnoiseP(q, 16384.0), bx = vnoiseP(q + vec2(0.35, 0.0), 16384.0), bz = vnoiseP(q + vec2(0.0, 0.35), 16384.0);
     vec2 q2 = np * 0.07;
     float c0 = vnoiseP(q2, 4096.0), cx = vnoiseP(q2 + vec2(0.35, 0.0), 4096.0), cz = vnoiseP(q2 + vec2(0.0, 0.35), 4096.0);
-    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 3.0;
-    n = normalize(n + vec3(-g.x, 0.0, -g.y) * bumpK * 3.0);
+    vec2 g = vec2(bx - b0, bz - b0) * 2.0 + vec2(cx - c0, cz - c0) * 0.8;
+    // a gentle tilt within the surface plane only: strong or flipped normals read as dark blotches on cliffs
+    vec3 tilt = vec3(-g.x, 0.0, -g.y) * bumpK * 1.6;
+    n = normalize(n + tilt - n * dot(tilt, n));
   }
   // Ground detail: domain-warped multi-octave noise (no lattice shows), soft contrasts, each octave fading out
   // once a pixel covers it (no shimmering, no "QR code" squares at a distance).
   vec2 p4 = mod(np, 4096.0);
   float fw = max(length(fwidth(vWPos.xz)), 0.002);
   vec2 wq = p4 + (vec2(pn(p4, 200.0), pn(p4 + vec2(37.1, 11.7), 200.0)) - 0.5) * 9.0;  // ~20 m warp
-  wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * lodK(4.5, fw);
+  float kw = lodK(4.5, fw);
+  if (kw > 0.001) wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * kw;
   float big = pn(wq, 300.0);                                                    // ~14 m mottling
-  float mid = mix(0.5, pn(wq + vec2(17.3, 3.1), 1500.0), lodK(2.7, fw));        // ~2.7 m tufts and patches
-  float fine = mix(0.5, pn(wq * 1.37 + vec2(3.7, 9.1), 5000.0), lodK(0.8, fw)); // ~0.8 m grain
+  float mid = pnFade(wq + vec2(17.3, 3.1), 1500.0, lodK(2.7, fw));        // ~2.7 m tufts and patches
+  float fine = pnFade(wq * 1.37 + vec2(3.7, 9.1), 5000.0, lodK(0.8, fw)); // ~0.8 m grain
   float grain = 0.86 + 0.20 * big + 0.16 * (mid - 0.5) + 0.10 * (fine - 0.5);
   grain = mix(grain, 0.95 + 0.05 * big + 0.04 * (fine - 0.5), snow);
   vec3 alb = vCol * grain;
@@ -294,12 +309,14 @@ void main() {
   alb *= 1.0 + veg * ((big - 0.5) * 0.22 + (mid - 0.5) * 0.12);  // patchy density of the sward
   // sand: wind ripples (~0.5 m, bent by the warp) with a light crest / shaded trough, fading with distance
   if (sand > 0.05) {
-    vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
-    float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
-    float rip = 0.5 + 0.5 * sin(ph);
-    rip = rip * rip;
     float rk = sand * soft * lodK(0.9, fw) * (0.55 + 0.45 * smoothstep(0.3, 0.7, big));
-    alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    if (rk > 0.001) {
+      vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
+      float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
+      float rip = 0.5 + 0.5 * sin(ph);
+      rip = rip * rip;
+      alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    }
     alb = mix(alb, alb * vec3(1.05, 1.0, 0.92), sand * (big - 0.5) * 0.5);
   }
   // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
@@ -307,8 +324,8 @@ void main() {
   if (rock > 0.01) {
     float y = vWPos.y;
     float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
-    float facet = mix(0.5, vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0), lodK(1.5, fw));
-    float grit = mix(0.5, vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0), lodK(3.0, fw));
+    float facet = vnoisePFade(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0, lodK(1.5, fw));
+    float grit = vnoisePFade(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0, lodK(3.0, fw));
     alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
@@ -321,6 +338,7 @@ void main() {
     wetTop = 10.2 + 0.4 * sw * sw;
   }
   alb *= mix(0.62, 1.0, smoothstep(wetTop - 0.5, wetTop, vWPos.y));
+  alb *= 1.0 - uWet * 0.3 * (1.0 - snow);  // soaked by the rain
   // underwater caustics
   if (uUnderwater > 0.5 && vWPos.y < uWaterY) {
     vec2 cp = np * 0.34375 + vec2(uTime * 0.13, uTime * 0.09);
@@ -352,13 +370,14 @@ void main() {
     vec3 r = reflect(-v, vec3(0.0, 1.0, 0.0));
     vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
     c = mix(c, sky * 0.8, fres * 0.35 * ice);
-    c += uLightCol * pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
+    float spec = pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice;
+    if (spec > 0.001) c += uLightCol * spec * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
   }
-  // snow sparkle: tiny glints facing the light
-  if (snow > 0.3) {
-    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);
+  // snow sparkle: tiny glints facing the light (the shadow is only looked up under a glint)
+  float kGlint = lodK(0.6, fw);
+  if (snow > 0.3 && kGlint > 0.001 && vnoiseP(np * 9.0, 589824.0) > 0.985) {
     vec3 v = normalize(uCamPos - vWPos);
-    c += uLightCol * gl * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
+    c += uLightCol * kGlint * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
   }
   c = applyFog(c, vWPos);
   oColor = vec4(finalColor(c), 1.0);
@@ -530,8 +549,8 @@ vec3 marshFilm(vec2 p, float t, float fw) {
   q += w2 * 4.5 * lod(7.3, fw);
   // cover: patches of 10 m, broken edges of 3 m and 1.2 m; faded octaves fall back to their mean
   float o1 = pn(q, 400.0);
-  float o2 = mix(0.5, pn(q + vec2(31.1, 8.3), 1340.0), lod(3.0, fw));
-  float o3 = mix(0.5, pn(q + vec2(7.7, 53.9), 3420.0), lod(1.2, fw));
+  float o2 = pnFade(q + vec2(31.1, 8.3), 1340.0, lod(3.0, fw));
+  float o3 = pnFade(q + vec2(7.7, 53.9), 3420.0, lod(1.2, fw));
   float s = o1 * 0.58 + o2 * 0.28 + o3 * 0.14;
   float region = pn(p + vec2(211.0, 97.0), 48.0);           // some pools are clean, others choked
   float thr = mix(0.62, 0.44, smoothstep(0.25, 0.75, region));
@@ -556,8 +575,8 @@ float wavesH(vec2 p, float t, float fw) {
   h += sin(dot(p, vec2(0.360486, 0.219359)) + t * 1.3) * 0.05;
   h += sin(dot(p, vec2(-0.210155, 0.469398)) + t * 1.7) * 0.04;
   h += sin(dot(p, vec2(0.829880, -0.610528)) + t * 2.6) * 0.02;
-  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06 * lodK(2.4, fw);
-  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03 * lodK(1.0, fw);
+  h += (vnoisePFade(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0, lodK(2.4, fw)) - 0.5) * 0.06;
+  h += (vnoisePFade(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0, lodK(1.0, fw)) - 0.5) * 0.03;
   return h;
 }
 void main() {
@@ -600,7 +619,7 @@ void main() {
   // shore foam: soft lines along the depth contours that roll in towards the beach, broken up by a warped
   // mask and fading with distance; a thin lacy fringe right at the waterline
   vec2 fq = p + (vec2(pn(p + vec2(13.1, 7.7), 600.0), pn(p + vec2(71.3, 29.9), 600.0)) - 0.5) * 3.0;
-  float lace = pn(fq, 1400.0) * 0.6 + mix(0.5, pn(fq * 1.3 + vec2(5.0, 1.0), 3800.0), lodK(1.0, fwW)) * 0.4;
+  float lace = pn(fq, 1400.0) * 0.6 + pnFade(fq * 1.3 + vec2(5.0, 1.0), 3800.0, lodK(1.0, fwW)) * 0.4;
   float roll = 0.5 + 0.5 * sin(depth * 16.0 - t * 1.4 + pn(p, 90.0) * 6.0);
   float band = 1.0 - smoothstep(0.05, 0.55, depth);
   float fringe = 1.0 - smoothstep(0.0, 0.09, depth);
@@ -663,6 +682,7 @@ out vec4 oColor;
 uniform mat4 uInvViewRot;   // inverse(proj * viewRotationOnly)
 uniform vec3 uMoonDir;
 uniform float uCloudCover;
+uniform float uRain;
 uniform float uUnderwater;
 
 float hash13(vec3 p3) {
@@ -721,7 +741,7 @@ void main() {
     float thick = fbm2(uv * 2.0 + vec2(5.0, 1.0));
     vec3 lit = uLightCol * 0.55 + uSkyAmb * 1.3 + uSunGlow * pow(max(sd, 0.0), 4.0) * 0.6;
     vec3 shadowC = uSkyAmb * 0.9 + uFogCol * 0.25;
-    vec3 cc = mix(lit, shadowC, smoothstep(0.3, 0.8, thick));
+    vec3 cc = mix(lit, shadowC, smoothstep(0.3, 0.8, thick)) * (1.0 - 0.3 * uRain);  // rain clouds hang dark
     float fade = smoothstep(0.0, 0.25, y);
     col = mix(col, cc, cover * fade * 0.92);
   }
@@ -822,24 +842,47 @@ void main() {
 in vec2 vUv;
 out vec4 oColor;
 uniform sampler2D uScene;
-uniform float uUnderwater;   // 0..1
+uniform float uUnderwater;   // 0..1 (eases in after a dive, out after surfacing)
+uniform float uSurfaced;     // 1: the eye is above the water (what is left of the tint drains down the screen)
+uniform float uWet;          // 0..1 water running off the eyes after surfacing: drops sliding down
 uniform float uDepthBelow;   // metres below the surface
 uniform float uTime;
 uniform float uMenuDim;      // 0..1 darkening when the pause menu is open
+float h21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 void main() {
   vec2 uv = vUv;
-  if (uUnderwater > 0.0) {
-    uv += uUnderwater * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
+  float uw = uUnderwater;
+  if (uSurfaced > 0.5) {  // the line of the water film slides from the top of the screen to the bottom
+    float line = 1.2 * (1.0 - uUnderwater) - 0.1;
+    uw = smoothstep(line - 0.1, line + 0.1, 1.0 - vUv.y) * min(uUnderwater * 2.0, 1.0);
+  }
+  if (uw > 0.0) uv += uw * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
+  if (uWet > 0.0) {  // drops on the eyes: small lenses sliding down at their own pace, fewer as they drain
+    vec2 ts = vec2(textureSize(uScene, 0));
+    vec2 p = vec2(vUv.x * ts.x / ts.y, vUv.y) * 7.0;
+    float colm = floor(p.x);
+    p.y += uTime * (0.25 + 0.9 * h21(vec2(colm, 3.7))) + h21(vec2(colm, 9.1)) * 7.0;
+    vec2 c = floor(p), f = fract(p) - 0.5;
+    float h = h21(c);
+    vec2 dd = f - (vec2(h21(c + 3.1), h21(c + 7.7)) - 0.5) * 0.5;
+    dd.y *= 0.8;
+    float r = 0.10 + 0.16 * h;
+    float k = smoothstep(r, r * 0.5, length(dd)) * step(1.0 - uWet * 0.85, h);
+    uv -= dd * k * 0.12 + uWet * uWet * 0.003 * vec2(sin(vUv.y * 31.0 + uTime * 2.3), 0.0);
   }
   vec3 c = texture(uScene, uv).rgb;
-  if (uUnderwater > 0.0) {
+  if (uw > 0.0) {
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     vec3 tint = mix(vec3(0.20, 0.55, 0.55), vec3(0.08, 0.28, 0.36), clamp(uDepthBelow / 12.0, 0.0, 1.0));
     tint = mix(tint, vec3(0.04, 0.14, 0.34), smoothstep(12.0, 80.0, uDepthBelow));  // deep blue further down
-    vec3 uw = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
+    vec3 uwc = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
     float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
-    uw *= mix(0.55, 1.0, vig);
-    c = mix(c, uw, uUnderwater);
+    uwc *= mix(0.55, 1.0, vig);
+    c = mix(c, uwc, uw);
   }
   c *= 1.0 - 0.45 * uMenuDim;
   oColor = vec4(c, 1.0);

@@ -1,5 +1,8 @@
+#include "plants_util.h"
 #include "meshes.h"
 #include <cmath>
+
+using namespace plantutil;
 
 const SpeciesInfo SPECIES[SP_COUNT] = {
   // name           draw   lod   shadow coll  bound  height
@@ -57,50 +60,6 @@ IcoSphere::IcoSphere(int subdiv) {
 
 namespace {
 
-vec3 jitterColor(Rng& r, vec3 c, float amt) {
-  float k = 1.0f + r.range(-amt, amt);
-  return vec3(clampf(c.x * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1),
-              clampf(c.y * k, 0, 1),
-              clampf(c.z * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1));
-}
-
-// Tapered tube along a polyline, smooth normals. flexScale: flex value at height H.
-void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
-          vec3 col0, vec3 col1, float flexH, float flexScale, bool capTop = false) {
-  size_t n = path.size();
-  uint32_t start = (uint32_t)m.v.size();
-  for (size_t k = 0; k < n; k++) {
-    vec3 dir = (k + 1 < n) ? path[k + 1] - path[k] : path[k] - path[k - 1];
-    dir = normalize(dir);
-    vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-    vec3 s = normalize(cross(dir, ref));
-    vec3 t = cross(s, dir);
-    float tt = (float)k / (float)(n - 1);
-    vec3 col = lerp(col0, col1, tt);
-    float fl = clampf(path[k].y / flexH, 0.f, 1.f);
-    fl = fl * fl * flexScale;
-    for (int i = 0; i <= segs; i++) {
-      float a = (float)i / segs * 2 * PI;
-      vec3 nn = s * std::cos(a) + t * std::sin(a);
-      m.add(path[k] + nn * radii[k], nn, col * (0.92f + 0.08f * std::cos(a * 3)), fl);
-    }
-  }
-  for (size_t k = 0; k + 1 < n; k++)
-    for (int i = 0; i < segs; i++) {
-      uint32_t a = start + (uint32_t)(k * (segs + 1) + i);
-      uint32_t b = a + 1, c = a + segs + 1, d = c + 1;
-      m.tri(a, c, b);
-      m.tri(b, c, d);
-    }
-  if (capTop) {
-    vec3 top = path[n - 1];
-    float fl = clampf(top.y / flexH, 0.f, 1.f);
-    uint32_t ci = m.add(top, vec3(0, 1, 0), col1, fl * fl * flexScale);
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
-  }
-}
-
 // Displaced flat-shaded blob (foliage clump / rock)
 void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, float colVar,
           float displace, float flexH, float flexScale, bool soft, vec3 mossCol = vec3(-1)) {
@@ -125,35 +84,6 @@ void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, fl
       m.tri(m.add(a, sn, fc, fl(a)), m.add(b, sn, fc, fl(b)), m.add(c, sn, fc, fl(c)));
     } else {
       m.tri(m.add(a, n, fc, fl(a)), m.add(b, n, fc, fl(b)), m.add(c, n, fc, fl(c)));
-    }
-  }
-}
-
-// Arching frond with leaflets (ferns, tree ferns, cycads)
-void frond(MeshData& m, Rng& r, vec3 base, float yaw, float len, float rise, float droop, float width,
-           int segs, vec3 col, float flexBase, float flexTip, float stiffLeaf = 0.0f) {
-  vec3 fwd(std::cos(yaw), 0, std::sin(yaw));
-  vec3 side(-fwd.z, 0, fwd.x);
-  std::vector<vec3> sp(segs + 1);
-  for (int k = 0; k <= segs; k++) {
-    float t = (float)k / segs;
-    sp[k] = base + fwd * (t * len) + vec3(0, (rise * t - droop * t * t) * len, 0);
-  }
-  for (int k = 0; k < segs; k++) {
-    float t0 = (float)k / segs, t1 = (float)(k + 1) / segs;
-    float tm = (t0 + t1) * 0.5f;
-    float w = width * std::sin(PI * (0.15f + 0.85f * tm)) * (1.0f - 0.3f * tm);
-    vec3 a = sp[k], b = sp[k + 1];
-    vec3 mid = (a + b) * 0.5f;
-    vec3 tang = normalize(b - a);
-    float f0 = lerpf(flexBase, flexTip, t0), f1 = lerpf(flexBase, flexTip, t1);
-    float fm = (f0 + f1) * 0.5f;
-    vec3 c = jitterColor(r, col, 0.12f) * (0.8f + 0.2f * (1 - tm));
-    for (int sd = -1; sd <= 1; sd += 2) {
-      vec3 tip = mid + side * (w * sd) + tang * (w * 0.6f) + vec3(0, -w * (0.25f - stiffLeaf), 0);
-      vec3 a2 = lerp(a, b, 0.15f);
-      if (sd > 0) m.softTri(a2, b, tip, c, f0, f1, fm + 0.05f);
-      else m.softTri(b, a2, tip, c, f1, f0, fm + 0.05f);
     }
   }
 }

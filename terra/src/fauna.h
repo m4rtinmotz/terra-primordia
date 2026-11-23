@@ -52,6 +52,8 @@ struct Animal {
   float leapV = 0;    // ichthyosaur: vertical speed while airborne
   bool airborne = false;
   Rng rng{1};
+  CreatureInstance prev{};  // drawn state at the previous simulation step (frame interpolation)
+  bool hasPrev = false;
 };
 
 struct Herd {
@@ -70,6 +72,8 @@ struct Bird {
   int flock = 0;
   int type = CR_BIRD;  // CR_BIRD or CR_GULL (same flight model)
   float scale = 1, tint = 0.5f;
+  CreatureInstance prev{};
+  bool hasPrev = false;
 };
 struct Flock {
   uint64_t region = 0;
@@ -87,6 +91,8 @@ struct Ptero {
   float radius = 60, angle = 0, height = 90, speed = 11;
   float phase = 0, flapTimer = 0, flap = 0, scale = 1, dir = 1;
   Rng rng{1};
+  CreatureInstance prev{};
+  bool hasPrev = false;
 };
 
 struct Fauna {
@@ -111,7 +117,8 @@ struct Fauna {
   std::vector<vec3> splashes;  // where something broke the water surface (leaps), consumed by the caller
 
   void init(const ChunkManager* c, uint32_t worldSeed);
-  // dt: real frame time; simulation runs at a fixed 30 Hz step
+  // dt: real frame time; simulation runs at a fixed 30 Hz step, the drawn instances are interpolated
+  // between the last two steps so motion stays smooth at any frame rate
   void update(float dt, vec3 player, vec3 viewDir, float night);
   void rebase(float dx, float dz);  // origin moved by (dx,dz): shift every local position by -(dx,dz)
   void clear();
@@ -132,5 +139,9 @@ struct Fauna {
   void manageFlocks();
   void updateBirds(float dt);
   void updatePteros(float dt);
-  void buildInstances();
+  CreatureInstance drawState(const Animal& a) const;
+  CreatureInstance drawState(const Bird& b) const;
+  CreatureInstance drawState(const Ptero& p, bool raptor) const;
+  void snapshot();
+  void buildInstances(float alpha);
 };

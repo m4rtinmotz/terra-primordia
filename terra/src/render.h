@@ -69,15 +69,15 @@ struct SceneTargets {
 // Ambient particles around the camera (runtime eye candy, not part of the static world): fireflies at dusk and
 // night, pollen and wind-borne seeds, snow flakes, bubbles and marine snow under water, leaves falling from the
 // tree crowns nearby, sunlit dust motes, midge swarms over damp ground, spray on the surf line, wind-driven snow
-// in a blizzard.
-enum ParticleRole { PR_FIREFLY, PR_POLLEN, PR_SNOW, PR_BUBBLE, PR_LEAF, PR_DUST, PR_MIDGE, PR_SPRAY, PR_DRIFT, PR_COUNT };
+// in the mountain storm, rain.
+enum ParticleRole { PR_FIREFLY, PR_POLLEN, PR_SNOW, PR_BUBBLE, PR_LEAF, PR_DUST, PR_MIDGE, PR_SPRAY, PR_DRIFT, PR_RAIN, PR_COUNT };
 enum LeafPalette { LP_JUNGLE, LP_AUTUMN, LP_GOLDEN, LP_RUST, LP_DRY, LP_COUNT };
 
 // A tree crown that sheds leaves (local frame): centre, radius, palette, shedding rate 0..1.
 struct LeafSource { vec3 c; float r; int pal; float rate; };
 
 struct ParticleEnv {
-  float time = 0, night = 0, snow = 0;
+  float time = 0, night = 0;
   bool underwater = false;
   float waterY = 0, seaLevel = 0;
   vec3 lightCol, skyAmb;
@@ -115,12 +115,14 @@ struct Particles {
   void update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt);
 };
 
+// 24-bit BMP from RGB rows (topDown: first row is the top of the image, else the bottom as GL reads it)
+bool writeBMP(const char* path, int w, int h, const std::vector<uint8_t>& rgb, bool topDown);
 bool saveScreenshot(const char* path, int w, int h);
 
 // ------------------------------------------------------------------ template implementation
 template <class G, class W>
 void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt) {
-  static const float RADIUS[PR_COUNT] = {35, 22, 30, 6, 40, 14, 40, 26, 13};
+  static const float RADIUS[PR_COUNT] = {35, 22, 30, 6, 40, 14, 40, 26, 13, 15};
   gpu.clear();
   for (int r = 0; r < PR_COUNT; r++) drawn[r] = 0;
   const float day = 1.0f - e.night, t0 = e.time;
@@ -226,6 +228,12 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
           p.p.y = std::max(p.p.y, groundAt(p.p.x, p.p.z) + 0.05f);
           p.v = e.wind * rng.range(0.75f, 1.2f) + vec3(rng.range(-1.0f, 1.0f), -rng.range(0.6f, 1.8f), rng.range(-1.0f, 1.0f));
           p.life = rng.range(1.5f, 4.0f);
+          break;
+        case PR_RAIN:
+          p.p = cam + vec3(r.x, rng.range(-3.0f, 14.0f), r.z);
+          p.v = e.wind * 0.6f + vec3(0, -rng.range(7.0f, 9.5f), 0);
+          p.dir.y = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));  // where it lands (falls nearly straight)
+          p.life = 4.0f;
           break;
         default: continue;
       }
@@ -342,6 +350,14 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
         shape = 3;
         break;
       }
+      case PR_RAIN: {
+        if (p.p.y < p.dir.y) p.life = -1;
+        a = 0.4f;
+        size = 0.011f;
+        c = e.skyAmb * 1.5f + e.lightCol * 0.2f + vec3(0.02f);
+        shape = 3;
+        break;
+      }
       case PR_SPRAY:
         p.v.y -= 3.5f * dt;
         if (p.p.y < sprayAt.y - 0.5f) p.life = -1;
@@ -353,13 +369,13 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
     }
     p.p += p.v * dt;
     if (role != PR_MIDGE) {
-      float fadeIn = (role == PR_LEAF || role == PR_BUBBLE) ? 1.0f : clampf(p.age * (role == PR_SPRAY ? 8.0f : role == PR_DRIFT ? 4.0f : 0.5f), 0, 1);
+      float fadeIn = (role == PR_LEAF || role == PR_BUBBLE) ? 1.0f : clampf(p.age * (role == PR_SPRAY ? 8.0f : role == PR_DRIFT || role == PR_RAIN ? 4.0f : 0.5f), 0, 1);
       a *= clampf(p.life, 0, 1) * fadeIn;
     }
     if (a < 0.01f) continue;
     drawn[role]++;
     float pp[12] = {p.p.x, p.p.y, p.p.z, size, c.x, c.y, c.z, a, shape, p.ang, squash, 0};
-    if (role == PR_DRIFT) { pp[9] = p.v.x; pp[10] = p.v.y; pp[11] = p.v.z; }  // streak along the motion
+    if (shape == 3) { pp[9] = p.v.x; pp[10] = p.v.y; pp[11] = p.v.z; }  // streak along the motion
     gpu.insert(gpu.end(), pp, pp + 12);
   }
   active = (int)(gpu.size() / 12);

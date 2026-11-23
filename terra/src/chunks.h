@@ -11,6 +11,7 @@
 #include "species.h"
 #include "creature_types.h"
 #include "gl.h"
+#include "collision.h"
 
 struct VegInstance {
   float x, y, z, scale;  // chunk-local position
@@ -34,10 +35,14 @@ static const int BG = 19;                            // biome grid: 8 m lattice 
 static const float BG_STEP = 8.0f;
 
 struct SubRange { int start = 0, count = 0; float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0}; };
-// Solid volume: chunk-local x,z, world heights y0..y1. A vertical cylinder of radius r (hx = 0), or a box of half
-// sizes hx, hz whose local x axis is (ca, sa) (r is then its bounding radius). top != 0: the player can stand on it.
-struct Collider { float x, z, r, y0, y1, hx, hz, ca, sa; uint32_t top; };
+// Tree trunk: vertical cylinder at chunk-local x,z, world heights y0..y1; top != 0: low enough to stand on.
+struct Collider { float x, z, r, y0, y1; uint32_t top; };
 inline uint32_t colliderTop(float r, float h) { return h <= 1.2f + 1.2f * r ? 1u : 0u; }
+// Rigid prop (rock, log, mound...): its species' collision mesh placed at chunk-local x,z (world y), turned by
+// (c, s) = (cos, sin) of its yaw and scaled; r, y0, y1: horizontal reach and height range (broad phase).
+struct PropCollider { float x, y, z, scale, c, s, r, y0, y1; int species; };
+// Collision meshes of the rigid species (nullptr for plants), built once per world seed.
+const std::vector<std::shared_ptr<CollisionMesh>>& speciesCollision(uint32_t seed);
 
 struct StructPiece {
   StructureSite site;
@@ -60,8 +65,10 @@ struct ChunkCPU {
   std::vector<VegInstance> veg;     // grouped by species, then sub-cell; each sub-cell sorted by rank
   std::vector<float> rank;
   SubRange ranges[NSPECIES][NSUBC];
-  std::vector<Collider> colliders[NSUBC];
-  std::vector<Collider> scolliders;   // structure colliders (may extend past the chunk)
+  std::vector<Collider> colliders[NSUBC];        // tree trunks
+  std::vector<PropCollider> props[NSUBC];        // rigid props
+  float propReach = 0;                           // largest PropCollider::r
+  std::vector<std::shared_ptr<CollisionMesh>> siteCol;  // rigid triangles of the structures centred here (chunk-local)
   std::vector<StructPiece> structs;   // structures whose centre lies in this chunk
   std::vector<StructureSite> sites;   // structures overlapping this chunk
   std::vector<StructSpawn> siteSpawns;  // animal hints of the structures centred here (chunk-local; runtime decides)
@@ -144,6 +151,7 @@ class ChunkManager {
   GLuint farIbo = 0;
   int farIdxCount = 0;
   float vegDensity = 1.0f;
+  std::vector<std::shared_ptr<CollisionMesh>> propMeshes;  // speciesCollision of this world
   // distant terrain: level L keeps the tiles within radius[L] (0 = level off); call from the main thread
   void updateFar(double px, double pz, const float* radius, int maxUploads);
   bool farLevelReady(int level) const;  // every tile of that level is uploaded
@@ -160,9 +168,11 @@ class ChunkManager {
   void biome(double x, double z, float* w) const;
   float waterLevelAt(double x, double z) const;
   float material(double x, double z, int k) const;  // surface mask (0 rock, 1 snow, 2 sand), 0 if not loaded
-  // Pushes a body (feet at feetY, given height and radius) out of the solid volumes it overlaps; volumes whose top
-  // is within a step of the feet do not block. Returns the highest such top under the body (-1e9 if none).
-  float resolveCollision(double& x, double& z, float feetY, float height, float radius) const;
+  // Pushes a body (feet at feetY, given height and radius) sideways out of trunks, props and sites; what lies
+  // within a step of the feet does not block but carries it. Returns the highest walkable surface under the body
+  // (support, -1e9 if none) and the lowest surface over its head (ceiling, 1e9 if none).
+  // fellFrom: feet height before this frame's fall (surfaces passed through are found).
+  Contact resolveCollision(double& x, double& z, float feetY, float height, float radius, float fellFrom = -1e9f) const;
   const StructureSite* nearestSite(double x, double z, float maxDist) const;
 
   void applyDensity(Chunk& c, float density);

@@ -1,5 +1,8 @@
 #include "plants_biome.h"
+#include "plants_util.h"
 #include <cmath>
+
+using namespace plantutil;
 
 // Biome plant species. Style follows meshes.cpp: low-poly, flat or soft-shaded triangles,
 // desaturated natural albedo (sRGB-like, converted to linear in the shader).
@@ -65,55 +68,6 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
 
 namespace {
 
-inline int lodPick(int detail, int l0, int l1, int l2) { return detail <= 0 ? l0 : (detail == 1 ? l1 : l2); }
-
-vec3 jitterColor(Rng& r, vec3 c, float amt) {
-  float k = 1.0f + r.range(-amt, amt);
-  return vec3(clampf(c.x * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1),
-              clampf(c.y * k, 0, 1),
-              clampf(c.z * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1));
-}
-
-inline float flexAt(float y, float H, float s) {
-  float f = clampf(y / H, 0.f, 1.f);
-  return f * f * s;
-}
-
-// Tapered tube along a polyline, smooth normals (same as meshes.cpp).
-void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
-          vec3 col0, vec3 col1, float flexH, float flexScale, bool capTop = false) {
-  size_t n = path.size();
-  uint32_t start = (uint32_t)m.v.size();
-  for (size_t k = 0; k < n; k++) {
-    vec3 dir = (k + 1 < n) ? path[k + 1] - path[k] : path[k] - path[k - 1];
-    dir = normalize(dir);
-    vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-    vec3 s = normalize(cross(dir, ref));
-    vec3 t = cross(s, dir);
-    float tt = (float)k / (float)(n - 1);
-    vec3 col = lerp(col0, col1, tt);
-    float fl = flexAt(path[k].y, flexH, flexScale);
-    for (int i = 0; i <= segs; i++) {
-      float a = (float)i / segs * 2 * PI;
-      vec3 nn = s * std::cos(a) + t * std::sin(a);
-      m.add(path[k] + nn * radii[k], nn, col * (0.92f + 0.08f * std::cos(a * 3)), fl);
-    }
-  }
-  for (size_t k = 0; k + 1 < n; k++)
-    for (int i = 0; i < segs; i++) {
-      uint32_t a = start + (uint32_t)(k * (segs + 1) + i);
-      uint32_t b = a + 1, c = a + segs + 1, d = c + 1;
-      m.tri(a, c, b);
-      m.tri(b, c, d);
-    }
-  if (capTop) {
-    vec3 top = path[n - 1];
-    uint32_t ci = m.add(top, vec3(0, 1, 0), col1, flexAt(top.y, flexH, flexScale));
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
-  }
-}
-
 // Displaced flat-shaded blob (foliage clump / rock). Extensions over meshes.cpp:
 // col2/mix2: per-face random mix with a second color; cullY: faces whose centroid is below are dropped.
 void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, float colVar,
@@ -146,53 +100,6 @@ void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, fl
   }
 }
 
-// Arching frond with leaflets (same as meshes.cpp)
-void frond(MeshData& m, Rng& r, vec3 base, float yaw, float len, float rise, float droop, float width,
-           int segs, vec3 col, float flexBase, float flexTip, float stiffLeaf = 0.0f) {
-  vec3 fwd(std::cos(yaw), 0, std::sin(yaw));
-  vec3 side(-fwd.z, 0, fwd.x);
-  std::vector<vec3> sp(segs + 1);
-  for (int k = 0; k <= segs; k++) {
-    float t = (float)k / segs;
-    sp[k] = base + fwd * (t * len) + vec3(0, (rise * t - droop * t * t) * len, 0);
-  }
-  for (int k = 0; k < segs; k++) {
-    float t0 = (float)k / segs, t1 = (float)(k + 1) / segs;
-    float tm = (t0 + t1) * 0.5f;
-    float w = width * std::sin(PI * (0.15f + 0.85f * tm)) * (1.0f - 0.3f * tm);
-    vec3 a = sp[k], b = sp[k + 1];
-    vec3 mid = (a + b) * 0.5f;
-    vec3 tang = normalize(b - a);
-    float f0 = lerpf(flexBase, flexTip, t0), f1 = lerpf(flexBase, flexTip, t1);
-    float fm = (f0 + f1) * 0.5f;
-    vec3 c = jitterColor(r, col, 0.12f) * (0.8f + 0.2f * (1 - tm));
-    for (int sd = -1; sd <= 1; sd += 2) {
-      vec3 tip = mid + side * (w * sd) + tang * (w * 0.6f) + vec3(0, -w * (0.25f - stiffLeaf), 0);
-      vec3 a2 = lerp(a, b, 0.15f);
-      if (sd > 0) m.softTri(a2, b, tip, c, f0, f1, fm + 0.05f);
-      else m.softTri(b, a2, tip, c, f1, f0, fm + 0.05f);
-    }
-  }
-}
-
-// Flat triangle whose normal faces away from `inside`.
-void flatTriOut(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc, vec3 inside) {
-  vec3 n = cross(b - a, c - a);
-  if (dot(n, (a + b + c) / 3.0f - inside) < 0) m.flatTri(a, c, b, col, fa, fc, fb);
-  else m.flatTri(a, b, c, col, fa, fb, fc);
-}
-
-// Soft (upward-biased normal) quad a-b-c-d with per-corner colors and flex.
-void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec3 cc, vec3 cd,
-              float fa, float fb, float fc, float fd, float up = 0.8f) {
-  vec3 n = normalize(cross(c - a, d - b));
-  if (n.y < 0) n = -n;
-  n = normalize(n + vec3(0, up, 0));
-  uint32_t ia = m.add(a, n, ca, fa), ib = m.add(b, n, cb, fb), ic = m.add(c, n, cc, fc), id = m.add(d, n, cd, fd);
-  m.tri(ia, ib, ic);
-  m.tri(ia, ic, id);
-}
-
 // Grass-like blade. ntris: 3 = quad + tip, 2 = kite, 1 = single triangle.
 void blade(MeshData& m, vec3 base, float h, float w, float yaw, float bend, vec3 cb, vec3 cm, vec3 ct,
            int ntris, float flexBase = 0.0f) {
@@ -218,16 +125,6 @@ void blade(MeshData& m, vec3 base, float h, float w, float yaw, float bend, vec3
     uint32_t i4 = m.add(tip, n, lerp(cm, ct, 0.5f), 1.0f);
     m.tri(i0, i1, i4);
   }
-}
-
-// Tiny tetrahedron (berries, seeds)
-void tetra(MeshData& m, vec3 c, float s, vec3 col, float fl) {
-  vec3 p[4] = {c + vec3(0, s, 0), c + vec3(s * 0.94f, -s * 0.33f, 0), c + vec3(-s * 0.47f, -s * 0.33f, s * 0.82f),
-               c + vec3(-s * 0.47f, -s * 0.33f, -s * 0.82f)};
-  flatTriOut(m, p[0], p[1], p[2], col, fl, fl, fl, c);
-  flatTriOut(m, p[0], p[2], p[3], col, fl, fl, fl, c);
-  flatTriOut(m, p[0], p[3], p[1], col, fl, fl, fl, c);
-  flatTriOut(m, p[1], p[2], p[3], col * 0.8f, fl, fl, fl, c);
 }
 
 }  // namespace
@@ -384,35 +281,12 @@ void buildJungleGiant(MeshData& m, Rng& r, int detail) {
   std::vector<float> rad = {1.05f, 0.85f, 0.68f, 0.52f, 0.35f};
   if (detail >= 2) { path = {path[0], path[2], path[4]}; rad = {1.0f, 0.68f, 0.35f}; }
   tube(m, path, rad, lodPick(detail, 8, 6, 4), bark * 0.75f, bark, H, 0.12f);
-  // buttress roots: thick curved fins
+  // buttress roots: plank roots flowing out of the trunk and down to the ground
   int nbut = lodPick(detail, 5, 4, 0);
   for (int b = 0; b < nbut; b++) {
     float a = rot + 0.4f + (float)b / nbut * 2 * PI + r.range(-0.25f, 0.25f);
-    vec3 d(std::cos(a), 0, std::sin(a)), sd(-d.z, 0, d.x);
-    float L = r.range(2.6f, 3.6f), h = r.range(3.2f, 4.8f);
-    vec3 T = d * 0.6f + vec3(0, h, 0), M = d * (L * 0.45f) + vec3(0, h * 0.32f, 0);
-    vec3 O = d * L + vec3(0, -0.3f, 0), B = d * 0.6f + vec3(0, -0.3f, 0), Mb = d * (L * 0.45f) + vec3(0, -0.3f, 0);
-    float th = 0.16f;
-    vec3 c = bark * 0.85f;
-    if (detail == 0) {
-      for (int s = -1; s <= 1; s += 2) {
-        vec3 o = sd * (th * s);
-        vec3 ins = sd * (-s * 1.0f);
-        flatTriOut(m, B + o, Mb + o, M + o * 0.8f, c, 0, 0, 0, ins);
-        flatTriOut(m, B + o, M + o * 0.8f, T + o * 0.6f, c, 0, 0, 0, ins);
-        flatTriOut(m, Mb + o, O + o * 0.4f, M + o * 0.8f, c, 0, 0, 0, ins);
-      }
-      // top edge strip
-      vec3 up(0, 1, 0);
-      flatTriOut(m, T + sd * (th * 0.6f), T - sd * (th * 0.6f), M + sd * (th * 0.8f), c * 1.05f, 0, 0, 0, M - up);
-      flatTriOut(m, M + sd * (th * 0.8f), T - sd * (th * 0.6f), M - sd * (th * 0.8f), c * 1.05f, 0, 0, 0, M - up);
-      flatTriOut(m, M + sd * (th * 0.8f), M - sd * (th * 0.8f), O + sd * (th * 0.4f), c * 1.05f, 0, 0, 0, Mb - up);
-      flatTriOut(m, O + sd * (th * 0.4f), M - sd * (th * 0.8f), O - sd * (th * 0.4f), c * 1.05f, 0, 0, 0, Mb - up);
-    } else {
-      m.flatTri(B, Mb, M, c, 0, 0, 0);
-      m.flatTri(B, M, T, c, 0, 0, 0);
-      m.flatTri(Mb, O, M, c, 0, 0, 0);
-    }
+    float L = r.range(2.0f, 4.2f), h = r.range(2.4f, 5.2f);
+    plantutil::buttressRoot(m, a, 0.95f, L, h, 0.38f, (float)((b * 3) % 5 - 2) * 0.4f, bark * 0.85f, detail);
   }
   // major branches
   vec3 trunkTop = path.back();
@@ -824,30 +698,45 @@ void buildSucculent(MeshData& m, Rng& r, int detail) {
 }
 
 // ---------------------------------------------------------------- tundra dwarf shrub
+// A low spreading mat of woody twigs ending in tufts of small leaves (russet, orange and olive), with berries:
+// an open, ragged silhouette, nothing like a boulder.
 void buildTundraShrub(MeshData& m, Rng& r, int detail) {
-  vec3 red(0.46f, 0.27f, 0.18f), olive(0.38f, 0.40f, 0.20f);
-  bool redDominant = r.uniform() < 0.5f;
-  vec3 c1 = redDominant ? red : olive, c2 = redDominant ? olive : red;
-  struct C { vec3 c; vec3 rad; } cl[3];
-  float rot = r.range(0, 2 * PI);
-  for (int i = 0; i < 3; i++) {
-    float a = rot + i * 2.1f, d = i == 0 ? 0.0f : r.range(0.25f, 0.4f);
-    float rs = i == 0 ? r.range(0.4f, 0.5f) : r.range(0.25f, 0.35f);
-    cl[i] = {vec3(std::cos(a) * d, rs * 0.35f, std::sin(a) * d), vec3(rs, rs * 0.75f, rs)};
+  const vec3 pal[4] = {vec3(0.50f, 0.25f, 0.15f), vec3(0.60f, 0.36f, 0.14f), vec3(0.38f, 0.40f, 0.18f), vec3(0.26f, 0.34f, 0.14f)};
+  int dom = (int)(r.next() % 3);
+  float S = r.range(0.85f, 1.2f), R = 0.55f * S, H = 0.38f * S;
+  vec3 twig(0.30f, 0.18f, 0.12f);
+  const int NT = 22;
+  struct Tuft { vec3 p; vec3 c; uint64_t seed; } tf[NT];
+  for (int i = 0; i < NT; i++) {  // every LOD draws all tufts first, so they stay put
+    float a = r.range(0, 2 * PI), d = std::sqrt(r.uniform()) * R;
+    float y = H * (1.0f - 0.8f * (d / R) * (d / R)) * r.range(0.8f, 1.05f);
+    int k = r.uniform() < 0.6f ? dom : (int)(r.next() % 4);
+    tf[i] = {vec3(std::cos(a) * d, y, std::sin(a) * d), jitterColor(r, pal[k], 0.12f), r.next()};
   }
-  int nc = lodPick(detail, 3, 3, 1);
-  for (int i = 0; i < nc; i++) {
-    vec3 rad = cl[i].rad * (detail >= 2 ? 1.35f : 1.0f);
-    blob(m, r, cl[i].c, rad, detail ? 0 : 1, c1, 0.14f, 0.35f, 0.6f, 0.3f, true, c2, 0.4f, -0.04f);
+  int nt = lodPick(detail, NT, 14, 8), nl = lodPick(detail, 10, 7, 5);
+  float big = detail >= 2 ? 1.6f : (detail == 1 ? 1.2f : 1.0f);
+  for (int i = 0; i < nt; i++) {
+    Rng q(tf[i].seed);
+    vec3 p = tf[i].p;
+    if (detail == 0) {  // the woody twig from the root crown to the tuft, kinked
+      vec3 root(p.x * 0.25f, -0.03f, p.z * 0.25f);
+      vec3 mid = lerp(root, p, 0.5f) + vec3(q.range(-0.05f, 0.05f), q.range(0.0f, 0.06f), q.range(-0.05f, 0.05f));
+      tube(m, {root, mid, p}, {0.014f * S, 0.010f * S, 0.006f * S}, 3, twig * 0.8f, twig, 1.0f, 0.4f);
+    }
+    float fl = flexAt(p.y, 0.6f, 0.3f) + 0.1f;
+    for (int l = 0; l < nl; l++) {  // small leaves fanning out and up from the tuft
+      float a = q.range(0, 2 * PI), el = q.range(-0.1f, 0.8f), L = q.range(0.13f, 0.2f) * S * big;
+      vec3 d(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el));
+      vec3 sd = normalize(cross(d, vec3(0, 1, 0))) * (L * 0.28f);
+      vec3 b = p + d * (L * 0.1f), mid = p + d * (L * 0.5f), tip = p + d * L;
+      vec3 c = jitterColor(q, tf[i].c, 0.1f);
+      m.softTri(b, mid + sd, tip, c, fl, fl, fl + 0.05f);
+      m.softTri(b, tip, mid - sd, c * 0.92f, fl, fl + 0.05f, fl);
+    }
   }
   if (detail == 0) {
     vec3 berry = (r.next() & 1) ? vec3(0.55f, 0.12f, 0.14f) : vec3(0.22f, 0.24f, 0.42f);
-    for (int b = 0; b < 6; b++) {
-      float a = r.range(0, 2 * PI), d = r.range(0.1f, 0.45f);
-      vec3 p(std::cos(a) * d, 0.0f, std::sin(a) * d);
-      p.y = 0.42f * (1.0f - d / 0.6f) + 0.05f;
-      tetra(m, p, 0.03f, berry, 0.2f);
-    }
+    for (int b = 0; b < 7; b++) tetra(m, tf[b * 2].p + vec3(r.range(-0.04f, 0.04f), 0.02f, r.range(-0.04f, 0.04f)), 0.03f, berry, 0.2f);
   }
 }
 

@@ -8,7 +8,7 @@
 #include <vector>
 #include "audio.h"
 
-struct Ctx { const char* name; int biome; float night, under, waterNear, alt, high, depth; bool ground; float surf = 0, storm = 0; };
+struct Ctx { const char* name; int biome; float night, under, waterNear, alt, high, depth; bool ground; float surf = 0, storm = 0, rain = 0; };
 
 int main() {
   const Ctx C[] = {
@@ -23,6 +23,9 @@ int main() {
       {"mountains night", BI_MOUNTAIN, 1, 0, 0, 200, 1.7f, 0, true},
       {"blizzard day", BI_MOUNTAIN, 0, 0, 0, 200, 1.7f, 0, true, 0, 1},
       {"blizzard night", BI_MOUNTAIN, 1, 0, 0, 200, 1.7f, 0, true, 0, 1},
+      {"rain forest day", BI_FOREST, 0, 0, 0, 80, 1.7f, 0, true, 0, 0, 1},
+      {"rain plains night", BI_PLAINS, 1, 0, 0, 40, 1.7f, 0, true, 0, 0, 1},
+      {"light rain jungle", BI_JUNGLE, 0, 0, 0, 60, 1.7f, 0, true, 0, 0, 0.4f},
       {"flight 60m plains", BI_PLAINS, 0, 0, 0, 40, 60, 0, false},
       {"flight 800m plains", BI_PLAINS, 0, 0, 0, 40, 800, 0, false},
       {"flight 300m highlands", BI_MOUNTAIN, 0, 0, 0, 250, 300, 0, false},
@@ -34,7 +37,7 @@ int main() {
   for (const Ctx& c : C) {
     AudioState s{};
     s.biome[c.biome] = 1.0f;
-    s.night = c.night; s.underwater = c.under; s.waterNear = c.waterNear; s.surf = c.surf; s.storm = c.storm; s.wind = 0.3f + 0.7f * c.storm;
+    s.night = c.night; s.underwater = c.under; s.waterNear = c.waterNear; s.surf = c.surf; s.storm = c.storm; s.rain = c.rain; s.wind = 0.3f + 0.7f * std::fmax(c.storm, c.rain);
     s.altitude = c.alt; s.aboveGround = c.high;
     s.onGround = c.ground; s.swimming = false; s.running = false; s.speed = 0; s.depth = c.depth;
     audio::resetOffline(7);

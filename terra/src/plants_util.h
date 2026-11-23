@@ -36,6 +36,88 @@ inline void tetra(MeshData& m, vec3 c, float s, vec3 col, float fl) {
   flatTriOut(m, p[1], p[2], p[3], col * 0.8f, fl, fl, fl, c);
 }
 
+inline float flexAt(float y, float H, float s) {
+  float f = clampf(y / H, 0.f, 1.f);
+  return f * f * s;
+}
+
+inline vec3 dirYaw(float a) { return vec3(std::cos(a), 0, std::sin(a)); }
+
+// Soft (upward-biased normal) quad a-b-c-d with per-corner colors and flex.
+inline void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec3 cc, vec3 cd,
+              float fa, float fb, float fc, float fd, float up = 0.8f) {
+  vec3 n = normalize(cross(c - a, d - b));
+  if (n.y < 0) n = -n;
+  n = normalize(n + vec3(0, up, 0));
+  uint32_t ia = m.add(a, n, ca, fa), ib = m.add(b, n, cb, fb), ic = m.add(c, n, cc, fc), id = m.add(d, n, cd, fd);
+  m.tri(ia, ib, ic);
+  m.tri(ia, ic, id);
+}
+
+// Tapered tube along a polyline, smooth normals; flex grows with the height (flexAt); optional flat top cap.
+inline void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
+          vec3 col0, vec3 col1, float flexH, float flexScale, bool capTop = false) {
+  size_t n = path.size();
+  uint32_t start = (uint32_t)m.v.size();
+  for (size_t k = 0; k < n; k++) {
+    vec3 dir = (k + 1 < n) ? path[k + 1] - path[k] : path[k] - path[k - 1];
+    dir = normalize(dir);
+    vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    vec3 s = normalize(cross(dir, ref));
+    vec3 t = cross(s, dir);
+    float tt = (float)k / (float)(n - 1);
+    vec3 col = lerp(col0, col1, tt);
+    float fl = flexAt(path[k].y, flexH, flexScale);
+    for (int i = 0; i <= segs; i++) {
+      float a = (float)i / segs * 2 * PI;
+      vec3 nn = s * std::cos(a) + t * std::sin(a);
+      m.add(path[k] + nn * radii[k], nn, col * (0.92f + 0.08f * std::cos(a * 3)), fl);
+    }
+  }
+  for (size_t k = 0; k + 1 < n; k++)
+    for (int i = 0; i < segs; i++) {
+      uint32_t a = start + (uint32_t)(k * (segs + 1) + i);
+      uint32_t b = a + 1, c = a + segs + 1, d = c + 1;
+      m.tri(a, c, b);
+      m.tri(b, c, d);
+    }
+  if (capTop) {
+    vec3 top = path[n - 1];
+    uint32_t ci = m.add(top, vec3(0, 1, 0), col1, flexAt(top.y, flexH, flexScale));
+    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
+    for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
+  }
+}
+
+// Arching frond with leaflets
+inline void frond(MeshData& m, Rng& r, vec3 base, float yaw, float len, float rise, float droop, float width,
+           int segs, vec3 col, float flexBase, float flexTip, float stiffLeaf = 0.0f) {
+  vec3 fwd(std::cos(yaw), 0, std::sin(yaw));
+  vec3 side(-fwd.z, 0, fwd.x);
+  std::vector<vec3> sp(segs + 1);
+  for (int k = 0; k <= segs; k++) {
+    float t = (float)k / segs;
+    sp[k] = base + fwd * (t * len) + vec3(0, (rise * t - droop * t * t) * len, 0);
+  }
+  for (int k = 0; k < segs; k++) {
+    float t0 = (float)k / segs, t1 = (float)(k + 1) / segs;
+    float tm = (t0 + t1) * 0.5f;
+    float w = width * std::sin(PI * (0.15f + 0.85f * tm)) * (1.0f - 0.3f * tm);
+    vec3 a = sp[k], b = sp[k + 1];
+    vec3 mid = (a + b) * 0.5f;
+    vec3 tang = normalize(b - a);
+    float f0 = lerpf(flexBase, flexTip, t0), f1 = lerpf(flexBase, flexTip, t1);
+    float fm = (f0 + f1) * 0.5f;
+    vec3 c = jitterColor(r, col, 0.12f) * (0.8f + 0.2f * (1 - tm));
+    for (int sd = -1; sd <= 1; sd += 2) {
+      vec3 tip = mid + side * (w * sd) + tang * (w * 0.6f) + vec3(0, -w * (0.25f - stiffLeaf), 0);
+      vec3 a2 = lerp(a, b, 0.15f);
+      if (sd > 0) m.softTri(a2, b, tip, c, f0, f1, fm + 0.05f);
+      else m.softTri(b, a2, tip, c, f1, f0, fm + 0.05f);
+    }
+  }
+}
+
 inline vec3 randDir(Rng& r) {
   float z = r.range(-1.0f, 1.0f), a = r.range(0, 2 * PI), s = std::sqrt(std::max(0.0f, 1 - z * z));
   return vec3(s * std::cos(a), z, s * std::sin(a));
@@ -202,14 +284,15 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
       m.add(path[k] + nn * radius(tt, a), nn, col(tt, a), fl);
     }
   }
-  // winding: (s, t, dir) right-handed -> ring angle increases counter-clockwise around dir
+  // winding: t = s x dir, so the ring angle turns clockwise seen from ahead (along -dir): faces are wound
+  // (a, d, b) to be front-facing from outside
   for (size_t k = 0; k + 1 < n; k++)
     for (int i = 0; i < segs; i++) {
       int j = (i + 1) % segs;
       uint32_t a = start + (uint32_t)(k * segs + i), b = start + (uint32_t)(k * segs + j);
       uint32_t c = a + segs, d = b + segs;
-      m.tri(a, b, d);
-      m.tri(a, d, c);
+      m.tri(a, d, b);
+      m.tri(a, c, d);
     }
   auto cap = [&](size_t k, bool atEnd) {
     vec3 dir = atEnd ? normalize(path[n - 1] - path[n - 2]) : normalize(path[0] - path[1]);
@@ -223,12 +306,65 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
     }
     for (int i = 0; i < segs; i++) {
       int j = (i + 1) % segs;
-      if (atEnd) m.tri(first + i, first + j, ci);
-      else m.tri(first + j, first + i, ci);
+      if (atEnd) m.tri(first + j, first + i, ci);
+      else m.tri(first + i, first + j, ci);
     }
   };
   if (capStart) cap(0, false);
   if (capEnd) cap(n - 1, true);
+}
+
+// Buttress root of a big tropical tree, for a trunk standing at the origin: a plank root that flows out of the
+// trunk at height h and sweeps down in a concave curve to the ground L metres out, bending sideways (bend -1..1),
+// wedge-shaped in section (half thickness th at the foot, thinner at the crest), smooth-shaded. Rigid.
+inline void buttressRoot(MeshData& m, float yaw, float trunkR, float L, float h, float th, float bend, vec3 col, int detail) {
+  const int K = detail == 0 ? 8 : 4, NR = 7;  // stations along the root, points around its section
+  vec3 d(std::cos(yaw), 0, std::sin(yaw)), sd(-d.z, 0, d.x);
+  auto centre = [&](float t) {  // bends to one side and snakes a little
+    return d * (trunkR * 0.55f + t * (L + trunkR * 0.45f)) + sd * (bend * L * (0.25f * t * t + 0.07f * std::sin(t * 4.5f)));
+  };
+  std::vector<vec3> P((size_t)(K + 1) * NR);
+  std::vector<vec3> mid(K + 1);
+  for (int k = 0; k <= K; k++) {
+    float t = (float)k / K;
+    vec3 c = centre(t), tan = centre(std::min(t + 0.05f, 1.0f)) - centre(std::max(t - 0.05f, 0.0f));
+    vec3 side = normalize(vec3(-tan.z, 0, tan.x));
+    float y0 = -0.4f, y1 = -0.15f + (h + 0.15f) * std::pow(1.0f - t, 1.8f);
+    float wb = th * (1.6f - 1.1f * t), wt = th * 0.4f * (1.0f - 0.5f * t), wm = lerpf(wb, wt, 0.55f) * 1.05f;
+    float ym = lerpf(y0, y1, 0.55f);
+    vec3 ring[NR] = {c + side * -wb + vec3(0, y0, 0), c + side * -wm + vec3(0, ym, 0), c + side * -wt + vec3(0, y1, 0),
+                     c + vec3(0, y1 + wt * 0.6f, 0),
+                     c + side * wt + vec3(0, y1, 0), c + side * wm + vec3(0, ym, 0), c + side * wb + vec3(0, y0, 0)};
+    for (int i = 0; i < NR; i++) P[(size_t)k * NR + i] = ring[i];
+    mid[k] = c + vec3(0, (y0 + y1) * 0.5f, 0);
+  }
+  // smooth normals: area-weighted face normals, each turned away from the section's middle line
+  std::vector<vec3> N(P.size(), vec3(0));
+  auto face = [&](size_t a, size_t b, size_t c, vec3 in) {
+    vec3 n = cross(P[b] - P[a], P[c] - P[a]);
+    if (dot(n, (P[a] + P[b] + P[c]) / 3.0f - in) < 0) n = -n;
+    N[a] += n; N[b] += n; N[c] += n;
+  };
+  for (int k = 0; k < K; k++)
+    for (int i = 0; i + 1 < NR; i++) {
+      size_t a = (size_t)k * NR + i, b = a + 1, c = a + NR, e = c + 1;
+      vec3 in = (mid[k] + mid[k + 1]) * 0.5f;
+      face(a, b, e, in);
+      face(a, e, c, in);
+    }
+  uint32_t base = (uint32_t)m.v.size();
+  for (size_t i = 0; i < P.size(); i++) {
+    float hf = clampf((P[i].y + 0.4f) / std::max(h, 0.5f), 0.0f, 1.0f);
+    m.add(P[i], normalize(N[i] + vec3(0, 1e-4f, 0)), col * (0.82f + 0.18f * std::sqrt(hf)), 0.0f);
+  }
+  for (int k = 0; k < K; k++)
+    for (int i = 0; i + 1 < NR; i++) {
+      uint32_t a = base + (uint32_t)(k * NR + i), b = a + 1, c = a + NR, e = c + 1;
+      vec3 in = (mid[k] + mid[k + 1]) * 0.5f;
+      vec3 n = cross(P[b - base] - P[a - base], P[e - base] - P[a - base]);
+      if (dot(n, (P[a - base] + P[e - base]) * 0.5f - in) >= 0) { m.tri(a, b, e); m.tri(a, e, c); }
+      else { m.tri(a, e, b); m.tri(a, c, e); }
+    }
 }
 
 }  // namespace plantutil

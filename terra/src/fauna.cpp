@@ -1,4 +1,5 @@
 #include "fauna.h"
+#include "creature_builder.h"
 #include "meshes.h"
 #include "chunks.h"
 #include "creatures_extra.h"
@@ -11,66 +12,7 @@
 // ------------------------------------------------------------------ creature meshes
 namespace {
 
-struct CBuilder {
-  CMesh& m;
-  Rng& r;
-  void vert(vec3 p, vec3 n, vec3 c, vec3 pivot, int part) {
-    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, pivot.x, pivot.y, pivot.z, (float)part});
-  }
-  void flat(vec3 a, vec3 b, vec3 c, vec3 col, vec3 pivot, int part) {
-    vec3 n = normalize(cross(b - a, c - a));
-    uint32_t s = (uint32_t)m.v.size();
-    vert(a, n, col, pivot, part); vert(b, n, col, pivot, part); vert(c, n, col, pivot, part);
-    m.idx.push_back(s); m.idx.push_back(s + 1); m.idx.push_back(s + 2);
-  }
-  // Ellipsoid, flat-shaded; color: top/bottom blend by normal, optional stripes along z
-  void ellipsoid(vec3 c, vec3 rad, vec3 top, vec3 bottom, int part, vec3 pivot, int sub = 1,
-                 float stripes = 0, vec3 stripeCol = vec3(0)) {
-    IcoSphere ico(sub);
-    for (size_t i = 0; i < ico.faces.size(); i += 3) {
-      vec3 p[3];
-      for (int k = 0; k < 3; k++) {
-        vec3 d = ico.verts[ico.faces[i + k]];
-        p[k] = c + vec3(d.x * rad.x, d.y * rad.y, d.z * rad.z);
-      }
-      vec3 n = normalize(cross(p[1] - p[0], p[2] - p[0]));
-      vec3 col = lerp(bottom, top, smoothstepf(-0.4f, 0.4f, n.y));
-      vec3 ctr = (p[0] + p[1] + p[2]) / 3.0f;
-      if (stripes > 0 && n.y > 0.0f && std::sin(ctr.z * stripes) > 0.4f) col = lerp(col, stripeCol, 0.7f);
-      col = col * (0.95f + r.range(-0.05f, 0.05f));
-      flat(p[0], p[1], p[2], col, pivot, part);
-    }
-  }
-  // Tapered limb along a polyline
-  void limb(const std::vector<vec3>& path, const std::vector<float>& rad, vec3 col, int part, vec3 pivot, int segs = 5) {
-    size_t n = path.size();
-    uint32_t start = (uint32_t)m.v.size();
-    for (size_t k = 0; k < n; k++) {
-      vec3 dir = normalize(k + 1 < n ? path[k + 1] - path[k] : path[k] - path[k - 1]);
-      vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-      vec3 s = normalize(cross(dir, ref)), t = cross(s, dir);
-      for (int i = 0; i <= segs; i++) {
-        float a = (float)i / segs * 2 * PI;
-        vec3 nn = s * std::cos(a) + t * std::sin(a);
-        vert(path[k] + nn * rad[k], nn, col, pivot, part);
-      }
-    }
-    for (size_t k = 0; k + 1 < n; k++)
-      for (int i = 0; i < segs; i++) {
-        uint32_t a = start + (uint32_t)(k * (segs + 1) + i), b = a + 1, c = a + segs + 1, d = c + 1;
-        m.idx.insert(m.idx.end(), {a, c, b, b, c, d});
-      }
-    // close tip
-    vec3 tip = path[n - 1];
-    uint32_t ti = (uint32_t)m.v.size();
-    vert(tip + normalize(path[n - 1] - path[n - 2]) * rad[n - 1], normalize(path[n - 1] - path[n - 2]), col, pivot, part);
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.idx.insert(m.idx.end(), {ring + i, ti, ring + i + 1});
-  }
-  void eye(vec3 c, float rr, vec3 pivot, int part) {
-    ellipsoid(c, vec3(rr), vec3(0.05f), vec3(0.02f), part, pivot, 0);
-  }
-};
+using CBuilder = CreatureBuilder;
 
 void buildCompy(CBuilder& b) {
   vec3 top(0.36f, 0.42f, 0.18f), belly(0.72f, 0.66f, 0.45f), stripe(0.20f, 0.22f, 0.10f);
@@ -441,12 +383,13 @@ bool Fauna::inView(float x, float z, float maxDist) const {
 
 void Fauna::rebase(float dx, float dz) {
   vec3 d(dx, 0, dz);
-  for (auto& a : animals) { a.pos -= d; a.target -= d; a.anchor -= d; }
+  auto shift = [&](CreatureInstance& c) { c.x -= dx; c.z -= dz; };
+  for (auto& a : animals) { a.pos -= d; a.target -= d; a.anchor -= d; shift(a.prev); }
   for (auto& h : herds) { h.center -= d; h.home -= d; }
-  for (auto& b : birds) b.pos -= d;
+  for (auto& b : birds) { b.pos -= d; shift(b.prev); }
   for (auto& f : flocks) { f.home -= d; f.target -= d; }
-  for (auto& p : pteros) p.center -= d;
-  for (auto& p : raptors) p.center -= d;
+  for (auto& p : pteros) { p.center -= d; shift(p.prev); }
+  for (auto& p : raptors) { p.center -= d; shift(p.prev); }
   playerPos -= d;
   originX += dx;
   originZ += dz;
@@ -1198,12 +1141,13 @@ void Fauna::update(float dt, vec3 player, vec3 viewDir, float night) {
   accum += std::min(dt, 0.25f);
   int steps = 0;
   while (accum >= STEP && steps < 4) {
+    snapshot();
     step(STEP, night);
     accum -= STEP;
     steps++;
   }
   if (steps == 4) accum = 0;
-  buildInstances();
+  buildInstances(accum / STEP);
 }
 
 void Fauna::step(float dt, float night) {
@@ -1257,39 +1201,67 @@ void Fauna::step(float dt, float night) {
   updatePteros(dt);
 }
 
-void Fauna::buildInstances() {
-  for (int t = 0; t < CR_COUNT; t++) inst[t].clear();
-  for (auto& a : animals) {
-    const CreatureParams& p = creatureParams(a.type);
-    float amp = p.flying ? 0.8f : std::min(a.speed / std::max(p.walk, 0.1f), 1.6f) * 0.7f;
-    if (a.type == CR_HOPPER) amp *= 0.6f;
-    if (a.type == CR_FROG) amp = a.lift > 0 ? 1.0f : 0.0f;
-    if (fishBody(a.type)) amp = (a.type == CR_BIGFISH ? 0.6f : 0.9f) + std::min(a.speed, 3.0f) * 0.3f;
-    if (a.swim && !fishBody(a.type)) amp = 0.35f + std::min(a.speed / std::max(p.walk, 0.1f), 1.5f) * 0.45f;
-    if (a.type == CR_ICHTHYO) amp = a.airborne ? 0.15f : 0.35f + std::min(a.speed, 7.0f) * 0.03f;
-    if (a.type == CR_JELLY) amp = 0.22f;
-    if (a.type == CR_AMMONITE) amp = 0.3f;
-    float sc = a.scale * smoothstepf(0.0f, 1.0f, a.fade);
-    inst[a.type].push_back({a.pos.x, a.pos.y, a.pos.z, a.yaw, sc, a.phase, amp, a.head, a.pitch, 0.0f, a.lift, a.tint});
-  }
-  for (auto& b : birds) {
-    vec3 v = normalize(b.vel);
-    float amp = b.flap > 0.5f || b.vel.y > 1.5f ? 0.9f : 0.12f;
-    inst[b.type].push_back({b.pos.x, b.pos.y, b.pos.z, std::atan2(v.z, v.x), b.scale, b.phase, amp, 0,
-                             std::asin(clampf(v.y, -1, 1)), b.roll, 0, b.tint});
-  }
-  for (auto& p : raptors) {
-    float x = p.center.x + std::cos(p.angle) * p.radius, z = p.center.z + std::sin(p.angle) * p.radius;
+CreatureInstance Fauna::drawState(const Animal& a) const {
+  const CreatureParams& p = creatureParams(a.type);
+  float amp = p.flying ? 0.8f : std::min(a.speed / std::max(p.walk, 0.1f), 1.6f) * 0.7f;
+  if (a.type == CR_HOPPER) amp *= 0.6f;
+  if (a.type == CR_FROG) amp = a.lift > 0 ? 1.0f : 0.0f;
+  if (fishBody(a.type)) amp = (a.type == CR_BIGFISH ? 0.6f : 0.9f) + std::min(a.speed, 3.0f) * 0.3f;
+  if (a.swim && !fishBody(a.type)) amp = 0.35f + std::min(a.speed / std::max(p.walk, 0.1f), 1.5f) * 0.45f;
+  if (a.type == CR_ICHTHYO) amp = a.airborne ? 0.15f : 0.35f + std::min(a.speed, 7.0f) * 0.03f;
+  if (a.type == CR_JELLY) amp = 0.22f;
+  if (a.type == CR_AMMONITE) amp = 0.3f;
+  float sc = a.scale * smoothstepf(0.0f, 1.0f, a.fade);
+  return {a.pos.x, a.pos.y, a.pos.z, a.yaw, sc, a.phase, amp, a.head, a.pitch, 0.0f, a.lift, a.tint};
+}
+
+CreatureInstance Fauna::drawState(const Bird& b) const {
+  vec3 v = normalize(b.vel);
+  float amp = b.flap > 0.5f || b.vel.y > 1.5f ? 0.9f : 0.12f;
+  return {b.pos.x, b.pos.y, b.pos.z, std::atan2(v.z, v.x), b.scale, b.phase, amp, 0,
+          std::asin(clampf(v.y, -1, 1)), b.roll, 0, b.tint};
+}
+
+CreatureInstance Fauna::drawState(const Ptero& p, bool raptor) const {
+  float x = p.center.x + std::cos(p.angle) * p.radius, z = p.center.z + std::sin(p.angle) * p.radius;
+  float y, amp;
+  if (raptor) {
     // height over the thermal's ground, but always well clear of the slope below the bird
-    float y = std::max(std::max(groundH(p.center.x, p.center.z), WATER_LEVEL) + p.height, std::max(groundH(x, z), WATER_LEVEL) + 35.0f);
-    float amp = p.flap > 0.5f ? 0.45f : 0.03f;
-    inst[CR_RAPTOR].push_back({x, y, z, p.angle + p.dir * PI * 0.5f, p.scale, p.phase, amp, 0, 0.0f, p.dir * 0.3f, 0, 0.5f});
+    y = std::max(std::max(groundH(p.center.x, p.center.z), WATER_LEVEL) + p.height, std::max(groundH(x, z), WATER_LEVEL) + 35.0f);
+    amp = p.flap > 0.5f ? 0.45f : 0.03f;
+  } else {
+    y = std::max(groundH(x, z), WATER_LEVEL) + p.height + std::sin(p.angle * 0.5f) * 5.0f;
+    amp = p.flap > 0.5f ? 0.6f : 0.05f;
   }
-  for (auto& p : pteros) {
-    float x = p.center.x + std::cos(p.angle) * p.radius, z = p.center.z + std::sin(p.angle) * p.radius;
-    float g = std::max(groundH(x, z), WATER_LEVEL);
-    float y = g + p.height + std::sin(p.angle * 0.5f) * 5.0f;
-    float amp = p.flap > 0.5f ? 0.6f : 0.05f;
-    inst[CR_PTERO].push_back({x, y, z, p.angle + p.dir * PI * 0.5f, p.scale, p.phase, amp, 0, 0.0f, p.dir * 0.35f, 0, 0.5f});
-  }
+  return {x, y, z, p.angle + p.dir * PI * 0.5f, p.scale, p.phase, amp, 0, 0.0f, p.dir * (raptor ? 0.3f : 0.35f), 0, 0.5f};
+}
+
+// remember what every creature looked like before the next step
+void Fauna::snapshot() {
+  for (auto& a : animals) { a.prev = drawState(a); a.hasPrev = true; }
+  for (auto& b : birds) { b.prev = drawState(b); b.hasPrev = true; }
+  for (auto& p : raptors) { p.prev = drawState(p, true); p.hasPrev = true; }
+  for (auto& p : pteros) { p.prev = drawState(p, false); p.hasPrev = true; }
+}
+
+static float lerpAngle(float a, float b, float t) {
+  float d = std::remainder(b - a, 2.0f * PI);
+  return a + d * t;
+}
+
+// state between the previous step (t=0) and the current one (t=1); a jump (respawn) is not smoothed
+static CreatureInstance blend(const CreatureInstance& p, const CreatureInstance& c, bool hasPrev, float t) {
+  float dx = c.x - p.x, dy = c.y - p.y, dz = c.z - p.z;
+  if (!hasPrev || dx * dx + dy * dy + dz * dz > 400.0f) return c;
+  auto L = [t](float a, float b) { return a + (b - a) * t; };
+  return {L(p.x, c.x), L(p.y, c.y), L(p.z, c.z), lerpAngle(p.yaw, c.yaw, t), L(p.scale, c.scale), L(p.phase, c.phase),
+          L(p.amp, c.amp), L(p.head, c.head), lerpAngle(p.pitch, c.pitch, t), lerpAngle(p.roll, c.roll, t), L(p.lift, c.lift), c.tint};
+}
+
+void Fauna::buildInstances(float alpha) {
+  for (int t = 0; t < CR_COUNT; t++) inst[t].clear();
+  for (auto& a : animals) inst[a.type].push_back(blend(a.prev, drawState(a), a.hasPrev, alpha));
+  for (auto& b : birds) inst[b.type].push_back(blend(b.prev, drawState(b), b.hasPrev, alpha));
+  for (auto& p : raptors) inst[CR_RAPTOR].push_back(blend(p.prev, drawState(p, true), p.hasPrev, alpha));
+  for (auto& p : pteros) inst[CR_PTERO].push_back(blend(p.prev, drawState(p, false), p.hasPrev, alpha));
 }

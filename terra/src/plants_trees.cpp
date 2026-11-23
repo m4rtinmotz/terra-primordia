@@ -2,28 +2,15 @@
 // dwarf birch, larch and stone pine.
 // Style follows meshes.cpp / plants_biome.cpp: low-poly, flat or soft-shaded triangles, natural
 // desaturated vertex colours. Shape-defining random values are drawn first so the 3 LODs of one seed match.
+#include "plants_util.h"
 #include "plants_biome.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
+using namespace plantutil;
+
 namespace {
-
-inline int lodPick(int detail, int l0, int l1, int l2) { return detail <= 0 ? l0 : (detail == 1 ? l1 : l2); }
-
-vec3 jitterColor(Rng& r, vec3 c, float amt) {
-  float k = 1.0f + r.range(-amt, amt);
-  return vec3(clampf(c.x * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1),
-              clampf(c.y * k, 0, 1),
-              clampf(c.z * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1));
-}
-
-inline float flexAt(float y, float H, float s) {
-  float f = clampf(y / H, 0.f, 1.f);
-  return f * f * s;
-}
-
-inline vec3 dirYaw(float a) { return vec3(std::cos(a), 0, std::sin(a)); }
 
 // Unit direction from a yaw and an elevation above the horizon.
 inline vec3 dirYawElev(float a, float e) {
@@ -38,7 +25,7 @@ void frame(vec3 dir, vec3& s, vec3& t) {
 }
 
 // Tapered tube along a polyline, smooth normals (same as plants_biome.cpp).
-void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
+void smoothTube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
           vec3 col0, vec3 col1, float flexH, float flexScale, bool capTop = false) {
   size_t n = path.size();
   uint32_t start = (uint32_t)m.v.size();
@@ -94,24 +81,6 @@ void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, fl
     m.tri(m.add(a, n, fc, flexAt(a.y, flexH, flexScale)), m.add(b, n, fc, flexAt(b.y, flexH, flexScale)),
           m.add(c, n, fc, flexAt(c.y, flexH, flexScale)));
   }
-}
-
-// Flat triangle whose normal faces away from `inside`.
-void flatTriOut(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc, vec3 inside) {
-  vec3 n = cross(b - a, c - a);
-  if (dot(n, (a + b + c) / 3.0f - inside) < 0) m.flatTri(a, c, b, col, fa, fc, fb);
-  else m.flatTri(a, b, c, col, fa, fb, fc);
-}
-
-// Soft quad a-b-c-d with per-corner colours and flex.
-void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec3 cc, vec3 cd,
-              float fa, float fb, float fc, float fd, float up = 0.8f) {
-  vec3 n = normalize(cross(c - a, d - b));
-  if (n.y < 0) n = -n;
-  n = normalize(n + vec3(0, up, 0));
-  uint32_t ia = m.add(a, n, ca, fa), ib = m.add(b, n, cb, fb), ic = m.add(c, n, cc, fc), id = m.add(d, n, cd, fd);
-  m.tri(ia, ib, ic);
-  m.tri(ia, ic, id);
 }
 
 // Lathe: a vertical surface of revolution given ring heights/radii and a per-vertex radial bump function.
@@ -213,12 +182,12 @@ void buildGinkgo(MeshData& m, Rng& r, int detail) {
     path.push_back(trunkAt(y));
     rad.push_back(lerpf(0.46f, 0.07f, std::pow(t, 0.8f)) * (H / 14.0f));
   }
-  tube(m, path, rad, lodPick(detail, 7, 5, 4), bark * 0.8f, bark * 1.05f, H, 0.1f);
+  smoothTube(m, path, rad, lodPick(detail, 7, 5, 4), bark * 0.8f, bark * 1.05f, H, 0.1f);
   // root flare
   if (detail == 0)
     for (int k = 0; k < 4; k++) {
       float a = rot + k * (PI * 0.5f) + 0.4f;
-      tube(m, {trunkAt(0.9f), trunkAt(0.0f) + dirYaw(a) * 0.75f + vec3(0, -0.25f, 0)}, {0.2f, 0.08f}, 4, bark * 0.8f,
+      smoothTube(m, {trunkAt(0.9f), trunkAt(0.0f) + dirYaw(a) * 0.75f + vec3(0, -0.25f, 0)}, {0.2f, 0.08f}, 4, bark * 0.8f,
            bark * 0.75f, H, 0.0f);
     }
 
@@ -227,8 +196,8 @@ void buildGinkgo(MeshData& m, Rng& r, int detail) {
     for (int b = 0; b < NB; b++) {
       const Br& p = br[b];
       float r0 = 0.16f * (p.len / 4.0f) + 0.05f;
-      if (detail == 1) tube(m, {p.s, p.mid, p.e}, {r0, r0 * 0.6f, 0.04f}, 3, bark, bark * 1.1f, H, 0.3f);
-      else tube(m, {p.s, bez(p.s, p.mid, p.e, 0.33f), bez(p.s, p.mid, p.e, 0.66f), p.e}, {r0, r0 * 0.7f, r0 * 0.45f, 0.04f}, 5,
+      if (detail == 1) smoothTube(m, {p.s, p.mid, p.e}, {r0, r0 * 0.6f, 0.04f}, 3, bark, bark * 1.1f, H, 0.3f);
+      else smoothTube(m, {p.s, bez(p.s, p.mid, p.e, 0.33f), bez(p.s, p.mid, p.e, 0.66f), p.e}, {r0, r0 * 0.7f, r0 * 0.45f, 0.04f}, 5,
                 bark, bark * 1.1f, H, 0.3f);
     }
 
@@ -238,7 +207,7 @@ void buildGinkgo(MeshData& m, Rng& r, int detail) {
     for (int b = 0; b < 4; b++) {
       const Br& p = br[b];
       const Cl& k = cl[(size_t)b * 3 + 1];
-      tube(m, {p.s, k.c}, {0.16f * (p.len / 4.0f) + 0.05f, 0.06f}, 3, bark, bark * 1.1f, H, 0.3f);
+      smoothTube(m, {p.s, k.c}, {0.16f * (p.len / 4.0f) + 0.05f, 0.06f}, 3, bark, bark * 1.1f, H, 0.3f);
       float rs = k.rs * 1.75f;
       blob(m, r, k.c, vec3(rs, rs * 0.75f, rs), 0, leaf * (1 + k.tint), 0.1f, 0.2f, H, 0.9f, true);
     }
@@ -373,16 +342,16 @@ void buildBaobab(MeshData& m, Rng& r, int detail) {
     const Br& p = br[b];
     vec3 mid = lerp(p.s, p.e, 0.5f) + vec3(0, 0.15f, 0);
     if (detail == 0) {
-      tube(m, {p.s, mid, p.e}, {0.38f * S, 0.27f * S, 0.17f * S}, 6, bark, bark * 1.05f, H, 0.15f);
+      smoothTube(m, {p.s, mid, p.e}, {0.38f * S, 0.27f * S, 0.17f * S}, 6, bark, bark * 1.05f, H, 0.15f);
       for (int k = 0; k < 2; k++) {
         vec3 tm = lerp(p.e, p.t[k], 0.5f) + vec3(0, 0.12f, 0);
-        tube(m, {p.e, tm, p.t[k]}, {0.15f * S, 0.09f * S, 0.035f}, 4, bark * 1.05f, bark * 1.1f, H, 0.25f);
+        smoothTube(m, {p.e, tm, p.t[k]}, {0.15f * S, 0.09f * S, 0.035f}, 4, bark * 1.05f, bark * 1.1f, H, 0.25f);
       }
     } else if (detail == 1) {
-      tube(m, {p.s, p.e}, {0.36f * S, 0.17f * S}, 5, bark, bark, H, 0.15f);
-      for (int k = 0; k < 2; k++) tube(m, {p.e, p.t[k]}, {0.15f * S, 0.04f}, 3, bark, bark, H, 0.25f);
+      smoothTube(m, {p.s, p.e}, {0.36f * S, 0.17f * S}, 5, bark, bark, H, 0.15f);
+      for (int k = 0; k < 2; k++) smoothTube(m, {p.e, p.t[k]}, {0.15f * S, 0.04f}, 3, bark, bark, H, 0.25f);
     } else {
-      tube(m, {p.s, p.t[0]}, {0.34f * S, 0.06f}, 3, bark, bark, H, 0.15f);
+      smoothTube(m, {p.s, p.t[0]}, {0.34f * S, 0.06f}, 3, bark, bark, H, 0.15f);
     }
   }
   // sparse leaf clusters
@@ -492,15 +461,15 @@ void buildScaleTree(MeshData& m, Rng& r, int detail) {
       path.push_back(trunkAt(y));
       rad.push_back(radiusAt(y));
     }
-    tube(m, path, rad, detail == 1 ? 6 : 4, barkLo, (barkLo + barkHi) * 0.5f, H, 0.05f);
+    smoothTube(m, path, rad, detail == 1 ? 6 : 4, barkLo, (barkLo + barkHi) * 0.5f, H, 0.05f);
   }
 
   // forked branches
   for (const Seg& s : segsList) {
     if (detail >= 2 && s.level >= 2) continue;
     vec3 mid = lerp(s.a, s.b, 0.5f) + vec3(0, 0.15f, 0);
-    if (detail == 0) tube(m, {s.a, mid, s.b}, {s.ra, (s.ra + s.rb) * 0.5f, s.rb}, 6, barkLo * 1.05f, barkHi * 0.9f, H, 0.2f);
-    else tube(m, {s.a, s.b}, {s.ra, s.rb}, detail == 1 ? 4 : 3, barkLo, barkHi * 0.9f, H, 0.2f);
+    if (detail == 0) smoothTube(m, {s.a, mid, s.b}, {s.ra, (s.ra + s.rb) * 0.5f, s.rb}, 6, barkLo * 1.05f, barkHi * 0.9f, H, 0.2f);
+    else smoothTube(m, {s.a, s.b}, {s.ra, s.rb}, detail == 1 ? 4 : 3, barkLo, barkHi * 0.9f, H, 0.2f);
   }
 
   // grassy needle tufts
@@ -606,26 +575,26 @@ void buildDragonTree(MeshData& m, Rng& r, int detail) {
     path.push_back(vec3(lean * t, lerpf(-0.4f, trunkH, t), 0));
     rad.push_back(R0 * (1.05f + 0.25f * (1 - t) * (1 - t) - 0.1f * t));
   }
-  tube(m, path, rad, lodPick(detail, 8, 6, 5), bark * 0.85f, bark, H, 0.02f);
+  smoothTube(m, path, rad, lodPick(detail, 8, 6, 5), bark * 0.85f, bark, H, 0.02f);
 
   // branches
   float r1 = R0 * 0.62f, r2 = R0 * 0.42f, r3 = R0 * 0.26f;
   int sg = lodPick(detail, 6, 4, 3);
   for (auto& n : l1) {
     vec3 mid = lerp(T, n.p, 0.5f) + vec3(0, -0.05f, 0);
-    if (detail == 0) tube(m, {T - vec3(0, 0.3f, 0), mid, n.p}, {r1 * 1.1f, r1, r2 * 1.05f}, sg, bark, bark, H, 0.05f);
-    else if (detail == 1) tube(m, {T - vec3(0, 0.3f, 0), n.p}, {r1 * 1.1f, r2}, sg, bark, bark, H, 0.05f);
+    if (detail == 0) smoothTube(m, {T - vec3(0, 0.3f, 0), mid, n.p}, {r1 * 1.1f, r1, r2 * 1.05f}, sg, bark, bark, H, 0.05f);
+    else if (detail == 1) smoothTube(m, {T - vec3(0, 0.3f, 0), n.p}, {r1 * 1.1f, r2}, sg, bark, bark, H, 0.05f);
   }
   if (detail >= 2)  // far: each main branch runs on to the middle of its two children, up into the dome
     for (int i = 0; i < (int)l1.size(); i++) {
       vec3 e = (l2[(size_t)i * 2].p + l2[(size_t)i * 2 + 1].p) * 0.5f;
-      tube(m, {T - vec3(0, 0.3f, 0), l1[i].p, e}, {r1 * 1.1f, r2, r3}, sg, bark, bark, H, 0.05f);
+      smoothTube(m, {T - vec3(0, 0.3f, 0), l1[i].p, e}, {r1 * 1.1f, r2, r3}, sg, bark, bark, H, 0.05f);
     }
   if (detail < 2) {
-    for (auto& n : l2) tube(m, {l1[n.parent].p, n.p}, {r2, r3}, lodPick(detail, 5, 3, 3), bark, bark * 1.05f, H, 0.08f);
+    for (auto& n : l2) smoothTube(m, {l1[n.parent].p, n.p}, {r2, r3}, lodPick(detail, 5, 3, 3), bark, bark * 1.05f, H, 0.08f);
     for (auto& n : tips) {
       vec3 from = n.parent >= 0 ? l2[n.parent].p : l1[-n.parent - 1].p;
-      tube(m, {from, n.p}, {r3, r3 * 0.7f}, lodPick(detail, 4, 3, 3), bark * 1.05f, bark * 1.1f, H, 0.1f);
+      smoothTube(m, {from, n.p}, {r3, r3 * 0.7f}, lodPick(detail, 4, 3, 3), bark * 1.05f, bark * 1.1f, H, 0.1f);
     }
   }
 
@@ -733,7 +702,7 @@ void buildBirch(MeshData& m, Rng& r, int detail) {
       path.push_back(bez(S.base, S.bend, S.top, t));
       rad.push_back(lerpf(S.rad, S.rad * 0.25f, t));
     }
-    tube(m, path, rad, segs, lerp(dark, white, 0.35f), white, H, 0.35f);
+    smoothTube(m, path, rad, segs, lerp(dark, white, 0.35f), white, H, 0.35f);
   }
   // crisp dark horizontal marks just outside the bark
   if (detail == 0)
@@ -761,7 +730,7 @@ void buildBirch(MeshData& m, Rng& r, int detail) {
     for (const Twig& t : tw) {
       const Stem& S = st[t.stem];
       vec3 p = bez(S.base, S.bend, S.top, t.t);
-      tube(m, {p, t.e}, {S.rad * 0.35f, 0.012f}, 3, white * 0.7f, vec3(0.35f, 0.24f, 0.18f), H, 0.5f);
+      smoothTube(m, {p, t.e}, {S.rad * 0.35f, 0.012f}, 3, white * 0.7f, vec3(0.35f, 0.24f, 0.18f), H, 0.5f);
     }
   // sparse crown of small clumps
   for (size_t c = 0; c < cl.size(); c++) {
@@ -801,7 +770,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
   float tintG = r.range(0.0f, 0.3f);
   vec3 leaf = lerp(vec3(0.42f, 0.55f, 0.20f), vec3(0.62f, 0.58f, 0.18f), tintG);
   float crownBase = H * r.range(0.14f, 0.22f);
-  float maxR = r.range(3.0f, 3.6f) * S;
+  float maxR = r.range(2.7f, 3.2f) * S;
   float lean = r.range(-0.2f, 0.2f), leanA = r.range(0, 2 * PI);
   vec3 leanD = dirYaw(leanA) * lean;
   auto trunkAt = [&](float y) { return leanD * (y / H) * (y / H) + vec3(0, y, 0); };
@@ -821,7 +790,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
     br[b].a = b * 2.39996f + r.range(-0.3f, 0.3f);
     br[b].len = crownR(br[b].y) * r.range(0.8f, 1.12f) + 0.25f;
     br[b].rise = r.range(0.0f, 0.2f);
-    br[b].droop = r.range(0.4f, 0.7f);
+    br[b].droop = r.range(0.4f, 0.72f);
     br[b].tint = r.range(-0.1f, 0.1f);
   }
 
@@ -835,7 +804,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
     path.push_back(trunkAt(y));
     rad.push_back(lerpf(0.36f * S, 0.03f, std::pow(t, 0.75f)));
   }
-  tube(m, path, rad, lodPick(detail, 7, 5, 4), bark * 0.8f, bark * 1.1f, H, 0.15f);
+  smoothTube(m, path, rad, lodPick(detail, 7, 5, 4), bark * 0.8f, bark * 1.1f, H, 0.15f);
 
   if (detail >= 2) {
     // far: 4 stacked soft cones with jagged rims
@@ -868,7 +837,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
     vec3 side(-d.z, 0, d.x);
     vec3 s = trunkAt(p.y) - vec3(0, 0.1f, 0);
     float len = p.len * (detail == 1 ? 1.1f : 1.0f);
-    float w0 = (0.3f + len * 0.2f) * (detail == 1 ? 1.4f : 1.0f);
+    float w0 = (0.24f + len * 0.14f) * (detail == 1 ? 1.4f : 1.0f);
     std::vector<vec3> c(segs + 1), lft(segs + 1), rgt(segs + 1);
     for (int k = 0; k <= segs; k++) {
       float t = (float)k / segs;
@@ -891,13 +860,13 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
       softQuad(m, c[k], rgt[k], rgt[k + 1], c[k + 1], ct, cs, cs, ct, f0, f0, f1, f1, 0.7f);
     }
   }
-  // dark inner cone fills the gaps between sprays so the crown reads as one soft mass
+  // slim dark inner cone along the trunk: the gaps between the sprays stay airy, without seeing straight through
   {
     const int n = detail == 0 ? 9 : 7;
     float ys[4] = {crownBase + 0.2f, lerpf(crownBase, H, 0.3f), lerpf(crownBase, H, 0.62f), H * 0.97f};
     vec3 cc = leaf * (detail == 0 ? 0.72f : 0.8f);
     for (int k = 0; k < 3; k++) {
-      float r0 = crownR(ys[k]) * 0.42f, r1 = k == 2 ? 0.05f : crownR(ys[k + 1]) * 0.42f;
+      float r0 = crownR(ys[k]) * 0.24f, r1 = k == 2 ? 0.05f : crownR(ys[k + 1]) * 0.24f;
       float f0 = flexAt(ys[k], H, 0.4f), f1 = flexAt(ys[k + 1], H, 0.4f);
       for (int i = 0; i < n; i++) {
         float a0 = (float)i / n * 2 * PI, a1 = (float)(i + 1) / n * 2 * PI;
@@ -992,20 +961,20 @@ void buildStonePine(MeshData& m, Rng& r, int detail) {
     path.push_back(trunkAt(y));
     rad.push_back(lerpf(R0, 0.09f, std::pow(t, 0.85f)) * (t < 0.12f ? 1.0f + (0.12f - t) * 2.5f : 1.0f));
   }
-  tube(m, path, rad, lodPick(detail, 8, 6, 4), bark * 0.75f, bark * 1.05f, H, 0.08f);
+  smoothTube(m, path, rad, lodPick(detail, 8, 6, 4), bark * 0.75f, bark * 1.05f, H, 0.08f);
 
   if (detail < 2) {
     for (int b = 0; b < NB; b++) {
       const Br& p = br[b];
       float r0 = (0.11f + 0.05f * p.len) * S;
-      if (detail == 0) tube(m, {p.s, p.mid, bez(p.mid, p.mid + (p.e - p.mid) * 0.4f, p.e, 0.5f), p.e}, {r0, r0 * 0.72f, r0 * 0.5f, r0 * 0.3f}, 5, bark, bark * 1.1f, H, 0.2f);
-      else tube(m, {p.s, p.mid, p.e}, {r0, r0 * 0.65f, r0 * 0.3f}, 4, bark, bark * 1.1f, H, 0.2f);
+      if (detail == 0) smoothTube(m, {p.s, p.mid, bez(p.mid, p.mid + (p.e - p.mid) * 0.4f, p.e, 0.5f), p.e}, {r0, r0 * 0.72f, r0 * 0.5f, r0 * 0.3f}, 5, bark, bark * 1.1f, H, 0.2f);
+      else smoothTube(m, {p.s, p.mid, p.e}, {r0, r0 * 0.65f, r0 * 0.3f}, 4, bark, bark * 1.1f, H, 0.2f);
     }
     if (dead) {
       vec3 s = trunkAt(deadY);
       vec3 e = s + dirYawElev(deadA, deadE) * deadL;
       vec3 e2 = e + dirYawElev(deadA + 0.6f, 0.4f) * (deadL * 0.4f);
-      tube(m, {s, e, e2}, {0.09f * S, 0.05f * S, 0.015f}, detail ? 3 : 4, deadWood * 0.9f, deadWood, H, 0.1f);
+      smoothTube(m, {s, e, e2}, {0.09f * S, 0.05f * S, 0.015f}, detail ? 3 : 4, deadWood * 0.9f, deadWood, H, 0.1f);
     }
   }
 

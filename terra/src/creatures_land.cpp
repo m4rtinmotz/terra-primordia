@@ -6,129 +6,11 @@
 #include "creatures_sea_land.h"
 #include "fauna.h"
 #include "meshes.h"
+#include "creature_builder.h"
 #include <cmath>
 #include <vector>
 
 namespace {
-
-struct EllOpts {
-  int sub = 1;
-  float pitch = 0;       // rotation about local X (positive lowers the +Z end)
-  float jitter = 0;      // radial per-vertex noise (fraction of radius) for lumpy shapes
-  float stripes = 0;     // transverse back stripes: frequency along local z (0 = none)
-  vec3 stripeCol = vec3(0);
-  float spots = 0;       // probability that an upper face gets spotCol
-  vec3 spotCol = vec3(0);
-  float shade = 0.05f;   // random per-face brightness variation
-  float blendLo = -0.4f, blendHi = 0.4f;  // normal.y range of the bottom -> top colour blend
-};
-
-struct LBuilder {
-  CMesh& m;
-  Rng& r;
-
-  void vert(vec3 p, vec3 n, vec3 c, vec3 pivot, int part) {
-    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, pivot.x, pivot.y, pivot.z, (float)part});
-  }
-  void flat(vec3 a, vec3 b, vec3 c, vec3 col, vec3 pivot, int part) {
-    vec3 n = normalize(cross(b - a, c - a));
-    uint32_t s = (uint32_t)m.v.size();
-    vert(a, n, col, pivot, part); vert(b, n, col, pivot, part); vert(c, n, col, pivot, part);
-    m.idx.push_back(s); m.idx.push_back(s + 1); m.idx.push_back(s + 2);
-  }
-  // One-sided triangle oriented so that its normal faces `want`.
-  void facing(vec3 a, vec3 b, vec3 c, vec3 want, vec3 col, vec3 pivot, int part) {
-    if (dot(cross(b - a, c - a), want) >= 0) flat(a, b, c, col, pivot, part);
-    else flat(a, c, b, col, pivot, part);
-  }
-  // Two-sided triangle (thin membranes, teeth, beards)
-  void flat2(vec3 a, vec3 b, vec3 c, vec3 col, vec3 pivot, int part) {
-    flat(a, b, c, col, pivot, part);
-    flat(a, c, b, col, pivot, part);
-  }
-  void quad2(vec3 a, vec3 b, vec3 c, vec3 d, vec3 col, vec3 pivot, int part) {
-    flat2(a, b, c, col, pivot, part);
-    flat2(a, c, d, col, pivot, part);
-  }
-
-  static vec3 rotPitch(vec3 d, float a) {
-    float c = std::cos(a), s = std::sin(a);
-    return vec3(d.x, d.y * c - d.z * s, d.y * s + d.z * c);
-  }
-
-  // Flat-shaded ellipsoid; colour blends bottom->top by face normal, optional back stripes / spots.
-  void ellipsoid(vec3 c, vec3 rad, vec3 top, vec3 bottom, int part, vec3 pivot, const EllOpts& o = EllOpts()) {
-    IcoSphere ico(o.sub);
-    uint32_t salt = r.next();
-    std::vector<vec3> pv(ico.verts.size()), lv(ico.verts.size());
-    for (size_t i = 0; i < ico.verts.size(); i++) {
-      vec3 d = ico.verts[i];
-      float k = 1.0f;
-      if (o.jitter > 0) k += o.jitter * ((hash3u((int32_t)i, 7, salt) & 1023) / 1023.0f - 0.5f) * 2.0f;
-      lv[i] = vec3(d.x * rad.x * k, d.y * rad.y * k, d.z * rad.z * k);
-      pv[i] = c + rotPitch(lv[i], o.pitch);
-    }
-    for (size_t i = 0; i < ico.faces.size(); i += 3) {
-      uint32_t i0 = ico.faces[i], i1 = ico.faces[i + 1], i2 = ico.faces[i + 2];
-      vec3 p0 = pv[i0], p1 = pv[i1], p2 = pv[i2];
-      vec3 n = normalize(cross(p1 - p0, p2 - p0));
-      vec3 col = lerp(bottom, top, smoothstepf(o.blendLo, o.blendHi, n.y));
-      if (o.stripes > 0 && n.y > 0.15f) {
-        float lz = (lv[i0].z + lv[i1].z + lv[i2].z) / 3.0f;
-        if (std::sin(lz * o.stripes) > 0.25f) col = lerp(col, o.stripeCol, smoothstepf(0.15f, 0.6f, n.y) * 0.8f);
-      }
-      if (o.spots > 0 && n.y > -0.1f && r.uniform() < o.spots) col = o.spotCol;
-      col = col * (1.0f + r.range(-o.shade, o.shade));
-      flat(p0, p1, p2, col, pivot, part);
-    }
-  }
-
-  // Tapered tube along a polyline (smooth normals); colour lerps c0 -> c1 along the path.
-  // aspect > 1 makes the cross-section taller than wide (deep tails).
-  void limb(const std::vector<vec3>& path, const std::vector<float>& rad, vec3 c0, vec3 c1, int part, vec3 pivot,
-            int segs = 5, float aspect = 1.0f) {
-    size_t n = path.size();
-    uint32_t start = (uint32_t)m.v.size();
-    for (size_t k = 0; k < n; k++) {
-      vec3 dir = normalize(k + 1 < n ? path[k + 1] - path[k] : path[k] - path[k - 1]);
-      if (k > 0 && k + 1 < n) dir = normalize(normalize(path[k + 1] - path[k]) + normalize(path[k] - path[k - 1]));
-      vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-      vec3 s = normalize(cross(dir, ref)), t = cross(s, dir);
-      vec3 col = lerp(c0, c1, n > 1 ? (float)k / (float)(n - 1) : 0.0f);
-      for (int i = 0; i <= segs; i++) {
-        float a = (float)i / segs * 2 * PI;
-        vec3 off = s * (std::cos(a) * rad[k]) + t * (std::sin(a) * rad[k] * aspect);
-        vec3 nn = normalize(s * std::cos(a) + t * (std::sin(a) / aspect));
-        vert(path[k] + off, nn, col, pivot, part);
-      }
-    }
-    for (size_t k = 0; k + 1 < n; k++)
-      for (int i = 0; i < segs; i++) {
-        uint32_t a = start + (uint32_t)(k * (segs + 1) + i), b = a + 1, c = a + segs + 1, d = c + 1;
-        m.idx.insert(m.idx.end(), {a, c, b, b, c, d});
-      }
-    vec3 tipDir = normalize(path[n - 1] - path[n - 2]);
-    uint32_t ti = (uint32_t)m.v.size();
-    vert(path[n - 1] + tipDir * rad[n - 1], tipDir, c1, pivot, part);
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.idx.insert(m.idx.end(), {ring + i, ti, ring + i + 1});
-  }
-  void limb(const std::vector<vec3>& path, const std::vector<float>& rad, vec3 col, int part, vec3 pivot, int segs = 5) {
-    limb(path, rad, col, col, part, pivot, segs);
-  }
-  void cone(vec3 base, vec3 tip, float rr, vec3 col, int part, vec3 pivot, int segs = 4) {
-    limb({base, tip}, {rr, rr * 0.08f}, col, part, pivot, segs);
-  }
-  void eye(vec3 c, float rr, vec3 pivot, int part, vec3 col = vec3(0.05f)) {
-    EllOpts o; o.sub = 0; o.shade = 0;
-    ellipsoid(c, vec3(rr), col, col * 0.4f, part, pivot, o);
-  }
-  // Slight per-individual colour variation.
-  vec3 vary(vec3 c, float amt) {
-    float k = 1.0f + r.range(-amt, amt);
-    return vec3(c.x * (k + r.range(-amt, amt) * 0.4f), c.y * k, c.z * (k + r.range(-amt, amt) * 0.4f));
-  }
-};
 
 // Half-width (x) of an axis-aligned ellipsoid at local height dy and depth dz (0 outside).
 float ellHalfWidth(vec3 rad, float dy, float dz) {
@@ -143,7 +25,7 @@ float ellTop(vec3 c, vec3 rad, float z) {
 
 // ------------------------------------------------------------------ ceratops
 // Bony frill: a thick, slightly cupped fan behind the skull with a scalloped rim and a coloured pattern.
-void ceratopsFrill(LBuilder& b, vec3 c0, vec3 up, float R, vec3 skin, vec3 bandA, vec3 bandB, vec3 rim, vec3 spot,
+void ceratopsFrill(CreatureBuilder& b, vec3 c0, vec3 up, float R, vec3 skin, vec3 bandA, vec3 bandB, vec3 rim, vec3 spot,
                    vec3 piv) {
   const int S = 14;
   const float halfA = 1.72f;
@@ -185,7 +67,7 @@ void ceratopsFrill(LBuilder& b, vec3 c0, vec3 up, float R, vec3 skin, vec3 bandA
   }
 }
 
-void buildCeratopsB(LBuilder& b) {
+void buildCeratopsB(CreatureBuilder& b) {
   vec3 skin(0.50f, 0.45f, 0.31f), belly(0.70f, 0.64f, 0.50f), stripe(0.33f, 0.30f, 0.21f);
   float pick = b.r.uniform();
   if (pick < 0.33f) { skin = vec3(0.42f, 0.43f, 0.29f); stripe = vec3(0.27f, 0.29f, 0.19f); }        // olive
@@ -255,7 +137,7 @@ void buildCeratopsB(LBuilder& b) {
 }
 
 // ------------------------------------------------------------------ sailback (Dimetrodon-like)
-void buildSailbackB(LBuilder& b) {
+void buildSailbackB(CreatureBuilder& b) {
   vec3 skin(0.44f, 0.40f, 0.30f), belly(0.68f, 0.62f, 0.48f), spot(0.30f, 0.27f, 0.20f);
   if (b.r.uniform() < 0.45f) { skin = vec3(0.50f, 0.37f, 0.28f); spot = vec3(0.34f, 0.24f, 0.18f); }
   skin = b.vary(skin, 0.05f);
@@ -357,7 +239,7 @@ void buildSailbackB(LBuilder& b) {
 }
 
 // ------------------------------------------------------------------ ibex (goat-antelope)
-void buildIbexB(LBuilder& b) {
+void buildIbexB(CreatureBuilder& b) {
   vec3 coat(0.36f, 0.29f, 0.22f), belly(0.74f, 0.69f, 0.60f), dark(0.20f, 0.16f, 0.12f);
   if (b.r.uniform() < 0.4f) { coat = vec3(0.34f, 0.32f, 0.29f); dark = vec3(0.24f, 0.23f, 0.21f); }
   coat = b.vary(coat, 0.05f);
@@ -422,7 +304,7 @@ void buildIbexB(LBuilder& b) {
 }
 
 // ------------------------------------------------------------------ duckbill (crested hadrosaur)
-void buildDuckbillB(LBuilder& b) {
+void buildDuckbillB(CreatureBuilder& b) {
   vec3 skin(0.42f, 0.43f, 0.30f), belly(0.66f, 0.62f, 0.49f), stripe(0.28f, 0.29f, 0.20f);
   if (b.r.uniform() < 0.4f) { skin = vec3(0.47f, 0.42f, 0.31f); stripe = vec3(0.31f, 0.26f, 0.19f); }
   skin = b.vary(skin, 0.05f);
@@ -478,7 +360,7 @@ void buildDuckbillB(LBuilder& b) {
 
 // ------------------------------------------------------------------ v4: woolly rhinoceros (Coelodonta)
 // ~1.7 m at the shoulder hump, ~3.6 m long, shaggy brown coat, two horns (the front one long and swept).
-void buildRhinoB(LBuilder& b) {
+void buildRhinoB(CreatureBuilder& b) {
   vec3 fur(0.40f, 0.29f, 0.19f), furDark(0.24f, 0.17f, 0.11f), belly(0.30f, 0.22f, 0.15f);
   if (b.r.uniform() < 0.4f) { fur = vec3(0.47f, 0.37f, 0.25f); furDark = vec3(0.30f, 0.22f, 0.14f); }
   fur = b.vary(fur, 0.05f);
@@ -525,7 +407,7 @@ void buildRhinoB(LBuilder& b) {
 
 // ------------------------------------------------------------------ v4: fox (arctic white or red)
 // ~0.4 m at the shoulder, ~1 m nose to tail tip.
-void buildFoxB(LBuilder& b) {
+void buildFoxB(CreatureBuilder& b) {
   bool arctic = b.r.uniform() < 0.5f;
   vec3 coat = arctic ? vec3(0.86f, 0.86f, 0.84f) : vec3(0.70f, 0.38f, 0.16f);
   vec3 belly = arctic ? vec3(0.92f, 0.92f, 0.90f) : vec3(0.88f, 0.84f, 0.76f);
@@ -561,7 +443,7 @@ void buildFoxB(LBuilder& b) {
 
 // ------------------------------------------------------------------ v4: giant deer (Megaloceros)
 // ~2 m at the shoulder; males carry huge palmate antlers (~3 m span).
-void buildDeerB(LBuilder& b) {
+void buildDeerB(CreatureBuilder& b) {
   vec3 coat(0.50f, 0.37f, 0.24f), belly(0.78f, 0.70f, 0.56f), dark(0.24f, 0.18f, 0.13f), mane(0.36f, 0.27f, 0.18f);
   if (b.r.uniform() < 0.4f) coat = vec3(0.45f, 0.38f, 0.30f);
   coat = b.vary(coat, 0.05f);
@@ -618,7 +500,7 @@ void buildDeerB(LBuilder& b) {
 
 // ------------------------------------------------------------------ v4: butterfly (x10 mesh)
 // ~7 cm wingspan... at mesh unit 0.1: built ~0.8 units wide, drawn at scale ~0.09-0.12.
-void buildButterflyB(LBuilder& b) {
+void buildButterflyB(CreatureBuilder& b) {
   static const vec3 PAL[5][2] = {{{0.95f, 0.62f, 0.12f}, {0.20f, 0.12f, 0.06f}},   // orange / brown
                                  {{0.95f, 0.92f, 0.70f}, {0.30f, 0.30f, 0.26f}},   // cream / grey
                                  {{0.30f, 0.55f, 0.95f}, {0.08f, 0.10f, 0.20f}},   // blue / black
@@ -648,10 +530,10 @@ void buildButterflyB(LBuilder& b) {
     b.limb({vec3(0.01f * s, 0.04f, 0.18f), vec3(0.06f * s, 0.12f, 0.3f)}, {0.006f, 0.008f}, body, 0, O, 3);
 }
 
-CMesh buildWith(int type, uint32_t seed, void (*fn)(LBuilder&)) {
+CMesh buildWith(int type, uint32_t seed, void (*fn)(CreatureBuilder&)) {
   CMesh m;
   Rng r(seed * 31u + (uint32_t)type * 1009u + 5u);
-  LBuilder b{m, r};
+  CreatureBuilder b{m, r};
   fn(b);
   return m;
 }

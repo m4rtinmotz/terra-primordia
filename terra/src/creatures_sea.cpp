@@ -490,7 +490,7 @@ void turtleB(SBuilder& b) {
     b.ellipsoid(hc + vec3(0.135f * s, 0.075f, 0.075f), vec3(0.04f, 0.035f, 0.065f), skin * 0.8f, skin * 0.8f, 6, np, 0, 0.0f);
   }
 
-  // flippers: big front pair (7 / 8) reaching the sand, small rear pair (3 / 4)
+  // flippers: big front pair (7 / 8) reaching the sand, small rear pair (9 / 10) beating with them, a beat later
   auto flipper = [&](vec3 root, const std::vector<vec3>& offs, const std::vector<float>& chord,
                      const std::vector<float>& thick, int part) {
     std::vector<Ring> rr;
@@ -509,7 +509,7 @@ void turtleB(SBuilder& b) {
     vec3 rr(0.48f * s, Y - 0.05f, -0.85f);
     flipper(rr, {vec3(-0.12f * s, 0.02f, 0.05f), vec3(0.32f * s, -0.15f, -0.25f), vec3(0.58f * s, -0.30f, -0.52f),
                  vec3(0.66f * s, -0.33f, -0.62f)},
-            {0.18f, 0.24f, 0.16f, 0.05f}, {0.08f, 0.05f, 0.03f, 0.015f}, s > 0 ? 3 : 4);
+            {0.18f, 0.24f, 0.16f, 0.05f}, {0.08f, 0.05f, 0.03f, 0.015f}, s > 0 ? 9 : 10);
   }
   // tiny tail (part 5)
   vec3 tp(0, Y - 0.02f, -1.1f);

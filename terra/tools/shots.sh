@@ -43,9 +43,13 @@ VIEWS=(
   "deep_sea|--pos 36000 10000 --time 12 --dive 30 --look 90 -10"
   "site|--site --time 10"
   "sunset|--biome 0 --time 17.9 --fly 80 --look 270 -5"
+  "rain_ground|--biome 1 --time 11 --look 60 2 --weather 0.95"
+  "overcast_air|--biome 0 --time 14 --fly 150 --look 30 -10 --weather 0.65"
+  "snow_storm|--frozen --time 11 --look 210 3 --weather 1"
 )
 run() {
   local name="$1" args="$2"
+  [[ "$args" != *--weather* ]] && args="$args --weather 0.4"  # fair weather unless the view sets it
   DISPLAY=:99 timeout 120 "$BIN" --seed 42 --size 960 540 --frames 40 $args --screenshot "$OUT/$name.bmp" \
     > "$OUT/$name.log" 2>&1 && convert "$OUT/$name.bmp" "$OUT/$name.png" && rm -f "$OUT/$name.bmp"
   grep -h "test screenshot" "$OUT/$name.log" | sed "s|.*: ok|$name: ok|"
