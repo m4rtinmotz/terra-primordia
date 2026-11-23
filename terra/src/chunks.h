@@ -34,7 +34,10 @@ static const int BG = 19;                            // biome grid: 8 m lattice 
 static const float BG_STEP = 8.0f;
 
 struct SubRange { int start = 0, count = 0; float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0}; };
-struct Collider { float x, z, r, rank; };           // chunk-local; rank < 0: always solid
+// Solid volume: chunk-local x,z, world heights y0..y1. A vertical cylinder of radius r (hx = 0), or a box of half
+// sizes hx, hz whose local x axis is (ca, sa) (r is then its bounding radius). top != 0: the player can stand on it.
+struct Collider { float x, z, r, y0, y1, hx, hz, ca, sa; uint32_t top; };
+inline uint32_t colliderTop(float r, float h) { return h <= 1.2f + 1.2f * r ? 1u : 0u; }
 
 struct StructPiece {
   StructureSite site;
@@ -156,8 +159,10 @@ class ChunkManager {
   vec3 normal(double x, double z) const;
   void biome(double x, double z, float* w) const;
   float waterLevelAt(double x, double z) const;
-  float material(double x, double z, int k) const;  // surface mask (0 rock, 1 snow, 2 sand), 0 if not loaded   // surface y of the water body at (x,z), or -1e9 if none
-  void resolveCollision(double& x, double& z, float radius) const;
+  float material(double x, double z, int k) const;  // surface mask (0 rock, 1 snow, 2 sand), 0 if not loaded
+  // Pushes a body (feet at feetY, given height and radius) out of the solid volumes it overlaps; volumes whose top
+  // is within a step of the feet do not block. Returns the highest such top under the body (-1e9 if none).
+  float resolveCollision(double& x, double& z, float feetY, float height, float radius) const;
   const StructureSite* nearestSite(double x, double z, float maxDist) const;
 
   void applyDensity(Chunk& c, float density);

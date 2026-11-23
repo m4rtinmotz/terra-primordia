@@ -29,8 +29,8 @@ enum PlantId {
   PL_SCALE_TREE,     // marsh: Lepidodendron ~20 m, scaly pole trunk, forked crown of grassy tufts
   PL_DRAGON_TREE,    // desert: Dracaena-like umbrella of forked branches with spiky rosettes ~6 m
   PL_BIRCH,          // tundra: small white-barked dwarf birch ~5 m, sparse light crown
-  PL_LARCH,          // snowy highlands (scoured knobs), taiga: slender larch ~16 m, light yellow-green conical crown
-  PL_STONE_PINE,     // snowy highlands: wind-shaped stone pine ~10 m, rounded dark clumps on a twisted trunk
+  PL_LARCH,          // mountains (scoured knobs), taiga: slender larch ~16 m, light yellow-green conical crown
+  PL_STONE_PINE,     // mountains: wind-shaped stone pine ~10 m, rounded dark clumps on a twisted trunk
   // --- v3 ground cover and landmark props (plants_props.cpp)
   PL_BEACH_GRASS,    // coast: dune grass clump ~0.8 m
   PL_DRIFTWOOD,      // coast: bleached, twisted driftwood log ~4 m long, lying on sand
@@ -54,10 +54,10 @@ enum PlantId {
   PL_VINE_TREE,      // jungle: understory tree ~9 m draped in a curtain of hanging vines
   PL_HELICONIA,      // jungle: clump of paddle leaves ~2 m with red or yellow lobster-claw bracts
   // --- v4 dressing (plants_extra.cpp)
-  PL_ICE_SPIRES,     // snowy highlands: cluster of leaning blue ice spikes 5-9 m
-  PL_SNOW_ROCK,      // snowy highlands: grey boulder with a snow cap ~2 m
-  PL_SNOWDRIFT,      // snowy highlands: long wind-sculpted drift with a cornice ~10 m
-  PL_FROST_SHRUB,    // snowy highlands / tundra: bare dwarf shrub with rime ~0.7 m
+  PL_ICE_SPIRES,     // mountains: cluster of leaning blue ice spikes 5-9 m
+  PL_SNOW_ROCK,      // mountains: grey boulder with a snow cap ~2 m
+  PL_SNOWDRIFT,      // mountains: long wind-sculpted drift with a cornice ~10 m
+  PL_FROST_SHRUB,    // mountains / tundra: bare dwarf shrub with rime ~0.7 m
   PL_ICE_BLOCKS,     // frozen lakes: pressure ridge of tumbled ice slabs ~7 m long
   PL_MOSSY_STUMP,    // forest / taiga: broken stump with moss and bracket fungi ~1 m
   PL_BONES,          // desert / savanna / tundra: bleached skeleton of a big animal ~4 m

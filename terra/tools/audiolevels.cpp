@@ -19,13 +19,13 @@ int main() {
       {"desert day", BI_DESERT, 0, 0, 0, 70, 1.7f, 0, true},     {"marsh night", BI_MARSH, 1, 0, 0.8f, 2, 1.7f, 0, true},
       {"tundra day", BI_TUNDRA, 0, 0, 0, 30, 1.7f, 0, true},     {"lake shore day", BI_PLAINS, 0, 0, 1, 2, 1.7f, 0, true},
       {"sea beach day", BI_PLAINS, 0, 0, 1, 2, 1.7f, 0, true, 1}, {"sea beach night", BI_PLAINS, 1, 0, 1, 2, 1.7f, 0, true, 1},
-      {"snow highland day", BI_SNOW, 0, 0, 0, 200, 1.7f, 0, true},
-      {"snow highland night", BI_SNOW, 1, 0, 0, 200, 1.7f, 0, true},
-      {"blizzard day", BI_SNOW, 0, 0, 0, 200, 1.7f, 0, true, 0, 1},
-      {"blizzard night", BI_SNOW, 1, 0, 0, 200, 1.7f, 0, true, 0, 1},
+      {"mountains day", BI_MOUNTAIN, 0, 0, 0, 200, 1.7f, 0, true},
+      {"mountains night", BI_MOUNTAIN, 1, 0, 0, 200, 1.7f, 0, true},
+      {"blizzard day", BI_MOUNTAIN, 0, 0, 0, 200, 1.7f, 0, true, 0, 1},
+      {"blizzard night", BI_MOUNTAIN, 1, 0, 0, 200, 1.7f, 0, true, 0, 1},
       {"flight 60m plains", BI_PLAINS, 0, 0, 0, 40, 60, 0, false},
       {"flight 800m plains", BI_PLAINS, 0, 0, 0, 40, 800, 0, false},
-      {"flight 300m highlands", BI_SNOW, 0, 0, 0, 250, 300, 0, false},
+      {"flight 300m highlands", BI_MOUNTAIN, 0, 0, 0, 250, 300, 0, false},
       {"underwater 3m", BI_PLAINS, 0, 1, 0, 0, 0, 3, false},     {"underwater 60m", BI_PLAINS, 0, 1, 0, 0, 0, 60, false},
   };
   const int SR = audio::SAMPLE_RATE, SECS = 90;

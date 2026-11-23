@@ -401,7 +401,8 @@ void plesioB(SBuilder& b) {
     b.eye(vec3(0.105f * s, 0.99f, 4.72f), 0.032f, np, 6);
   }
 
-  // flippers: long hydrofoils; front pair flaps (parts 7 / 8), rear pair rows (parts 3 / 4)
+  // flippers: long hydrofoils; the front pair (parts 7 / 8) and the rear pair (9 / 10) beat up and down together,
+  // the rear one a beat later
   auto flipper = [&](vec3 root, const std::vector<vec3>& offs, const std::vector<float>& chord,
                      const std::vector<float>& thick, int part) {
     std::vector<Ring> rr;
@@ -419,7 +420,7 @@ void plesioB(SBuilder& b) {
     vec3 rr(0.62f * s, -0.45f, -1.15f);
     flipper(rr, {vec3(-0.2f * s, 0.03f, 0.05f), vec3(0.6f * s, -0.08f, -0.45f), vec3(1.15f * s, -0.14f, -1.0f),
                  vec3(1.5f * s, -0.16f, -1.45f), vec3(1.62f * s, -0.16f, -1.62f)},
-            {0.30f, 0.30f, 0.24f, 0.13f, 0.04f}, {0.11f, 0.08f, 0.06f, 0.04f, 0.02f}, s > 0 ? 3 : 4);
+            {0.30f, 0.30f, 0.24f, 0.13f, 0.04f}, {0.11f, 0.08f, 0.06f, 0.04f, 0.02f}, s > 0 ? 9 : 10);
   }
 }
 

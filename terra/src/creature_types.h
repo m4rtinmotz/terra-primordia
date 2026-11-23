@@ -21,14 +21,14 @@ enum CreatureType {
   CR_CRAB,       // small crab scuttling on beaches and rocky shores
   CR_CERATOPS,   // frilled, horned quadruped herbivore (savanna / plains herds)
   CR_SAILBACK,   // sail-backed synapsid (Dimetrodon-like) basking in deserts
-  CR_IBEX,       // sure-footed goat-antelope (snowy highlands, rocky slopes)
+  CR_IBEX,       // sure-footed goat-antelope (mountains, rocky slopes)
   CR_DUCKBILL,   // crested hadrosaur (forest / jungle / marsh edges), biped-quadruped
   // --- v3.2: more sea life (meshes in creatures_sea.cpp)
   CR_FISH2,      // second reef fish species: schools in a colour scheme different from CR_FISH
   CR_BIGFISH,    // large lone fish (~1.5 m, grouper / coelacanth-like) cruising over shelves and reefs
   CR_RAPTOR,     // large soaring bird of prey circling over the highlands and cliffs
   // --- v4: ice-age mammals and ambient life (meshes in creatures_land.cpp)
-  CR_RHINO,      // woolly rhinoceros (snowy highlands, tundra, taiga)
+  CR_RHINO,      // woolly rhinoceros (mountains, tundra, taiga)
   CR_FOX,        // fox, arctic white or red, trots alone or in pairs (cold lands, forests, plains)
   CR_DEER,       // giant deer (Megaloceros) herds (taiga, plains, forest, tundra)
   CR_BUTTERFLY,  // butterflies fluttering over meadows, savanna and jungle clearings

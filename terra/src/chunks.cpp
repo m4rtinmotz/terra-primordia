@@ -205,9 +205,9 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     }
     for (int k = 0; k < 3; k++) { piece.mn[k] = mn[k]; piece.mx[k] = mx[k]; }
     if (!piece.mesh.idx.empty()) c.structs.push_back(std::move(piece));
-    for (const StructCollider& sc : cols) {
-      c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, -1.0f});
-    }
+    for (const StructCollider& sc : cols)
+      c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, sc.y0 + s.y, sc.y1 + s.y, sc.hx, sc.hz, sc.ca, sc.sa,
+                              sc.hx > 0 ? (std::min(sc.hx, sc.hz) >= 0.5f ? 1u : 0u) : colliderTop(sc.r, sc.y1 - sc.y0)});
     for (const StructSpawn& ss : sp) {
       if (ss.count <= 0) continue;
       c.siteSpawns.push_back({ss.creature, ss.x + dx, ss.z + dz, ss.count});
@@ -294,7 +294,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
           if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
           if (mSand > 0.4f && !(R.flags & (PF_SAND_OK | PF_BEACH))) dens *= 0.1f;
         }
-        // snow-laden trees only in the snowy highlands: on snowy ground in their tree zone (never in
+        // snow-laden trees only in the mountains: on snowy ground in their tree zone (never in
         // the tundra or in lowland forests, whatever their snow patches); green conifers yield to them there.
         if (R.flags & (PF_SNOWY | PF_GREEN)) {
           float tl = WorldGen::treeLine(c.temp);
@@ -357,7 +357,10 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         float rank = r.uniform();
         perRank[sp][sj * SUB + si].push_back(rank);
         // colliders never depend on the density setting (the world must be identical for everyone)
-        if (def.collideRadius > 0) c.colliders[sj * SUB + si].push_back({lx, lz, def.collideRadius * s, -1.0f});
+        if (def.collideRadius > 0) {
+          float cr = def.collideRadius * s, ch = def.boundHeight * s;
+          c.colliders[sj * SUB + si].push_back({lx, lz, cr, y - 0.5f, y + ch, 0, 0, 1, 0, colliderTop(cr, ch)});
+        }
       }
   }
   // flatten: species -> sub-cell, each sub-cell sorted by rank
@@ -1017,37 +1020,66 @@ float ChunkManager::material(double x, double z, int k) const {
   return c->cpu->matAt((float)(x - c->cpu->ox), (float)(z - c->cpu->oz), k);
 }
 
-void ChunkManager::resolveCollision(double& x, double& z, float radius) const {
+float ChunkManager::resolveCollision(double& x, double& z, float feetY, float height, float radius) const {
+  const float STEP = 0.45f;          // a volume whose top is this close above the feet is stepped onto
   const float margin = radius + 3.0f;  // largest vegetation collider radius is ~2.5 m
   int64_t pcx = (int64_t)std::floor(x / CHUNK_SIZE), pcz = (int64_t)std::floor(z / CHUNK_SIZE);
-  auto push = [&](const Collider& col, float& lx, float& lz) {
-    if (col.rank >= 0 && col.rank >= vegDensity) return;
-    float ddx = lx - col.x, ddz = lz - col.z;
-    float md = col.r + radius;
-    float d2 = ddx * ddx + ddz * ddz;
-    if (d2 < md * md && d2 > 1e-8f) {
-      float dd = std::sqrt(d2);
-      lx = col.x + ddx / dd * md;
-      lz = col.z + ddz / dd * md;
+  float support = -1e9f;
+  // offset from the volume to the body (outside: towards the closest surface point); returns the penetration
+  auto contact = [&](const Collider& col, float lx, float lz, float& ox, float& oz) {
+    float dx = lx - col.x, dz = lz - col.z;
+    if (col.hx <= 0) {
+      float d = std::sqrt(dx * dx + dz * dz);
+      if (d < 1e-4f) { ox = 1; oz = 0; return col.r + radius; }
+      ox = dx / d; oz = dz / d;
+      return col.r + radius - d;
     }
+    float u = dx * col.ca + dz * col.sa, v = -dx * col.sa + dz * col.ca;
+    float cu = clampf(u, -col.hx, col.hx), cv = clampf(v, -col.hz, col.hz);
+    float eu = u - cu, ev = v - cv, pen, nu, nv;
+    if (eu == 0 && ev == 0) {  // centre inside: leave by the nearest face
+      float fu = col.hx - std::fabs(u), fv = col.hz - std::fabs(v);
+      if (fu < fv) { nu = u < 0 ? -1.f : 1.f; nv = 0; pen = fu + radius; }
+      else { nu = 0; nv = v < 0 ? -1.f : 1.f; pen = fv + radius; }
+    } else {
+      float d = std::sqrt(eu * eu + ev * ev);
+      nu = eu / d; nv = ev / d; pen = radius - d;
+    }
+    ox = nu * col.ca - nv * col.sa; oz = nu * col.sa + nv * col.ca;
+    return pen;
   };
-  for (int iter = 0; iter < 3; iter++)
+  auto visit = [&](auto&& fn) {
     for (int64_t dz = -1; dz <= 1; dz++)
       for (int64_t dx = -1; dx <= 1; dx++) {
         const Chunk* c = find(pcx + dx, pcz + dz);
         if (!c || !c->cpu) continue;
         const ChunkCPU& d = *c->cpu;
         float lx = (float)(x - d.ox), lz = (float)(z - d.oz);
-        for (const Collider& col : d.scolliders) push(col, lx, lz);
+        for (const Collider& col : d.scolliders) fn(col, lx, lz);
         if (lx > -margin && lz > -margin && lx < CHUNK_SIZE + margin && lz < CHUNK_SIZE + margin)
           for (int b = 0; b < NSUBC; b++) {
             float sx0 = (b % SUB) * SUB_SIZE, sz0 = (b / SUB) * SUB_SIZE;
             if (lx < sx0 - margin || lx > sx0 + SUB_SIZE + margin || lz < sz0 - margin || lz > sz0 + SUB_SIZE + margin) continue;
-            for (const Collider& col : d.colliders[b]) push(col, lx, lz);
+            for (const Collider& col : d.colliders[b]) fn(col, lx, lz);
           }
         x = d.ox + lx;
         z = d.oz + lz;
       }
+  };
+  for (int iter = 0; iter < 3; iter++)
+    visit([&](const Collider& col, float& lx, float& lz) {
+      if (col.y1 <= feetY + STEP || col.y0 >= feetY + height) return;
+      float dx = lx - col.x, dz = lz - col.z, rr = col.r + radius;
+      if (dx * dx + dz * dz >= rr * rr) return;
+      float ox, oz, pen = contact(col, lx, lz, ox, oz);
+      if (pen > 0) { lx += ox * pen; lz += oz * pen; }
+    });
+  visit([&](const Collider& col, float& lx, float& lz) {
+    if (!col.top || col.y1 > feetY + STEP || col.y1 <= support) return;
+    float ox, oz;
+    if (contact(col, lx, lz, ox, oz) > radius * 0.5f) support = col.y1;  // standing well over it
+  });
+  return support;
 }
 
 const StructureSite* ChunkManager::nearestSite(double x, double z, float maxDist) const {

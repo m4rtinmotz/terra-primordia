@@ -373,7 +373,7 @@ void landTable(int biome, std::vector<SpawnRow>& out) {
     case BI_MARSH: out = {{CR_CROC, 0.2f}, {CR_DUCKBILL, 0.2f}, {CR_FROG, 0.2f}, {CR_DRAGONFLY, 0.25f}, {CR_BUTTERFLY, 0.1f}}; break;
     case BI_DESERT: out = {{CR_LIZARD, 0.45f}, {CR_SAILBACK, 0.35f}, {CR_RUNNER, 0.2f}}; break;
     case BI_TUNDRA: out = {{CR_MAMMOTH, 0.35f}, {CR_HOPPER, 0.2f}, {CR_IBEX, 0.1f}, {CR_RHINO, 0.15f}, {CR_FOX, 0.12f}, {CR_DEER, 0.1f}}; break;
-    default: out = {{CR_IBEX, 0.35f}, {CR_RHINO, 0.2f}, {CR_MAMMOTH, 0.15f}, {CR_FOX, 0.2f}, {CR_HOPPER, 0.1f}}; break;  // snowy highlands
+    default: out = {{CR_IBEX, 0.35f}, {CR_RHINO, 0.2f}, {CR_MAMMOTH, 0.15f}, {CR_FOX, 0.2f}, {CR_HOPPER, 0.1f}}; break;  // mountains
   }
 }
 uint64_t runtimeSeed() {
@@ -551,7 +551,7 @@ void Fauna::populate() {
       if (depth > 4.0f) rows.push_back({CR_ICHTHYO, depth > 12.0f ? 0.8f : 0.4f});
       swim = true;
     } else {
-      if (landHerds >= 24) continue;
+      if (landHerds >= 30) continue;
       float sand = cm->material(ax, az, 2);
       bool shore = depth < 0.3f && g < WATER_LEVEL + 3.0f && sand > 0.4f && cm->gen->continent(ax, az) < 0.1f;
       if (shore) {
@@ -600,7 +600,7 @@ void Fauna::populateSmall() {
     float dx = h.center.x - playerPos.x, dz = h.center.z - playerPos.z;
     if (dx * dx + dz * dz < 170.0f * 170.0f) small++;
   }
-  if (small >= 13) return;
+  if (small >= 16) return;
   float a = rt.range(0, 2 * PI), d = rt.range(35.0f, 150.0f);
   float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
   if (d < 90.0f && inView(x, z, 1e9f)) return;
@@ -767,7 +767,7 @@ void Fauna::updateAnimal(Animal& a, float dt) {
   if (!giant(a.type) && a.type != CR_CROC) {
     double ax = originX + a.pos.x, az = originZ + a.pos.z;
     vec3 before = a.pos;
-    cm->resolveCollision(ax, az, 0.25f * a.scale);
+    cm->resolveCollision(ax, az, groundH(a.pos.x, a.pos.z), 1.0f * a.scale, 0.25f * a.scale);
     a.pos.x = (float)(ax - originX);
     a.pos.z = (float)(az - originZ);
     if (!validGround(a.type, a.pos.x, a.pos.z)) a.pos = before;
@@ -1053,7 +1053,7 @@ void Fauna::manageFlocks() {
       break;
     }
   }
-  // pterosaurs: more of them over coasts and the snowy highlands
+  // pterosaurs: more of them over coasts and the mountains
   float w[BI_COUNT];
   cm->biome(px, pz, w);
   float cont = cm->gen->continent(px, pz);
@@ -1061,7 +1061,7 @@ void Fauna::manageFlocks() {
   // birds of prey soar over the highlands (and over the buttes and mesas of the dry lands), riding thermals
   // high above the slopes
   float relief = groundH(px, pz) - WATER_LEVEL;
-  int wantR = (w[BI_SNOW] > 0.3f || relief > 160.0f) ? 2 : ((w[BI_SAVANNA] + w[BI_DESERT] > 0.5f || relief > 70.0f) ? 1 : 0);
+  int wantR = (w[BI_MOUNTAIN] > 0.3f || relief > 160.0f) ? 2 : ((w[BI_SAVANNA] + w[BI_DESERT] > 0.5f || relief > 70.0f) ? 1 : 0);
   if ((int)raptors.size() < wantR && rt.uniform() < 0.25f) {
     float a = rt.range(0, 2 * PI), d = rt.range(150.0f, 700.0f);
     Ptero p;
@@ -1076,7 +1076,7 @@ void Fauna::manageFlocks() {
     p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     raptors.push_back(p);
   }
-  int want = 1 + (coast ? 1 : 0) + (w[BI_SNOW] > 0.4f ? 1 : 0);
+  int want = 1 + (coast ? 1 : 0) + (w[BI_MOUNTAIN] > 0.4f ? 1 : 0);
   if ((int)pteros.size() < want && rt.uniform() < 0.2f) {
     float a = rt.range(0, 2 * PI), d = rt.range(250.0f, 600.0f);
     Ptero p;
@@ -1087,7 +1087,7 @@ void Fauna::manageFlocks() {
     p.height = coast ? p.rng.range(25, 55) : p.rng.range(70, 120);
     p.angle = p.rng.range(0, 2 * PI);
     p.speed = p.rng.range(9, 13);
-    p.scale = p.rng.range(0.8f, 1.2f) * (w[BI_SNOW] > 0.4f ? 1.4f : 1.0f);
+    p.scale = p.rng.range(0.8f, 1.2f) * (w[BI_MOUNTAIN] > 0.4f ? 1.4f : 1.0f);
     p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     pteros.push_back(p);
   }

@@ -1,7 +1,7 @@
 #pragma once
 // Rare discoverable landmarks: abandoned human traces (ruins, stone circles, camps, dolmens, cairns,
 // an overgrown temple, sunken ruins, fishing camps, mammoth-bone huts, painted rock shelters, stilt huts,
-// jungle shrines, stone corrals, watchtowers) and natural ones (carcasses, giant trees, caves, ponds,
+// jungle shrines, stone corrals, watchtowers, old huts, abandoned houses, ruined manors) and natural ones (carcasses, giant trees, caves, ponds,
 // rock arches, oases, nesting grounds, tar pits, hot springs, petrified forests). Placement is fully deterministic from (worldSeed, region coordinates) and the BASE terrain.
 #include <cstdint>
 #include <vector>
@@ -24,12 +24,12 @@ enum StructureType {
   ST_CARCASS,       // giant skeleton (savanna, desert, tundra)
   ST_CAMP,          // abandoned hunters' camp (taiga, tundra, forest)
   ST_GIANT_TREE,    // ancient giant tree (forest, jungle, marsh)
-  ST_CAVE,          // cave mouth in a slope (snowy highlands, jungle, taiga, desert)
+  ST_CAVE,          // cave mouth in a slope (mountains, jungle, taiga, desert)
   ST_POND,          // watering hole (plains, forest, marsh, highlands)
   ST_ROCK_ARCH,     // natural stone arch with strata (desert, savanna, highlands, rocky coasts)
   ST_OASIS,         // palm-ringed pool (desert, savanna)
   ST_TEMPLE,        // overgrown stepped pyramid that can be climbed (jungle)
-  ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (snowy highlands, tundra, taiga)
+  ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (mountains, tundra, taiga)
   ST_SUNKEN_RUINS,  // half-submerged columns in shallow water (marsh, coastal lagoons)
   ST_DOLMEN,        // megalithic dolmen with a menhir alignment (plains, forest)
   ST_FISH_CAMP,     // fishing camp on a shore: drying racks, beached dugouts, a stake fish trap (any coast)
@@ -40,14 +40,17 @@ enum StructureType {
   ST_CORRAL,        // herders' dry-stone corral with a ruined round hut (plains, savanna)
   ST_WATCHTOWER,    // collapsed wooden watchtower inside a broken palisade (taiga, forest)
   ST_TARN,          // highland lake (25-55 m) in a high, flat hollow below the snow, boulder shores
-  ST_IGLOOS,        // igloo camp: snow-block domes, hearth, windbreak, sled, drying rack (snowy highlands, tundra)
-  ST_FROZEN_MAMMOTH,// a mammoth breaking out of an old ice mound (snowy highlands)
+  ST_IGLOOS,        // igloo camp: snow-block domes, hearth, windbreak, sled, drying rack (mountains, tundra)
+  ST_FROZEN_MAMMOTH,// a mammoth breaking out of an old ice mound (mountains)
   ST_NESTS,         // dinosaur nesting ground: mud nests with clutches of eggs, some hatched (savanna, plains, forest, marsh)
   ST_TAR_PIT,       // black tar pool with trapped bones and a dead tree (plains, savanna, marsh, tundra)
-  ST_HOT_SPRINGS,   // cascade of travertine basins of warm turquoise water (tundra, snowy highlands, taiga)
+  ST_HOT_SPRINGS,   // cascade of travertine basins of warm turquoise water (tundra, mountains, taiga)
   ST_BEACHED_SKELETON, // skeleton of a great marine reptile washed up on a beach (sea beaches)
   ST_PETRIFIED_FOREST, // fallen trunks turned to banded stone, stumps and chips (desert, savanna)
   ST_BARROW,        // grassy burial mound with a kerb of stones and a portal entrance (plains, forest, tundra, taiga)
+  ST_HUT,           // old hut: log cabin (forest, taiga, tundra, plains) or round mud huts under thatch (dry lands, jungle)
+  ST_HOUSE,         // abandoned house: stone farmhouse with a slate roof fallen in, or mud brick with a flat roof (dry lands)
+  ST_MANOR,         // ruined manor: two-storey hall, a corner tower with a stair to its top, a forecourt (plains, forest)
   ST_COUNT
 };
 
@@ -66,7 +69,7 @@ struct StructureSite {
   float waterR;     // waterR = 0 if none
 };
 
-static const double STRUCT_REGION = 520.0;  // world is divided into square regions; at most one site per region
+static const double STRUCT_REGION = 420.0;  // world is divided into square regions; at most one site per region
 
 // Region index of a world coordinate (floor division).
 inline int64_t structRegionOf(double v) {
@@ -85,12 +88,13 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
 // (they stay SITE_MIN_SPACING apart, see WorldGen::siteForRegion).
 float structureTerrain(const StructureSite& s, double x, double z, float baseH);
 
-struct StructCollider { float x, z, r; };                  // site-local (relative to site x,z), rotation baked
+// site-local (relative to site x,z, y to s.y), rotation baked; a cylinder (hx = 0) or a box, see Collider (chunks.h)
+struct StructCollider { float x, z, r, y0, y1, hx, hz, ca, sa; };
 struct StructSpawn { int creature; float x, z; int count; }; // site-local, rotation baked
 
 // Builds the static mesh (site-local: x,z relative to (s.x, s.z), y relative to s.y, rotation s.rot baked),
 // solid colliders and suggested creature spawns. Deterministic. Output vectors are appended to.
-// Triangle count <= 6000.
+// Triangle count <= ~6000 (a ruined manor ~9000).
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out,
                     std::vector<StructCollider>& colliders, std::vector<StructSpawn>& spawns);
 

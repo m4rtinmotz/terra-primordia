@@ -114,32 +114,42 @@ frozen-lake shorelines, still not enough fauna, above all at sea.
 - Dev: `--peek` waits until an animal of that type appears and meets swimmers at their depth; blizzard contexts
   in `tools/audiolevels.cpp`.
 
+### v4.3: mountains in the storm, homes in ruins, solid ground
+Playtest of v4.2: sunrise light shining through a mountain, plesiosaur flippers beating out of step, the blizzard
+wanted twice the sight and visible from outside, biome fogs too alike, too steep a climb into the highlands,
+more sites (huts, houses, manors), colliders spanning the whole height of the world, a bit more life on land.
+- **Mountains** (the snowy highlands, renamed): the blizzard is now a volume in the world (`storm.*`, a map of
+  the storm around the player integrated along every view ray): ~30-70 m of sight inside (twice as before), a
+  white wall of drifting snow seen from outside, a ragged layer ~150 m thick seen from the air; flat light, driven
+  snow, wind and sound inside as before.
+- Gentler climb: the highlands rise over about twice the distance (median slope of the macro relief 19 % ->
+  11 %), broader and lower snowy crags; river valleys in the uplands are dales, not gorges.
+- Every biome its own air: crisp blue plains, green-gold forest, golden savanna, beige desert dust, pale lavender
+  tundra, blue-grey taiga, grey-green marsh mist (colour and depth of haze differ; dawn and dusk keep their hues).
+- Sun glow in the haze is shaded by the terrain: in the shadow of a ridge at sunrise the air no longer glows as
+  if the sun shone through the mountain (the sky beyond keeps it).
+- Three new sites, in the materials of their biome, which can be entered: **old hut** (log cabin with a sagging
+  shingle roof, or round mud huts under thatch in dry lands and jungle), **abandoned house** (field-stone
+  farmhouse with a slate roof fallen in, or mud brick with a beamed flat roof), **ruined manor** (two-storey hall,
+  a corner tower whose stair winds up to a lookout, a forecourt with gate piers, trees growing in the rooms).
+  Sites ~1.5x more frequent (one per 420 m region at most, >= 230 m apart; ~350 m between neighbours).
+- Solid collisions: every collider has a bottom and a top (vegetation from its size, site pieces from their mesh),
+  buildings use boxes, low rocks and stair steps can be stepped or jumped onto; nothing blocks above or below it.
+- Plesiosaur: both flipper pairs beat up and down together, the rear pair a beat later.
+- About 25 % more herds and small animals on land.
+
 ## Where we are / next steps
-- v4.2.0 (2026-11-23): playtest fixes of v4.1 (see above). `main` is clean, no WIP branch.
-- To watch in the next playtest: the blizzard (too dense? too loud? how it feels to walk through for long),
-  the other biome moods (taiga and tundra are subtle; desert dust), ichthyosaur leaps seen from the shore,
-  jellyfish and ammonites when diving, overall animal density.
-- Ideas / known limits after v4.1:
+- v4.3.0 (2026-11-23): playtest fixes of v4.2 (see above). `main` is clean, no WIP branch.
+- The long-term idea list was cleared on request (2026-11-23): the user says what to build next.
+- To watch in the next playtest: the storm wall seen from outside and from the air (too uniform? too bright at
+  night?), the sight inside it; the new biome hazes; walking into houses and up the manor tower; the gentler climb
+  into the mountains; site density.
+- Ideas / known limits after v4.3:
   - Biome adjacency: the humidity field changes fast, so a jungle can border a desert directly (no savanna in
     between); a gentler humidity field or a transition rule would help.
-  - Fishing camps and beached skeletons are rare (8 site candidates per region seldom land on a narrow beach).
+  - Fishing camps and beached skeletons are rare (site candidates per region seldom land on a narrow beach).
   - Breaking waves follow the depth contours only (no wave direction); sea surface without swell geometry.
   - Rivers flow at sea level only, in the lowlands; no upland streams or waterfalls yet.
-  - The deep-sea shot view looks into open water (dark); seas are now smaller and mostly shelf.
   - Far-tile levels still reach 48 km although relief is now low; could shrink for performance.
-
-## Next
-- [ ] Several mesh variants per animal type (mixed fish schools).
-- [ ] Weather: rain showers, fog banks in valleys at dawn, thunderstorms; wet ground.
-- [ ] Rivers that flow downhill from the highlands (today rivers follow the sea level), waterfalls, mountain streams.
-- [ ] Life on the sea horizon: plesiosaur blows offshore, fish jumping, pterosaurs diving for fish.
-- [ ] Underwater light shafts.
-- [ ] Creaking ice on the frozen lakes; steam over the hot springs.
-- [ ] Weather variety in the snowy highlands (calmer spells between storms?) if the constant blizzard tires.
-- [ ] Impostors for distant forests on the horizon tiles.
-- [ ] Animals: grazing herd migrations, drinking at watering holes, birds landing, fish jumping.
-- [ ] Naturalist notebook (seen animals and landmarks).
-- [ ] Physically based sky / aerial perspective; volumetric clouds.
-- [ ] Terrain texture splatting (sand ripples, rock, moss, snow).
-- [ ] Epochs (Carboniferous, Jurassic, Cretaceous, Ice Age) as world flavours.
-- [ ] Multiplayer prototype: server-owned time, weather and fauna; shared seed.
+  - Flying has no collisions (free flight passes through trees and walls).
+  - The storm map covers ~6 km around the player: storms farther away are not drawn as walls on the horizon.

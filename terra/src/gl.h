@@ -69,6 +69,8 @@ typedef std::ptrdiff_t GLintptr;
 #define GL_CLAMP_TO_EDGE 0x812F
 #define GL_DEPTH_COMPONENT24 0x81A6
 #define GL_R32F 0x822E
+#define GL_RG 0x8227
+#define GL_RG16F 0x822F
 #define GL_TEXTURE0 0x84C0
 #define GL_TEXTURE1 0x84C1
 #define GL_TEXTURE_COMPARE_MODE 0x884C

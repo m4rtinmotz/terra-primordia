@@ -1,4 +1,4 @@
-// v4 props: dressing of the snowy highlands (ice spires, snow-capped rocks, wind drifts, frosted shrubs,
+// v4 props: dressing of the mountains (ice spires, snow-capped rocks, wind drifts, frosted shrubs,
 // pressure-ridge ice blocks on the frozen lakes) and of the other biomes (mossy stumps, bleached bones,
 // cotton grass, dead snags in the wetlands).
 // Same conventions as plants_props.cpp: origin at the ground centre, +Y up, metres at scale 1, shape-defining

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 # The game version lives here; package.sh reads it to name the release archives.
-project(TerraPrimordia VERSION 4.2.0 LANGUAGES CXX C)
+project(TerraPrimordia VERSION 4.3.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ add_executable(TerraPrimordia
   src/main.cpp src/render.cpp src/gl.cpp src/worldgen.cpp src/chunks.cpp src/species.cpp src/meshes.cpp
   src/plants_biome.cpp src/plants_trees.cpp src/plants_props.cpp src/plants_jungle.cpp src/plants_extra.cpp src/structures.cpp src/fauna.cpp
   src/creatures_extra.cpp src/creatures_sea.cpp src/creatures_land.cpp
-  src/audio.cpp src/settings.cpp src/ui.cpp)
+  src/audio.cpp src/settings.cpp src/storm.cpp src/ui.cpp)
 target_include_directories(TerraPrimordia PRIVATE src)
 target_compile_definitions(TerraPrimordia PRIVATE TERRA_VERSION="${PROJECT_VERSION}")
 

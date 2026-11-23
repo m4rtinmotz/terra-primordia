@@ -58,9 +58,9 @@ static GLuint compileShader(GLenum type, const std::string& src, const char* nam
 Program makeProgram(const char* vs, const char* fs, bool shadow, const char* name, bool withCommon) {
   std::string head = "#version 330 core\n";
   if (shadow) head += "#define SHADOW\n";
-  if (withCommon) head += SH_COMMON;
-  GLuint v = compileShader(GL_VERTEX_SHADER, head + vs, name);
-  GLuint f = compileShader(GL_FRAGMENT_SHADER, head + fs, name);
+  std::string common = withCommon ? SH_COMMON : "";
+  GLuint v = compileShader(GL_VERTEX_SHADER, head + common + vs, name);
+  GLuint f = compileShader(GL_FRAGMENT_SHADER, head + "#define FRAGMENT\n" + common + fs, name);
   Program p;
   p.id = glCreateProgram();
   glAttachShader(p.id, v);

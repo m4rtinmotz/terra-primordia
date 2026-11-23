@@ -7,7 +7,8 @@ const char* const STRUCTURE_NAMES[ST_COUNT] = {
   "Ruins", "Stone circle", "Giant carcass", "Abandoned camp", "Giant tree", "Cave", "Watering hole",
   "Stone arch", "Oasis", "Overgrown temple", "Cairns", "Sunken ruins", "Dolmen", "Fishing camp", "Bone huts",
   "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Highland tarn", "Igloo camp", "Frozen mammoth",
-  "Nesting ground", "Tar pit", "Hot springs", "Beached skeleton", "Petrified forest", "Barrow"};
+  "Nesting ground", "Tar pit", "Hot springs", "Beached skeleton", "Petrified forest", "Barrow", "Old hut",
+  "Abandoned house", "Ruined manor"};
 
 namespace {
 
@@ -59,9 +60,12 @@ const float PREF[ST_COUNT][BI_COUNT] = {
   {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.30f, 0.30f, 0.00f},  // beached skeleton (sea beaches only)
   {0.00f, 0.00f, 0.00f, 0.00f, 0.50f, 0.00f, 1.00f, 0.00f, 0.00f},  // petrified forest
   {0.80f, 0.50f, 0.00f, 0.40f, 0.00f, 0.00f, 0.00f, 0.60f, 0.00f},  // barrow
+  {0.70f, 1.00f, 0.60f, 1.20f, 0.80f, 0.00f, 0.40f, 0.80f, 0.00f},  // old hut
+  {1.10f, 0.90f, 0.00f, 0.60f, 0.70f, 0.00f, 0.60f, 0.40f, 0.00f},  // abandoned house
+  {0.80f, 0.70f, 0.00f, 0.30f, 0.40f, 0.00f, 0.00f, 0.00f, 0.00f},  // ruined manor
 };
 
-const float P_SITE = 0.85f;  // chance a region hosts a site (with worldgen's gate and spacing rule: ~2/3)
+const float P_SITE = 0.9f;   // chance a region hosts a site (with worldgen's gate and spacing rule: ~2/3)
 const int NCAND = 8;         // candidate points tried per region (flat ground is rare in hills and highlands)
 
 float baseHeight(const TerrainQuery& q, double x, double z) { return q.height(q.ctx, x, z); }
@@ -110,6 +114,9 @@ float typeRadius(int t) {
     case ST_BEACHED_SKELETON: return 20.0f;
     case ST_PETRIFIED_FOREST: return 22.0f;
     case ST_BARROW: return 24.0f;
+    case ST_HUT: return 18.0f;
+    case ST_HOUSE: return 24.0f;
+    case ST_MANOR: return 40.0f;
     default: return 20.0f;
   }
 }
@@ -117,7 +124,8 @@ float typeRadius(int t) {
 bool isFlattened(int t) {
   return t == ST_RUINS || t == ST_STONE_CIRCLE || t == ST_CAMP || t == ST_CAIRN || t == ST_DOLMEN || t == ST_FISH_CAMP ||
          t == ST_BONE_HUTS || t == ST_ROCK_SHELTER || t == ST_SHRINE || t == ST_CORRAL || t == ST_WATCHTOWER ||
-         t == ST_IGLOOS || t == ST_FROZEN_MAMMOTH || t == ST_NESTS || t == ST_TAR_PIT || t == ST_HOT_SPRINGS;
+         t == ST_IGLOOS || t == ST_FROZEN_MAMMOTH || t == ST_NESTS || t == ST_TAR_PIT || t == ST_HOT_SPRINGS ||
+         t == ST_HUT || t == ST_HOUSE || t == ST_MANOR;
 }
 
 // Burial mound: radius and height of the mound (pure functions of the site, shared by terrain and mesh).
@@ -193,7 +201,10 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
     case ST_FROZEN_MAMMOTH:
     case ST_NESTS:
     case ST_TAR_PIT:
-    case ST_HOT_SPRINGS: {
+    case ST_HOT_SPRINGS:
+    case ST_HUT:
+    case ST_HOUSE:
+    case ST_MANOR: {
       // full flattening of the core towards s.y, smooth (C1) blend out to the radius
       float g = 1.0f - smoothstepf(R * 0.42f, R, d);
       return lerpf(baseH, s.y, g);
@@ -273,8 +284,8 @@ void probe(const TerrainQuery& q, Cand& c) {
   }
   for (int b = 0; b < BI_COUNT; b++) c.w[b] = 0.0f;
   if (q.biome) q.biome(q.ctx, c.x, c.z, c.w);
-  // frozen lakes: only in the snowy highlands, so the (costly) check is skipped elsewhere
-  c.ice = (q.ice && c.w[BI_SNOW] > 0.3f) ? q.ice(q.ctx, c.x, c.z) : 0.0f;
+  // frozen lakes: only in the mountains, so the (costly) check is skipped elsewhere
+  c.ice = (q.ice && c.w[BI_MOUNTAIN] > 0.3f) ? q.ice(q.ctx, c.x, c.z) : 0.0f;
 }
 
 // Suitability score of a type at a candidate (0 = not allowed there).
@@ -297,7 +308,11 @@ float suitability(int t, const Cand& c, float wl) {
     case ST_SHRINE:
     case ST_CORRAL:
     case ST_WATCHTOWER:
+    case ST_HUT:
+    case ST_HOUSE:
       return land && c.g2 < 0.20f * 0.20f && relief < 4.5f ? sc : 0.0f;
+    case ST_MANOR:  // a broad, level spot well above the water
+      return land && c.g2 < 0.14f * 0.14f && relief < 3.5f && c.r32max - c.r32min < 7.0f && c.r32min > wl + 1.0f ? sc : 0.0f;
     case ST_ROCK_SHELTER:
       return land && c.g2 < 0.26f * 0.26f && relief < 6.0f ? sc : 0.0f;
     case ST_FISH_CAMP:
@@ -321,7 +336,7 @@ float suitability(int t, const Cand& c, float wl) {
       return c.hc > wl + 2.0f && c.g2 > 0.22f * 0.22f && c.g2 < 0.60f * 0.60f && relief > 4.0f ? sc * 0.5f : 0.0f;
     case ST_IGLOOS:
     case ST_FROZEN_MAMMOTH:
-      if (c.w[BI_SNOW] + 0.5f * c.w[BI_TUNDRA] < 0.4f || c.r32min < wl + 3.0f) return 0.0f;  // not on beaches
+      if (c.w[BI_MOUNTAIN] + 0.5f * c.w[BI_TUNDRA] < 0.4f || c.r32min < wl + 3.0f) return 0.0f;  // not on beaches
       return land && c.g2 < 0.20f * 0.20f && relief < 5.0f ? sc : 0.0f;
     case ST_NESTS:
     case ST_HOT_SPRINGS:
@@ -338,7 +353,7 @@ float suitability(int t, const Cand& c, float wl) {
         return 0.0f;
       return sc + 1.2f;
     case ST_TARN:  // high, gentle hollows of the highlands, below the snow (the snowy ones are frozen lakes)
-      if (c.w[BI_SNOW] > 0.3f || c.hc < wl + 90.0f) return 0.0f;
+      if (c.w[BI_MOUNTAIN] > 0.3f || c.hc < wl + 90.0f) return 0.0f;
       return c.g2 < 0.14f * 0.14f && relief < 10.0f ? sc + 1.2f : 0.0f;
     case ST_ROCK_ARCH:
       if (c.hc < wl + 1.0f || c.r15min < wl - 2.5f || c.g2 > 0.35f * 0.35f || relief > 9.0f) return 0.0f;
@@ -350,7 +365,7 @@ float suitability(int t, const Cand& c, float wl) {
       if (c.hc < wl - 1.5f || c.hc > wl + 0.5f || c.r15min < wl - 2.5f || c.r15max > wl + 1.5f || c.r32min < wl - 4.5f)
         return 0.0f;
       // marsh pools, or a shallow lagoon behind a coast (any warm/temperate biome)
-      return sc + (c.r32max > wl + 0.3f ? 0.12f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_SNOW]) : 0.0f);
+      return sc + (c.r32max > wl + 0.3f ? 0.12f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_MOUNTAIN]) : 0.0f);
     default:
       return 0.0f;
   }
@@ -569,7 +584,12 @@ struct Builder {
   }
   vec3 onGround(float lx, float lz, float dy = 0.0f) const { return vec3(lx, ground(lx, lz) + dy, lz); }
 
-  void collider(float x, float z, float rad) { col.push_back({x, z, rad}); }
+  // solid cylinder; its bottom and top are taken from the site mesh inside it (see finish)
+  void collider(float x, float z, float rad) { col.push_back({x, z, rad, 1.0f, -1.0f, 0, 0, 1, 0}); }
+  // solid box (half sizes hx, hz, turned by 'ang' in the site frame), from y0 to y1 (relative to s.y)
+  void boxCollider(float x, float z, float hx, float hz, float ang, float y0, float y1) {
+    col.push_back({x, z, std::sqrt(hx * hx + hz * hz), y0, y1, hx, hz, std::cos(ang), std::sin(ang)});
+  }
   void spawn(int cr_, float x, float z, int count) { spw.push_back({cr_, x, z, count}); }
 
   // ---- primitives
@@ -784,6 +804,19 @@ struct Builder {
 
   // Finish: bake rotation into everything added since vertex 'start'
   void finish(size_t start, std::vector<StructCollider>& colOut, std::vector<StructSpawn>& spOut) {
+    for (auto& c : col) {
+      if (c.y0 <= c.y1) continue;  // explicit heights
+      float lo = ground(c.x, c.z), hi = -1e9f, rr = c.r * c.r * 1.2f;
+      for (size_t i = start; i < m.v.size(); i++) {
+        const Vtx& v = m.v[i];
+        float dx = v.px - c.x, dz = v.pz - c.z;
+        if (dx * dx + dz * dz > rr) continue;
+        lo = std::min(lo, v.py);
+        hi = std::max(hi, v.py);
+      }
+      c.y0 = lo - 0.5f;
+      c.y1 = hi > lo ? hi : lo + 1.5f;
+    }
     for (size_t i = start; i < m.v.size(); i++) {
       Vtx& v = m.v[i];
       float x = v.px, z = v.pz;
@@ -793,7 +826,9 @@ struct Builder {
       v.nx = cr * nx - sr * nz;
       v.nz = sr * nx + cr * nz;
     }
-    for (auto& c : col) colOut.push_back({cr * c.x - sr * c.z, sr * c.x + cr * c.z, c.r});
+    for (auto& c : col)
+      colOut.push_back({cr * c.x - sr * c.z, sr * c.x + cr * c.z, c.r, c.y0, c.y1, c.hx, c.hz, cr * c.ca - sr * c.sa,
+                        sr * c.ca + cr * c.sa});
     for (auto& p : spw) spOut.push_back({p.creature, cr * p.x - sr * p.z, sr * p.x + cr * p.z, p.count});
   }
 };
@@ -1857,7 +1892,7 @@ struct Strata {
 
 Strata makeStrata(Builder& b) {
   float warm = b.bw[BI_DESERT] + b.bw[BI_SAVANNA];
-  float cold = b.bw[BI_SNOW] + b.bw[BI_TUNDRA] + b.bw[BI_CONIFER];
+  float cold = b.bw[BI_MOUNTAIN] + b.bw[BI_TUNDRA] + b.bw[BI_CONIFER];
   float mid = 1.0f - warm - cold;
   if (mid < 0.0f) mid = 0.0f;
   float tot = warm + cold + mid;
@@ -2141,7 +2176,7 @@ void buildRockArch(Builder& b) {
     if (warm) tuft(b, x, z, 7, 0.3f, 0.7f, vec3(0.50f, 0.44f, 0.26f), vec3(0.78f, 0.70f, 0.46f));
     else tuft(b, x, z, 7, 0.25f, 0.55f, vec3(0.30f, 0.38f, 0.20f), vec3(0.52f, 0.58f, 0.34f));
   }
-  if (b.bw[BI_SNOW] + b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_IBEX, S * 0.5f + 6.0f, 6.0f, 3);
+  if (b.bw[BI_MOUNTAIN] + b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_IBEX, S * 0.5f + 6.0f, 6.0f, 3);
   else if (warm) b.spawn(CR_LIZARD, 0.0f, 5.0f, 3);
   else b.spawn(CR_CRAB, 0.0f, 6.0f, 3);
 }
@@ -3922,7 +3957,7 @@ void buildWatchtower(Builder& b) {
   b.spawn(CR_HOPPER, -5.0f, 5.0f, 2);
 }
 
-// ================================================================= IGLOO CAMP (snowy highlands)
+// ================================================================= IGLOO CAMP (mountains)
 const vec3 C_SNOWBLOCK(0.86f, 0.89f, 0.94f);
 
 // Dome of snow blocks laid in rings, with a low entrance tunnel (local direction 'door'). A collapsed igloo
@@ -4092,7 +4127,7 @@ void buildIglooCamp(Builder& b) {
   b.spawn(CR_HOPPER, 12.0f, -8.0f, 2);
 }
 
-// ================================================================= FROZEN MAMMOTH (snowy highlands)
+// ================================================================= FROZEN MAMMOTH (mountains)
 // A mammoth caught in an old ice mound: head, tusks and trunk break out of a heap of blue ice blocks,
 // a hairy flank shows through a crack.
 void buildFrozenMammoth(Builder& b) {
@@ -4355,7 +4390,7 @@ void buildHotSprings(Builder& b) {
     float x = std::cos(a) * d, z = std::sin(a) * d - 2.0f;
     b.rock(b.onGround(x, z, sz * 0.2f), vec3(sz, sz * 0.6f, sz * 0.8f), 0, jit(r, CREAM * 0.9f, 0.06f), ORANGE);
   }
-  if (b.bw[BI_SNOW] > 0.5f) b.spawn(CR_IBEX, 12.0f, 6.0f, 3);
+  if (b.bw[BI_MOUNTAIN] > 0.5f) b.spawn(CR_IBEX, 12.0f, 6.0f, 3);
   else if (b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_MAMMOTH, 16.0f, 8.0f, 2);
   else b.spawn(CR_DEER, 14.0f, 6.0f, 3);
 }
@@ -4558,6 +4593,488 @@ void buildBarrow(Builder& b) {
   b.spawn(CR_HOPPER, -6.0f, a + 4.0f, 2);
 }
 
+// ================================================================= DWELLINGS: old huts, houses, manors
+// Abandoned homes, in the materials of their biome. Walls are made of solid box pieces, each with its own box
+// collider, so the doorways can be walked through and the rooms entered.
+
+// Piece of masonry between heights y0..y1 at (x, z) along direction t (half length hl, half thickness ht), laid
+// in courses of blocks ('course' metres, 0: one block), with one box collider for the whole piece.
+void wallPiece(Builder& b, float x, float z, vec3 t, float hl, float ht, float y0, float y1, vec3 col, vec3 moss,
+               float course = 0.0f) {
+  if (y1 - y0 < 0.08f) return;
+  vec3 n(-t.z, 0, t.x);
+  float y = y0;
+  while (y < y1 - 0.02f) {
+    float h = course > 0 ? course * b.r.range(0.75f, 1.25f) : y1 - y0;
+    if (y + h > y1 - course * 0.4f) h = y1 - y;  // no sliver on top
+    float in = course > 0 ? b.r.range(0.0f, 0.03f) : 0.0f;  // blocks not quite flush
+    b.box(vec3(x, y + h * 0.5f, z) + n * b.r.range(-in, in), t, vec3(0, 1, 0), n, vec3(hl - 0.015f, h * 0.5f - 0.012f, ht - in),
+          0.03f, jit(b.r, col, course > 0 ? 0.07f : 0.0f), moss, 0.05f, false);
+    y += h;
+  }
+  b.boxCollider(x, z, hl, ht, std::atan2(t.z, t.x), y0 - 0.3f, y1);
+}
+
+// Straight wall from a to c (xz) standing on 'base' (NAN: on the ground), cut into vertical strips of about 'sw'
+// metres, each sunk into the ground. top(u) gives the height of the wall at u (0..L along it, before ruin). Openings: [u0, u1] x [y0, y1] holes (doors, windows).
+// 'ruin' 0..1 breaks the top down unevenly, a few strips down to stubs. Returns the strip tops (for rubble).
+struct Opening { float u0, u1, y0, y1; };
+template <class TopFn>
+void stoneWall(Builder& b, vec2 a, vec2 c, float base, float T, float sw, TopFn top, const std::vector<Opening>& op,
+               float ruin, vec3 stone, vec3 moss, float course = 0.0f) {
+  Rng& r = b.r;
+  vec2 d = c - a;
+  float L = std::sqrt(d.x * d.x + d.y * d.y);
+  vec3 t(d.x / L, 0, d.y / L);
+  int n = std::max(1, (int)(L / sw + 0.5f));
+  float w = L / n;
+  float ph = r.range(0, 10), drop = 0;
+  for (int i = 0; i < n; i++) {
+    float u = (i + 0.5f) * w;
+    float H = top(u);
+    // ruin: a slow wobble plus breaks; 0 keeps the wall whole
+    float wob = 0.5f + 0.3f * std::sin(u * 0.9f + ph) + 0.2f * std::sin(u * 2.3f + ph * 1.7f);
+    if (r.uniform() < 0.12f * ruin) drop = r.range(0.5f, 1.0f);
+    drop *= 0.6f;
+    float k = clampf(ruin * (wob * 0.9f + drop), 0.0f, 0.95f);
+    vec2 p = a + d * (u / L);
+    float g = b.ground(p.x, p.y) - 0.3f, sb = std::isnan(base) ? g : base;
+    float h = sb + H * (1.0f - k) + r.range(-0.05f, 0.05f);
+    vec3 col = jit(r, stone, 0.06f) * (i & 1 ? 0.96f : 1.02f);
+    float y = std::min(sb, g);
+    // holes of the openings overlapping this strip (openings are snapped to whole strips by their centre)
+    for (const Opening& o : op) {
+      if (u < o.u0 || u > o.u1) continue;
+      wallPiece(b, p.x, p.y, t, w * 0.5f, T * 0.5f, y, std::min(h, sb + o.y0), col, moss, course);
+      y = sb + o.y1;
+    }
+    wallPiece(b, p.x, p.y, t, w * 0.5f, T * 0.5f, y, h, col, moss, course);
+    if (k > 0.35f && r.uniform() < 0.5f) {  // fallen stones at the foot of a broken stretch
+      float side = r.uniform() < 0.5f ? -1.0f : 1.0f;
+      vec3 q = vec3(p.x, 0, p.y) + vec3(-t.z, 0, t.x) * (side * r.range(0.6f, 1.6f)) + t * r.range(-0.4f, 0.4f);
+      float s = r.range(0.18f, 0.32f);
+      b.box(b.onGround(q.x, q.z, s * 0.5f), t, vec3(0, 1, 0), vec3(-t.z, 0, t.x), vec3(s * 1.3f, s * 0.6f, s), 0.3f,
+            jit(r, stone, 0.08f), moss, 0.06f, false);
+    }
+  }
+}
+
+// Gabled roof over a w x l rectangle (ridge along local x, yaw 0), eaves at height e, ridge 'rise' above them.
+// 'gone' 0..1: share of the roof cover fallen in, leaving the rafters (and some of those gone too).
+void gableRoof(Builder& b, vec3 c, float hx, float hz, float e, float rise, float gone, vec3 cover, vec3 wood) {
+  Rng& r = b.r;
+  const float over = 0.35f;
+  int nr = std::max(3, (int)(hx * 2.0f / 0.9f));
+  vec3 ridgeA = c + vec3(-hx - over, e + rise, 0), ridgeB = c + vec3(hx + over, e + rise, 0);
+  if (r.uniform() > gone * 0.6f) plank(b, ridgeA, ridgeB, 0.18f, 0.18f, wood);
+  for (int i = 0; i <= nr; i++) {
+    float x = -hx - over * 0.5f + (2.0f * hx + over) * i / nr;
+    for (int s = -1; s <= 1; s += 2) {
+      if (r.uniform() < gone * 0.45f) continue;
+      vec3 top = c + vec3(x, e + rise, 0), eave = c + vec3(x, e - over * rise / hz, s * (hz + over));
+      plank(b, eave, top, 0.12f, 0.14f, wood * r.range(0.85f, 1.0f));
+    }
+  }
+  // cover: panels between the rafters, some missing (the holes widen with 'gone')
+  for (int i = 0; i < nr; i++) {
+    float x0 = -hx - over + (2.0f * (hx + over)) * i / nr, x1 = -hx - over + (2.0f * (hx + over)) * (i + 1) / nr;
+    for (int s = -1; s <= 1; s += 2) {
+      int bands = 3;
+      for (int k = 0; k < bands; k++) {
+        if (r.uniform() < gone * (0.6f + 0.25f * (bands - 1 - k))) continue;  // holes open from the ridge down
+        float v0 = (float)k / bands, v1 = (float)(k + 1) / bands;
+        auto P = [&](float x, float v) {
+          float z = s * (hz + over) * (1.0f - v);
+          return c + vec3(x, e - over * rise / hz + (rise + over * rise / hz) * v + 0.08f, z);
+        };
+        vec3 p0 = P(x0, v0), p1 = P(x1, v0), p2 = P(x1, v1), p3 = P(x0, v1);
+        vec3 col = jit(r, cover, 0.07f);
+        vec3 nn = normalize(cross(p1 - p0, p3 - p0));
+        if (nn.y < 0) nn = -nn;
+        vec3 off = nn * 0.07f;
+        b.tri(p0 + off, p1 + off, p2 + off, c, col, 0, 0, 0);
+        b.tri(p0 + off, p2 + off, p3 + off, c, col, 0, 0, 0);
+        b.tri2(p0, p1, p2, col * 0.7f, 0, 0, 0);
+        b.tri2(p0, p2, p3, col * 0.7f, 0, 0, 0);
+      }
+    }
+  }
+}
+
+// a young tree that took root in the ruin (trunk + a few leafy clumps)
+void ruinTree(Builder& b, float x, float z, float H, vec3 leaf) {
+  Rng& r = b.r;
+  vec3 base = b.onGround(x, z, -0.1f);
+  vec3 lean(r.range(-0.4f, 0.4f), 0, r.range(-0.4f, 0.4f));
+  vec3 top = base + vec3(0, H, 0) + lean;
+  b.tube({base, base + vec3(0, H * 0.5f, 0) + lean * 0.4f, top}, {0.14f, 0.1f, 0.06f}, 5, C_BARK, C_BARK * 0.9f, 0, 0.3f);
+  for (int i = 0; i < 4; i++) {
+    vec3 p = top + vec3(r.range(-1.1f, 1.1f), r.range(-0.9f, 0.3f), r.range(-1.1f, 1.1f));
+    b.blob(p, vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(r.range(0.8f, 1.2f), r.range(0.6f, 0.9f), r.range(0.8f, 1.2f)), 1,
+           leaf, 0.08f, 0.15f, true, vec3(-1), 0.6f, 2.0f);
+  }
+  b.collider(base.x, base.z, 0.18f);
+}
+
+void rubble(Builder& b, float x, float z, float R, int n, vec3 stone) {
+  Rng& r = b.r;
+  for (int i = 0; i < n; i++) {
+    float a = r.range(0, TWO_PI_F), d = R * std::sqrt(r.uniform());
+    float px = x + std::cos(a) * d, pz = z + std::sin(a) * d, s = r.range(0.15f, 0.35f);
+    vec3 t(std::cos(a * 3.0f), 0, std::sin(a * 3.0f));
+    b.box(b.onGround(px, pz, s * 0.3f), t, vec3(0, 1, 0), vec3(-t.z, 0, t.x), vec3(s * 1.4f, s * 0.55f, s), 0.35f,
+          jit(r, stone, 0.08f), C_LICHEN, 0.06f, false);
+  }
+}
+
+// Style of the dwellings by biome: dry lands build in sun-dried mud brick under flat roofs or thatch, the cold
+// north in logs, the rest in field stone.
+enum DwellStyle { DS_STONE, DS_ADOBE, DS_LOG, DS_THATCH };
+int dwellStyle(const Builder& b, bool hut) {
+  float dry = b.bw[BI_DESERT] + b.bw[BI_SAVANNA], wet = b.bw[BI_JUNGLE];
+  if (hut) return (dry + wet > 0.5f) ? DS_THATCH : DS_LOG;
+  return dry > 0.5f ? DS_ADOBE : DS_STONE;
+}
+const vec3 C_ADOBE(0.70f, 0.55f, 0.40f);
+const vec3 C_FIELDSTONE(0.50f, 0.48f, 0.44f);
+const vec3 C_SLATE(0.30f, 0.31f, 0.33f);
+const vec3 C_SHINGLE(0.40f, 0.32f, 0.24f);
+
+// ---------------------------------------------------------------- old hut
+// Log cabin (temperate and cold lands) with a sagging shingle roof, or a round mud hut under a conical thatch
+// (dry and jungle lands); a woodpile or a broken fence, a cold hearth inside.
+void logCabin(Builder& b, float hx, float hz, float collapse) {
+  Rng& r = b.r;
+  const float lr = 0.15f;      // log radius
+  int courses = 9;             // ~2.4 m walls
+  float doorHalf = 0.55f, doorTop = 1.9f;
+  for (int c = 0; c < courses; c++) {
+    float y = lr + c * lr * 1.75f;
+    bool alongX = (c & 1) == 0;
+    for (int s = -1; s <= 1; s += 2) {
+      // the wall on +z holds the doorway; the collapsed corner (+x, -z) loses its upper logs
+      bool door = alongX && s > 0 && y < doorTop;
+      float broken = collapse * (c >= courses - 4 ? 1.0f : 0.0f);
+      vec3 logCol = jit(r, C_BARK * 1.2f, 0.08f);
+      if (alongX) {
+        float z = s * hz;
+        float x0 = -hx - 0.35f, x1 = hx + 0.35f;
+        if (broken > 0.5f && s < 0) x1 = r.range(-0.5f, 0.6f) * hx;
+        if (door) {
+          b.tube({vec3(x0, y, z), vec3(-doorHalf, y, z)}, {lr, lr * 0.95f}, 5, logCol, logCol * 0.9f, 0, 0, true, true, C_WOOD);
+          b.tube({vec3(doorHalf, y, z), vec3(x1, y, z)}, {lr, lr * 0.95f}, 5, logCol, logCol * 0.9f, 0, 0, true, true, C_WOOD);
+        } else {
+          b.tube({vec3(x0, y, z), vec3(x1, y, z)}, {lr, lr * 0.95f}, 5, logCol, logCol * 0.9f, 0, 0, true, true, C_WOOD);
+        }
+      } else {
+        float x = s * hx;
+        float z0 = -hz - 0.35f, z1 = hz + 0.35f;
+        if (broken > 0.5f && s > 0) z0 = r.range(-0.3f, 0.5f) * hz;
+        b.tube({vec3(x, y, z0), vec3(x, y, z1)}, {lr, lr * 0.95f}, 5, logCol, logCol * 0.9f, 0, 0, true, true, C_WOOD);
+      }
+    }
+  }
+  float H = lr + (courses - 1) * lr * 1.75f + lr;
+  // colliders: four walls, the doorway open
+  b.boxCollider(0, -hz, hx + 0.3f, lr, 0, -0.3f, H);
+  b.boxCollider(-hx, 0, lr, hz + 0.3f, 0, -0.3f, H);
+  b.boxCollider(hx, 0, lr, hz + 0.3f, 0, -0.3f, H);
+  float jamb = (hx + 0.35f - doorHalf) * 0.5f;  // the logs on each side of the doorway
+  b.boxCollider(-doorHalf - jamb, hz, jamb, lr, 0, -0.3f, H);
+  b.boxCollider(doorHalf + jamb, hz, jamb, lr, 0, -0.3f, H);
+  // door lintel log and a fallen plank door
+  b.tube({vec3(-doorHalf - 0.1f, doorTop + 0.1f, hz), vec3(doorHalf + 0.1f, doorTop + 0.1f, hz)}, {0.1f, 0.1f}, 4, C_WOOD * 0.7f,
+         C_WOOD * 0.6f);
+  plank(b, b.onGround(-0.4f, hz + 1.2f, 0.06f), b.onGround(0.5f, hz + 1.6f, 0.06f), 0.8f, 0.06f, C_WOOD * 0.6f);
+  // roof: shingles on rafters, sagging and holed where the corner gave way
+  gableRoof(b, vec3(0, 0, 0), hx, hz, H, hz * 0.75f, 0.15f + collapse * 0.6f, C_SHINGLE, C_WOOD * 0.6f);
+  hearth(b, -hx * 0.4f, -hz * 0.3f, 0.5f);
+}
+
+void roundHut(Builder& b, float cx, float cz, float R, bool collapsed) {
+  Rng& r = b.r;
+  vec3 mud = jit(r, b.bw[BI_JUNGLE] > 0.4f ? vec3(0.45f, 0.36f, 0.26f) : C_ADOBE * 0.9f, 0.05f);
+  int n = 12;
+  float H = r.range(1.8f, 2.1f), doorA = PI * 0.5f;  // door towards +z
+  for (int k = 0; k < n; k++) {
+    float a = (k + 0.5f) * TWO_PI_F / n;
+    float d = std::fabs(std::remainder(a - doorA, TWO_PI_F));
+    vec3 t(-std::sin(a), 0, std::cos(a));
+    float hl = PI * R / n + 0.03f;
+    float h = H * (collapsed && d > 2.0f ? r.range(0.3f, 0.7f) : r.range(0.92f, 1.0f));
+    if (d < 0.3f) {  // doorway: only the lintel band
+      wallPiece(b, cx + std::cos(a) * R, cz + std::sin(a) * R, t, hl, 0.16f, 1.6f, h, mud, vec3(-1));
+      continue;
+    }
+    wallPiece(b, cx + std::cos(a) * R, cz + std::sin(a) * R, t, hl, 0.16f, -0.3f, h, mud, vec3(-1));
+  }
+  // conical thatch, slumped into the hut when collapsed
+  vec3 C(cx, 0, cz);
+  vec3 apex = C + vec3(r.range(-0.2f, 0.2f), H + R * 1.0f, r.range(-0.2f, 0.2f));
+  if (collapsed) apex = C + vec3(R * 0.3f, H * 0.7f, -R * 0.2f);
+  int m = 14;
+  for (int k = 0; k < m; k++) {
+    if (collapsed && (k % 4) == 1) continue;
+    float a0 = k * TWO_PI_F / m, a1 = (k + 1) * TWO_PI_F / m;
+    float er = R + 0.45f;
+    vec3 e0 = C + vec3(std::cos(a0) * er, H - 0.25f, std::sin(a0) * er), e1 = C + vec3(std::cos(a1) * er, H - 0.25f, std::sin(a1) * er);
+    vec3 col = jit(r, C_THATCH, 0.06f) * (collapsed ? 0.8f : 1.0f);
+    b.tri(e0, e1, apex, C + vec3(0, H * 0.5f, 0), col, 0, 0, 0.05f);
+    b.tri2(e0, e1, apex, col * 0.6f, 0, 0, 0.05f);
+    vec3 p = (e0 + e1) * 0.5f, out = normalize(vec3(p.x - cx, 0, p.z - cz));  // shaggy eave
+    b.tri2(e0, e1, p + out * 0.15f + vec3(0, -0.35f, 0), col * 0.85f, 0, 0, 0.12f);
+  }
+  hearth(b, cx, cz - R * 0.3f, 0.45f);
+}
+
+void buildHut(Builder& b) {
+  Rng& r = b.r;
+  int style = dwellStyle(b, true);
+  float collapse = r.uniform() < 0.4f ? r.range(0.5f, 1.0f) : r.range(0.0f, 0.3f);
+  if (style == DS_LOG) {
+    float hx = r.range(2.4f, 3.0f), hz = r.range(1.9f, 2.3f);
+    logCabin(b, hx, hz, collapse);
+    // woodpile against the back wall and a stump with an axe-cut top
+    for (int i = 0; i < 9; i++) {
+      float x = -hx + 0.6f + (i % 5) * 0.45f, y = 0.15f + (i / 5) * 0.27f;
+      b.tube({vec3(x, y, -hz - 0.55f), vec3(x + 0.05f, y, -hz - 1.25f)}, {0.13f, 0.13f}, 5, jit(r, C_BARK * 1.1f, 0.1f), C_BARK,
+             0, 0, true, true, C_WOOD);
+    }
+    b.boxCollider(-hx + 1.5f, -hz - 0.9f, 1.2f, 0.4f, 0, -0.3f, 0.6f);
+    float sx = hx + 2.0f, sz = hz + 1.5f;
+    b.tube({b.onGround(sx, sz, -0.1f), b.onGround(sx, sz, 0.5f)}, {0.32f, 0.3f}, 7, C_BARK, C_BARK, 0, 0, true, false);
+    b.collider(sx, sz, 0.35f);
+  } else {
+    float R = r.range(2.2f, 2.8f);
+    roundHut(b, 0, 0, R, collapse > 0.5f);
+    // a second, smaller hut, fallen in
+    float a = r.range(-0.6f, 0.6f) + PI;
+    roundHut(b, std::cos(a) * (R * 1.9f + 1.0f), std::sin(a) * (R * 1.9f + 1.0f), R * 0.7f, true);
+  }
+  // broken fence of stakes around a small yard
+  float fr = 6.5f;
+  for (int k = 0; k < 22; k++) {
+    float a = k * TWO_PI_F / 22;
+    if (r.uniform() < 0.35f || std::fabs(std::remainder(a - PI * 0.5f, TWO_PI_F)) < 0.3f) continue;
+    float x = std::cos(a) * fr, z = std::sin(a) * fr * 0.85f;
+    vec3 foot = b.onGround(x, z, -0.2f);
+    vec3 lean(r.range(-0.25f, 0.25f), 0, r.range(-0.25f, 0.25f));
+    pole(b, foot, foot + vec3(0, r.range(0.9f, 1.3f), 0) + lean, 0.05f, C_POLE);
+  }
+  for (int i = 0; i < 14; i++) {
+    float an = r.range(0, TWO_PI_F), d = r.range(2.5f, 7.0f);
+    tuft(b, std::cos(an) * d, std::sin(an) * d, 6, 0.3f, 0.8f, vec3(0.30f, 0.42f, 0.18f), vec3(0.62f, 0.66f, 0.34f));
+  }
+}
+
+// ---------------------------------------------------------------- abandoned house
+// A farmhouse of field stone under a slate roof (temperate lands), or of mud brick under a flat roof of
+// beams (dry lands): a doorway and windows, a chimney on a gable, a roof partly fallen in, a yard wall.
+void buildHouse(Builder& b) {
+  Rng& r = b.r;
+  bool adobe = dwellStyle(b, false) == DS_ADOBE;
+  vec3 stone = adobe ? C_ADOBE : C_FIELDSTONE;
+  vec3 moss = adobe ? vec3(-1) : C_MOSS;
+  const float crs = adobe ? 0.0f : 0.42f;  // field stone in courses; mud brick plastered smooth
+  float hx = r.range(3.6f, 4.6f), hz = r.range(2.6f, 3.1f), T = 0.55f;
+  float eave = adobe ? r.range(2.8f, 3.2f) : r.range(2.6f, 3.0f), rise = adobe ? 0.0f : hz * r.range(0.7f, 0.85f);
+  float ruin = r.range(0.15f, 0.55f), base = -0.3f;
+  auto flat = [&](float) { return eave - base; };
+  auto gable = [&](float u) { return eave - base + rise * (1.0f - std::fabs(u - hz) / hz); };
+  // front (+z): door in the middle, a window each side; back: one window; gables: a small window each
+  float dw = 0.8f, L = 2.0f * hx;
+  std::vector<Opening> front = {{hx - dw, hx + dw, 0.0f, 2.1f}, {hx * 0.35f - 0.45f, hx * 0.35f + 0.45f, 1.0f, 2.0f},
+                                {L - hx * 0.35f - 0.45f, L - hx * 0.35f + 0.45f, 1.0f, 2.0f}};
+  std::vector<Opening> back = {{hx * 0.6f, hx * 0.6f + 0.9f, 1.0f, 2.0f}};
+  std::vector<Opening> side = {{hz - 0.4f, hz + 0.4f, 1.2f, 2.0f}};
+  float sw = 0.8f;
+  stoneWall(b, vec2(-hx, hz), vec2(hx, hz), base, T, sw, flat, front, ruin, stone, moss, crs);
+  stoneWall(b, vec2(hx, -hz), vec2(-hx, -hz), base, T, sw, flat, back, ruin, stone, moss, crs);
+  if (adobe) {
+    stoneWall(b, vec2(-hx, -hz), vec2(-hx, hz), base, T, sw, flat, side, ruin, stone, moss, crs);
+    stoneWall(b, vec2(hx, hz), vec2(hx, -hz), base, T, sw, flat, side, ruin * 1.4f, stone, moss, crs);
+  } else {
+    stoneWall(b, vec2(-hx, -hz), vec2(-hx, hz), base, T, sw, gable, side, ruin * 0.5f, stone, moss, crs);
+    stoneWall(b, vec2(hx, hz), vec2(hx, -hz), base, T, sw, gable, side, ruin * 1.4f, stone, moss, crs);
+    // chimney on the -x gable
+    float ch = eave + rise + 0.8f;
+    wallPiece(b, -hx - 0.1f, 0, vec3(0, 0, 1), 0.45f, 0.5f, base, ch, stone * 0.95f, moss, crs);
+  }
+  // roof
+  float gone = r.range(0.3f, 0.75f);
+  if (adobe) {  // flat roof of beams (vigas) poking out of the walls, a few still carrying their mat of sticks
+    int nv = (int)(hz * 2.0f / 0.6f);
+    for (int i = 0; i <= nv * 2; i++) {
+      if (r.uniform() < gone * 0.6f) continue;
+      float x = -hx + 0.3f + (2.0f * hx - 0.6f) * i / (nv * 2);
+      float y = eave - 0.15f;
+      if (r.uniform() < gone * 0.3f) {  // fallen in, one end on the floor
+        pole(b, vec3(x, y, -hz - 0.3f), b.onGround(x + r.range(-0.5f, 0.5f), hz * r.range(-0.2f, 0.6f), 0.1f), 0.09f, C_POLE);
+        continue;
+      }
+      pole(b, vec3(x, y, -hz - 0.5f), vec3(x, y, hz + 0.5f), 0.09f, C_POLE);
+      if (r.uniform() > gone) plank(b, vec3(x - 0.3f, y + 0.12f, -hz), vec3(x + 0.3f, y + 0.12f, -hz), 2.0f * hz, 0.06f, C_THATCH * 0.8f);
+    }
+  } else {
+    gableRoof(b, vec3(0, 0, 0), hx + T * 0.5f, hz + T * 0.5f, eave, rise, gone, C_SLATE, C_WOOD * 0.55f);
+  }
+  // inside: fallen roof timbers and slates, a hearth, weeds
+  for (int i = 0; i < 3; i++) {
+    vec3 p0 = b.onGround(r.range(-hx, hx) * 0.7f, -hz * 0.7f, 0.1f), p1 = b.onGround(r.range(-hx, hx) * 0.7f, hz * 0.5f, 0.1f);
+    p0.y += r.range(0.0f, 1.2f);
+    pole(b, p0, p1, 0.08f, C_WOOD * 0.5f);
+  }
+  rubble(b, r.range(-hx, hx) * 0.5f, 0, 1.8f, 10, adobe ? C_ADOBE : C_SLATE * 1.2f);
+  hearth(b, -hx + 1.2f, 0, 0.6f);
+  for (int i = 0; i < 10; i++) tuft(b, r.range(-hx, hx) * 0.8f, r.range(-hz, hz) * 0.8f, 5, 0.3f, 0.7f, vec3(0.30f, 0.42f, 0.18f), vec3(0.60f, 0.64f, 0.32f));
+  // yard: a low dry-stone wall (temperate) or mud wall (dry lands) in front, broken, with a gate gap
+  float yr = hx + 5.0f, yz = hz + 6.0f;
+  float brk[2] = {PI * 0.5f + r.range(0.8f, 1.4f), PI * 1.5f + r.range(-0.6f, 0.6f)};
+  dryWall(b, 0, 2.0f, yr, yz, 2, PI * 0.5f, 0.12f, brk, 2, adobe ? C_ADOBE * 0.95f : C_FIELDSTONE, true);
+  if (!adobe && r.uniform() < 0.7f) ruinTree(b, hx + 3.0f, -hz - 2.5f, r.range(4.0f, 6.0f), vec3(0.33f, 0.46f, 0.20f));
+}
+
+// ---------------------------------------------------------------- ruined manor
+// A great house of dressed stone: a two-storey main block with rows of windows, a square corner tower with a
+// stair winding up inside it to a lookout, a forecourt wall with gate piers. The roof is gone but for a few
+// rafters, the upper floor survives as beams, and trees grow in the rooms.
+void buildManor(Builder& b) {
+  Rng& r = b.r;
+  bool adobe = dwellStyle(b, false) == DS_ADOBE;
+  vec3 stone = adobe ? C_ADOBE * 1.05f : vec3(0.50f, 0.47f, 0.41f);
+  vec3 moss = adobe ? vec3(-1) : C_MOSS;
+  float hx = r.range(8.0f, 9.5f), hz = r.range(4.8f, 5.6f), T = 0.7f, base = -0.4f;
+  float H = r.range(6.6f, 7.4f), floor2 = 3.4f;
+  float ruin = r.range(0.25f, 0.5f);
+  auto full = [&](float) { return H - base; };
+  // window rows: ground floor and upper floor, one bay every ~2.4 m; a door in the middle of the front
+  float L = 2.0f * hx;
+  int bays = (int)(L / 2.4f);
+  std::vector<Opening> front, back;
+  for (int i = 0; i < bays; i++) {
+    float u = (i + 0.5f) * L / bays;
+    bool door = i == bays / 2;
+    front.push_back({u - (door ? 0.8f : 0.45f), u + (door ? 0.8f : 0.45f), door ? 0.0f : 1.1f, door ? 2.9f : 2.5f});
+    front.push_back({u - 0.45f, u + 0.45f, floor2 + 1.0f, floor2 + 2.4f});
+    if (i != 0) back.push_back({u - 0.45f, u + 0.45f, 1.1f, 2.5f});
+    back.push_back({u - 0.45f, u + 0.45f, floor2 + 1.0f, floor2 + 2.4f});
+  }
+  std::vector<Opening> side = {{hz - 0.45f, hz + 0.45f, floor2 + 1.0f, floor2 + 2.4f}};
+  std::vector<Opening> sideDoor = {{hz - 0.6f, hz + 0.6f, 0.0f, 2.6f}, {hz - 0.45f, hz + 0.45f, floor2 + 1.0f, floor2 + 2.4f}};
+  float sw = 1.4f, crs = 1.1f;
+  stoneWall(b, vec2(-hx, hz), vec2(hx, hz), base, T, sw, full, front, ruin, stone, moss, crs);
+  stoneWall(b, vec2(hx, -hz), vec2(-hx, -hz), base, T, sw, full, back, ruin * 1.3f, stone, moss, crs);
+  stoneWall(b, vec2(-hx, -hz), vec2(-hx, hz), base, T, sw, full, side, ruin * 0.6f, stone, moss, crs);
+  stoneWall(b, vec2(hx, hz), vec2(hx, -hz), base, T, sw, full, sideDoor, ruin * 1.6f, stone, moss, crs);
+  // string course between the floors and a cornice, where the wall still stands that high
+  for (int s = -1; s <= 1; s += 2)
+    for (int k = 0; k < bays; k++) {
+      if (r.uniform() < 0.3f) continue;
+      float x0 = -hx + k * L / bays, x1 = x0 + L / bays;
+      wallPiece(b, (x0 + x1) * 0.5f, s * (hz + T * 0.5f + 0.06f), vec3(1, 0, 0), (x1 - x0) * 0.5f, 0.1f, floor2 - 0.1f, floor2 + 0.12f,
+                stone * 1.08f, moss);
+    }
+  // inner wall dividing the halls, with a wide arch-less opening
+  stoneWall(b, vec2(-hx * 0.2f, -hz), vec2(-hx * 0.2f, hz), base, 0.45f, sw, [&](float) { return floor2 + 0.4f - base; },
+            {{hz - 0.8f, hz + 0.8f, 0.0f, 2.6f}}, 0.4f, stone * 0.97f, moss, crs);
+  // upper floor: joists across the building, many fallen; a few planks still on them
+  for (float x = -hx + 0.8f; x < hx - 0.5f; x += 1.1f) {
+    float u = r.uniform();
+    if (u < 0.35f) continue;
+    if (u < 0.55f) {
+      pole(b, vec3(x, floor2, -hz + 0.3f), b.onGround(x + r.range(-0.6f, 0.6f), r.range(-0.5f, 2.5f), 0.12f), 0.12f, C_WOOD * 0.5f);
+      continue;
+    }
+    plank(b, vec3(x, floor2, -hz + 0.1f), vec3(x, floor2, hz - 0.1f), 0.22f, 0.24f, C_WOOD * 0.5f);
+  }
+  // roof: a few gaunt rafters left against the sky
+  gableRoof(b, vec3(0, 0, 0), hx + T * 0.5f, hz + T * 0.5f, H - 0.2f, hz * 0.7f, 0.92f, C_SLATE, C_WOOD * 0.5f);
+  // corner tower with a stair of stone blocks winding up its inside to a lookout under the parapet
+  {
+    const float th = 2.4f;  // half size; the tower stands against the front corner (-x, +z), its door to the front
+    float tx = -hx - th + 0.35f, tz = hz + th - 0.35f, TH = H + r.range(3.0f, 4.0f);
+    std::vector<Opening> tdoor = {{th - 0.55f, th + 0.55f, 0.0f, 2.4f}};
+    std::vector<Opening> slit = {{th - 0.2f, th + 0.2f, TH - 3.0f, TH - 1.8f}};
+    auto ttop = [&](float) { return TH - base; };
+    // walls (outside faces), the door towards the courtyard (+z side)
+    stoneWall(b, vec2(tx - th, tz + th), vec2(tx + th, tz + th), base, 0.6f, 1.2f, ttop, tdoor, 0.1f, stone * 0.95f, moss, 1.1f);
+    stoneWall(b, vec2(tx + th, tz - th), vec2(tx - th, tz - th), base, 0.6f, 1.2f, ttop, slit, 0.1f, stone * 0.95f, moss, 1.1f);
+    stoneWall(b, vec2(tx - th, tz - th), vec2(tx - th, tz + th), base, 0.6f, 1.2f, ttop, slit, 0.1f, stone * 0.95f, moss, 1.1f);
+    stoneWall(b, vec2(tx + th, tz + th), vec2(tx + th, tz - th), base, 0.6f, 1.2f, ttop, slit, 0.1f, stone * 0.95f, moss, 1.1f);
+    // parapet with crenels
+    for (int s = 0; s < 4; s++)
+      for (int k = 0; k < 4; k++) {
+        if ((k & 1) || r.uniform() < 0.2f) continue;
+        float u = -th + (k + 0.5f) * (2.0f * th / 4.0f);
+        vec3 p = s == 0 ? vec3(tx + u, 0, tz + th) : s == 1 ? vec3(tx + u, 0, tz - th) : s == 2 ? vec3(tx - th, 0, tz + u) : vec3(tx + th, 0, tz + u);
+        vec3 t = s < 2 ? vec3(1, 0, 0) : vec3(0, 0, 1);
+        wallPiece(b, p.x, p.z, t, th / 4.0f, 0.3f, TH, TH + 0.8f, stone * 0.92f, moss);
+      }
+    // spiral stair: blocks rising 0.36 m each around the inner walls, ending on a landing under the parapet
+    float inner = th - 0.3f - 0.55f;   // stair runs at this offset from the tower centre
+    int steps = (int)((TH - 0.6f) / 0.36f);
+    for (int i = 0; i < steps; i++) {
+      float y = 0.36f * (i + 1);
+      int side = (i / 5) % 4;               // five steps per side, turning at the corners
+      float f = ((i % 5) + 0.5f) / 5.0f * 2.0f - 1.0f;
+      float sx, sz;
+      vec3 t;
+      if (side == 0) { sx = f * inner; sz = -inner; t = vec3(1, 0, 0); }
+      else if (side == 1) { sx = inner; sz = f * inner; t = vec3(0, 0, 1); }
+      else if (side == 2) { sx = -f * inner; sz = inner; t = vec3(1, 0, 0); }
+      else { sx = -inner; sz = -f * inner; t = vec3(0, 0, 1); }
+      float stepHL = inner * 2.0f / 5.0f * 0.5f + 0.02f;
+      b.box(vec3(tx + sx, y - 0.18f, tz + sz), t, vec3(0, 1, 0), vec3(-t.z, 0, t.x), vec3(stepHL, 0.18f, 0.55f), 0.02f,
+            jit(r, stone, 0.05f) * 0.9f, moss, 0.05f, false);
+      b.boxCollider(tx + sx, tz + sz, std::max(stepHL, 0.5f), 0.55f, std::atan2(t.z, t.x), y - 0.7f, y);
+    }
+    // lookout: a timber platform in the well of the stair, level with its last step
+    float top = 0.36f * steps, pl = inner - 0.55f;
+    b.box(vec3(tx, top - 0.12f, tz), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(pl, 0.12f, pl), 0.0f, C_WOOD * 0.5f,
+          vec3(-1), 0.05f, true);
+    b.boxCollider(tx, tz, pl, pl, 0, top - 0.25f, top);
+    for (int i = 0; i < 4; i++)  // its posts
+      pole(b, vec3(tx + ((i & 1) ? pl : -pl) * 0.9f, base, tz + ((i & 2) ? pl : -pl) * 0.9f),
+           vec3(tx + ((i & 1) ? pl : -pl) * 0.9f, top - 0.2f, tz + ((i & 2) ? pl : -pl) * 0.9f), 0.1f, C_WOOD * 0.45f);
+  }
+  // forecourt: a wall in front with two gate piers, broken in places
+  {
+    float fz = hz + 9.0f, fx = hx + 2.0f, fh = 2.0f;
+    auto low = [&](float) { return fh + 0.3f; };
+    std::vector<Opening> gate = {{fx - 1.6f, fx + 1.6f, -1.0f, 9.0f}};
+    stoneWall(b, vec2(-fx, fz), vec2(fx, fz), NAN, 0.5f, 1.0f, low, gate, 0.7f, stone * 0.95f, moss, 0.55f);
+    stoneWall(b, vec2(-fx, hz + 2.0f * 2.4f), vec2(-fx, fz), NAN, 0.5f, 1.0f, low, {}, 0.8f, stone * 0.95f, moss, 0.55f);
+    stoneWall(b, vec2(fx, fz), vec2(fx, hz + 0.5f), NAN, 0.5f, 1.0f, low, {}, 0.9f, stone * 0.95f, moss, 0.55f);
+    for (int s = -1; s <= 1; s += 2) {
+      float px = s * 1.9f;
+      float g = b.ground(px, fz);
+      wallPiece(b, px, fz, vec3(1, 0, 0), 0.5f, 0.5f, g - 0.3f, g + fh + 1.2f, stone * 1.05f, moss);
+      if (r.uniform() < 0.6f) {  // the ball finial, perhaps fallen
+        bool fell = r.uniform() < 0.5f;
+        vec3 c = fell ? b.onGround(px + r.range(0.8f, 1.4f) * s, fz + r.range(0.5f, 1.5f), 0.3f) : vec3(px, g + fh + 1.5f, fz);
+        b.blob(c, vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.35f), 1, stone * 1.05f, 0.04f, 0.05f, false, moss);
+      }
+    }
+    // steps up to the front door
+    for (int i = 0; i < 2; i++)
+      b.box(vec3(0, -0.1f + 0.15f * i, hz + 1.3f - i * 0.45f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1),
+            vec3(1.6f - i * 0.3f, 0.15f, 0.45f), 0.02f, stone, moss, 0.05f, false);
+  }
+  // rubble heaps, trees and weeds in the rooms and the court
+  rubble(b, hx * 0.5f, -hz * 0.2f, 2.5f, 14, stone);
+  rubble(b, -hx * 0.6f, 0.0f, 2.0f, 10, stone);
+  rubble(b, hx + 1.0f, 0.0f, 1.5f, 8, stone);
+  vec3 leaf = adobe ? vec3(0.42f, 0.46f, 0.22f) : vec3(0.30f, 0.44f, 0.18f);
+  ruinTree(b, hx * 0.45f, r.range(-2.0f, 2.0f), r.range(6.0f, 8.5f), leaf);
+  if (r.uniform() < 0.7f) ruinTree(b, -hx * 0.55f, r.range(-2.0f, 2.0f), r.range(4.5f, 6.5f), leaf * 1.05f);
+  ruinTree(b, r.range(-hx, hx) * 0.6f, hz + r.range(4.0f, 7.0f), r.range(5.0f, 7.0f), leaf * 0.95f);
+  for (int i = 0; i < 26; i++) {
+    float x = r.range(-hx - 2.0f, hx + 2.0f), z = r.range(-hz, hz + 8.0f);
+    tuft(b, x, z, 5, 0.3f, 0.8f, vec3(0.30f, 0.42f, 0.18f), vec3(0.60f, 0.64f, 0.32f));
+  }
+  for (int i = 0; i < 6; i++) fernAt(b, b.onGround(r.range(-hx, hx) * 0.85f, r.range(-hz, hz) * 0.8f, 0.0f), r.range(0.6f, 1.0f), vec3(0.28f, 0.44f, 0.16f));
+}
+
 }  // namespace
 
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out, std::vector<StructCollider>& colliders,
@@ -4594,6 +5111,9 @@ void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out
     case ST_BEACHED_SKELETON: buildBeachedSkeleton(b); break;
     case ST_PETRIFIED_FOREST: buildPetrifiedForest(b); break;
     case ST_BARROW: buildBarrow(b); break;
+    case ST_HUT: buildHut(b); break;
+    case ST_HOUSE: buildHouse(b); break;
+    case ST_MANOR: buildManor(b); break;
     default: break;
   }
   b.finish(start, colliders, spawns);

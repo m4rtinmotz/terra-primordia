@@ -14,7 +14,7 @@ struct CVtx {
   float nx, ny, nz;
   float r, g, b;
   float vx, vy, vz;  // pivot of the part
-  float part;        // 0 body,1..4 legs,5 tail,6 neck/head,7/8 wings
+  float part;        // 0 body,1..4 legs,5 tail,6 neck/head,7/8 wings,9/10 rear flippers
 };
 struct CMesh {
   std::vector<CVtx> v;
