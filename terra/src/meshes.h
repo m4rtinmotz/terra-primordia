@@ -25,10 +25,13 @@ struct MeshData {
     tri(add(a, n, col, fa), add(b, n, col, fb), add(c, n, col, fc));
   }
   // Triangle whose normals are biased upward (soft foliage look)
+  // Leaf triangle with a soft, upward-biased normal for its upper side. The stored normal belongs to the
+  // triangle's front (winding) side: the shader flips it on back faces, so the underside of a leaf always gets
+  // the downward normal (dimmer, lit only through the leaf), whichever way the triangle is wound.
   void softTri(vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc, float up = 0.8f) {
-    vec3 n = normalize(cross(b - a, c - a));
-    if (n.y < 0) n = -n;
-    n = normalize(n + vec3(0, up, 0));
+    vec3 g = normalize(cross(b - a, c - a));
+    vec3 n = normalize((g.y < 0 ? -g : g) + vec3(0, up, 0));
+    if (g.y < 0) n = -n;
     tri(add(a, n, col, fa), add(b, n, col, fb), add(c, n, col, fc));
   }
 };

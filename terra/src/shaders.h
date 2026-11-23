@@ -147,13 +147,16 @@ float shadowFactor(vec3 wp, vec3 n) {
   float fade = smoothstep(uShadowFar * 0.82, uShadowFar, d);
   return mix(1.0, mix(s, 1.0, fade), uShadowOn);
 }
+// n faces the viewer. Foliage (sss > 0): soft wrap lighting on the lit side, and on the shadow side only the
+// light shining through the thin leaves, so leaves seen from below or against the light stay darker than
+// sunlit ones (their ambient comes from the ground side too).
 vec3 shade(vec3 albedo, vec3 n, vec3 wp, float ao, float sss) {
   float ndl = dot(n, uLightDir);
-  float diff = max(ndl, 0.0);
-  float wrap = max((ndl + sss) / (1.0 + sss), 0.0);  // soft wrap lighting for foliage
-  float sh = shadowFactor(wp, n);
+  float w = sss * 0.6;
+  float direct = sss > 0.0 ? max((ndl + w) / (1.0 + w), 0.0) + max(-ndl, 0.0) * sss * 0.45 : max(ndl, 0.0);
+  float sh = shadowFactor(wp, ndl < 0.0 ? -n : n);
   vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
-  return albedo * (amb * ao + uLightCol * mix(diff, wrap, step(0.001, sss)) * sh);
+  return albedo * (amb * ao + uLightCol * direct * sh);
 }
 vec3 finalColor(vec3 c) {
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -348,7 +351,7 @@ void main() {
   oColor = vec4(1.0);
 #else
   vec3 n = normalize(vNrm);
-  if (!gl_FrontFacing) n = normalize(vec3(-n.x, abs(n.y), -n.z));
+  if (!gl_FrontFacing) n = -n;
   vec3 c = shade(vCol, n, vWPos, 1.0, uSSS);
   c = applyFog(c, vWPos);
   oColor = vec4(finalColor(c), 1.0);
