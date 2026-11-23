@@ -42,7 +42,7 @@ vec3 ChunkCPU::colorAt(float lx, float lz) const {
 
 float ChunkCPU::matAt(float lx, float lz, int k) const {
   int i = (int)clampf(lx / CELL + 0.5f, 0, CV - 1), j = (int)clampf(lz / CELL + 0.5f, 0, CV - 1);
-  return mat[(j * CV + i) * 3 + k] * (1.0f / 255.0f);
+  return mat[(j * CV + i) * 4 + k] * (1.0f / 255.0f);
 }
 
 // ------------------------------------------------------------------ generation
@@ -73,22 +73,23 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
 
   // heights with a 1-vertex border for normals
   const int HB = CV + 2;
-  std::vector<float> hh((size_t)HB * HB), riv((size_t)HB * HB);
+  std::vector<float> hh((size_t)HB * HB), riv((size_t)HB * HB), iceA((size_t)HB * HB);
   for (int j = 0; j < HB; j++)
     for (int i = 0; i < HB; i++) {
       float lx = (i - 1) * CELL, lz = (j - 1) * CELL;
       float w[BI_COUNT];
       c.biomeAt(lx, lz, w);
       double ax = ox + lx, az = oz + lz;
-      float r = 0;
-      float h = gen.baseHeight(ax, az, w, &r);
+      float r = 0, ic = 0;
+      float h = gen.baseHeight(ax, az, w, &r, &ic);
       if (!c.sites.empty()) h = WorldGen::applySites(c.sites, ax, az, h);
       hh[(size_t)j * HB + i] = h;
       riv[(size_t)j * HB + i] = r;
+      iceA[(size_t)j * HB + i] = ic;
     }
   c.h.resize(CV * CV);
   c.col.resize(CV * CV * 3);
-  c.mat.resize(CV * CV * 3);
+  c.mat.resize(CV * CV * 4);
   {
     Macro mc = gen.macro(ox + CHUNK_SIZE * 0.5, oz + CHUNK_SIZE * 0.5);
     c.temp = mc.temp;
@@ -106,15 +107,16 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       nrm[j * CV + i] = n;
       float w[BI_COUNT];
       c.biomeAt(i * CELL, j * CELL, w);
-      Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k]);
+      Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k], iceA[k]);
       uint8_t* cp = &c.col[(j * CV + i) * 3];
       cp[0] = (uint8_t)(clampf(sf.col.x, 0, 1) * 255);
       cp[1] = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
       cp[2] = (uint8_t)(clampf(sf.col.z, 0, 1) * 255);
-      uint8_t* mp = &c.mat[(j * CV + i) * 3];
+      uint8_t* mp = &c.mat[(j * CV + i) * 4];
       mp[0] = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
       mp[1] = (uint8_t)(clampf(sf.snow, 0, 1) * 255);
       mp[2] = (uint8_t)(clampf(sf.sand, 0, 1) * 255);
+      mp[3] = (uint8_t)(clampf(sf.ice, 0, 1) * 255);
     }
 
   // terrain vertices (+ skirts)
@@ -125,11 +127,13 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     v.x = i * CELL; v.y = c.h[j * CV + i] + yoff; v.z = j * CELL;
     v.nx = (int8_t)(n.x * 127); v.ny = (int8_t)(n.y * 127); v.nz = (int8_t)(n.z * 127);
     {  // material byte: snow 0..127, or sand as negative values (they never meet)
-      int sn = c.mat[(j * CV + i) * 3 + 1] / 2, sa = c.mat[(j * CV + i) * 3 + 2] / 2;
+      int sn = c.mat[(j * CV + i) * 4 + 1] / 2, sa = c.mat[(j * CV + i) * 4 + 2] / 2;
       v.nw = (int8_t)(sa > sn ? -sa : sn);
     }
     v.r = c.col[(j * CV + i) * 3]; v.g = c.col[(j * CV + i) * 3 + 1]; v.b = c.col[(j * CV + i) * 3 + 2];
-    v.a = c.mat[(j * CV + i) * 3];                       // rock 0..255
+    v.a = c.mat[(j * CV + i) * 4];                       // rock 0..255
+    v.ice = c.mat[(j * CV + i) * 4 + 3];
+    v.pad0 = v.pad1 = v.pad2 = 0;
     return v;
   };
   for (int j = 0; j < CV; j++)
@@ -274,6 +278,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         if ((R.flags & PF_SHORE) && !nearWater(lx, lz)) continue;
         // surface: snow, bare rock and sand exclude most plants
         float mRock = c.matAt(lx, lz, 0), mSnow = c.matAt(lx, lz, 1), mSand = c.matAt(lx, lz, 2);
+        if (c.matAt(lx, lz, 3) > 0.05f) continue;  // nothing grows on lake ice
         if (above > 0) {
           if (mSnow > 0.45f && !(R.flags & PF_SNOW_OK)) continue;
           if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
@@ -386,7 +391,7 @@ std::shared_ptr<GrassCPU> generateGrass(const WorldGen& gen, const ChunkCPU& c) 
       float pr = r.uniform();
       float h = c.heightAt(lx, lz);
       if (h < WATER_LEVEL + 0.25f) continue;
-      if (c.matAt(lx, lz, 1) > 0.35f || c.matAt(lx, lz, 0) > 0.55f || c.matAt(lx, lz, 2) > 0.5f) continue;
+      if (c.matAt(lx, lz, 1) > 0.35f || c.matAt(lx, lz, 0) > 0.55f || c.matAt(lx, lz, 2) > 0.5f || c.matAt(lx, lz, 3) > 0.05f) continue;
       vec3 nrm = c.normalAt(lx, lz);
       float slope = 1.0f - nrm.y;
       if (slope > 0.5f) continue;
@@ -438,9 +443,9 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
   t.oz = (double)tz * size;
   const float step = size / FAR_N;
   const int HB = FAR_V + 2;
-  std::vector<float> hh((size_t)HB * HB);
+  std::vector<float> hh((size_t)HB * HB), iceA((size_t)HB * HB);
   for (int j = 0; j < HB; j++)
-    for (int i = 0; i < HB; i++) hh[(size_t)j * HB + i] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr);
+    for (int i = 0; i < HB; i++) hh[(size_t)j * HB + i] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr, &iceA[(size_t)j * HB + i]);
   t.minH = 1e9f; t.maxH = -1e9f;
   t.verts.resize(FAR_V * FAR_V + 4 * FAR_V);
   std::vector<float> marsh((size_t)FAR_V * FAR_V);
@@ -454,7 +459,7 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
       float w[BI_COUNT];
       gen.biomeWeights(ax, az, w);
       marsh[(size_t)j * FAR_V + i] = w[BI_MARSH];
-      Surface sf = gen.surface(ax, az, n, h, w, 0.0f);
+      Surface sf = gen.surface(ax, az, n, h, w, 0.0f, iceA[k]);
       TerrainVtx v;
       // slightly lower, more so for coarser levels: finer data wins wherever two of them overlap
       v.x = i * step; v.y = h - 1.5f - 3.0f * (float)level; v.z = j * step;
@@ -462,6 +467,8 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
       v.nw = (int8_t)(sf.sand > sf.snow ? -clampf(sf.sand, 0, 1) * 127 : clampf(sf.snow, 0, 1) * 127);  // snow, or -sand
       v.r = (uint8_t)(clampf(sf.col.x, 0, 1) * 255); v.g = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
       v.b = (uint8_t)(clampf(sf.col.z, 0, 1) * 255); v.a = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
+      v.ice = (uint8_t)(clampf(sf.ice, 0, 1) * 255);
+      v.pad0 = v.pad1 = v.pad2 = 0;
       t.verts[j * FAR_V + i] = v;
     }
   auto skirt = [&](int side, int k, int i, int j) {
@@ -595,6 +602,8 @@ void ChunkManager::updateFar(double px, double pz, const float* radius, int maxU
       glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)12);
       glEnableVertexAttribArray(2);
       glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)16);
+      glEnableVertexAttribArray(3);
+      glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)20);
       glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, farIbo);
       if (!d.water.empty()) {
         glGenVertexArrays(1, &t.wvao);
@@ -861,6 +870,8 @@ void ChunkManager::upload(Chunk& c) {
   glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)12);
   glEnableVertexAttribArray(2);
   glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)16);
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(TerrainVtx), (void*)20);
   if (!d.water.empty()) {
     glGenVertexArrays(1, &c.wvao);
     glBindVertexArray(c.wvao);

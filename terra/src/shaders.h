@@ -170,13 +170,16 @@ vec3 finalColor(vec3 c) {
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover (> 0) or sand (< 0)
 layout(location = 2) in vec4 aCol;   // rgb albedo, a bare rock
+layout(location = 3) in float aIce;  // lake ice
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out vec3 vNrm;
 out vec3 vCol;
 out vec3 vMat;                       // rock, snow, sand
+out float vIce;
 void main() {
   vWPos = aPos + uOffset;
+  vIce = aIce;
   vNrm = aNrm.xyz;
   vCol = toLinear(aCol.rgb);
   vMat = vec3(aCol.a, max(aNrm.w, 0.0), max(-aNrm.w, 0.0));
@@ -189,6 +192,7 @@ in vec3 vWPos;
 in vec3 vNrm;
 in vec3 vCol;
 in vec3 vMat;
+in float vIce;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
@@ -259,7 +263,30 @@ void main() {
     float cst = pow(1.0 - abs(vnoiseP(cp, 22528.0) - vnoiseP(cp * 1.75 + 3.1, 39424.0)), 6.0);
     alb *= 0.8 + 0.9 * cst * exp(-(uWaterY - vWPos.y) * 0.3);
   }
+  // lake ice: smooth (none of the ground grain), with white cracks, frosted patches and trapped bubbles
+  float ice = clamp(vIce, 0.0, 1.0);
+  if (ice > 0.01) {
+    vec2 cq = wq + (vec2(pn(wq + vec2(9.0, 4.0), 900.0), pn(wq + vec2(2.0, 7.0), 900.0)) - 0.5) * 2.0;
+    // cracks: hairlines one or two pixels wide (fwidth keeps them thin at any distance)
+    float l1 = abs(pn(cq, 520.0) - 0.5), l2 = abs(pn(cq * 1.3 + vec2(31.0, 5.0), 1400.0) - 0.5);
+    float crack = (1.0 - smoothstep(0.0, fwidth(l1) * 1.2 + 0.0008, l1)) * 0.7 * lodK(3.0, fw) +
+                  (1.0 - smoothstep(0.0, fwidth(l2) * 1.0 + 0.0015, l2)) * 0.45 * lodK(1.2, fw);
+    // clear black ice and white frosted / snow-dusted patches
+    float clear = smoothstep(0.55, 0.75, pn(wq + vec2(70.0, 13.0), 160.0));
+    vec3 iceAlb = vCol * (0.96 + 0.08 * big) * mix(1.0, 0.55, clear);
+    iceAlb = mix(iceAlb, toLinear(vec3(0.82, 0.88, 0.93)), clamp(crack, 0.0, 1.0) * 0.6);
+    alb = mix(alb, iceAlb, ice);
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), ice));
+  }
   vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
+  if (ice > 0.01) {  // glossy: the sky and the sun mirrored in the clear ice
+    vec3 v = normalize(uCamPos - vWPos);
+    float fres = 0.03 + 0.97 * pow(1.0 - max(v.y, 0.0), 5.0);
+    vec3 r = reflect(-v, vec3(0.0, 1.0, 0.0));
+    vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
+    c = mix(c, sky * 0.8, fres * 0.35 * ice);
+    c += uLightCol * pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
+  }
   // snow sparkle: tiny glints facing the light
   if (snow > 0.3) {
     float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);

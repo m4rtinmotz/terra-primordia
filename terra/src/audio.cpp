@@ -696,7 +696,7 @@ struct Synth {
     {
       float e = 0.03f * b[BI_JUNGLE] + 0.07f * b[BI_FOREST] + 0.12f * b[BI_CONIFER] + 0.22f * b[BI_MARSH] +
                 0.26f * b[BI_PLAINS] + 0.36f * b[BI_SAVANNA] + 0.42f * b[BI_DESERT] + 0.85f * b[BI_TUNDRA] +
-                0.55f * b[BI_MOUNTAIN];
+                0.55f * b[BI_SNOW];
       // high ground is exposed (ridges and summits of the ranges); the camera's own height above the ground
       // adds nothing: flying is calm, no rushing air in the ears
       float altE = sat01((alt - 400.f) / 1600.f);
@@ -739,9 +739,9 @@ struct Synth {
 
     // -- crossfaded one-shot layers (all muffled when under water via the world bus)
     float birdRate = life * day * (b[BI_FOREST] * 1.0f + b[BI_PLAINS] * 0.8f + b[BI_CONIFER] * 0.45f + b[BI_SAVANNA] * 0.28f +
-                            b[BI_MARSH] * 0.45f + b[BI_JUNGLE] * 0.3f + b[BI_MOUNTAIN] * 0.3f);
+                            b[BI_MARSH] * 0.45f + b[BI_JUNGLE] * 0.3f + b[BI_SNOW] * 0.3f);
     if (sched(tBird, birdRate, 2.5f, 7.5f)) {
-      float w[6] = {b[BI_FOREST], b[BI_PLAINS], b[BI_CONIFER] * 0.5f + b[BI_MOUNTAIN] * 0.6f, b[BI_SAVANNA] * 0.4f, b[BI_MARSH] * 0.5f,
+      float w[6] = {b[BI_FOREST], b[BI_PLAINS], b[BI_CONIFER] * 0.5f + b[BI_SNOW] * 0.6f, b[BI_SAVANNA] * 0.4f, b[BI_MARSH] * 0.5f,
                     b[BI_JUNGLE] * 0.3f};
       int k = pickWeighted(w, 6);
       float pan = rng.range(-0.9f, 0.9f), g = 0.045f * rng.range(0.35f, 1.f);
@@ -764,7 +764,7 @@ struct Synth {
               15.f, 40.f))
       owl(rng.range(-0.9f, 0.9f), 0.05f * rng.range(0.4f, 1.f));
     // distant cries of the soaring birds of prey: deserts, and the mountains where they circle on thermals
-    if (sched(tHawk, day * (b[BI_DESERT] + 0.3f * b[BI_SAVANNA] + 0.2f * b[BI_TUNDRA] + 0.9f * b[BI_MOUNTAIN]), 30.f, 70.f))
+    if (sched(tHawk, day * (b[BI_DESERT] + 0.3f * b[BI_SAVANNA] + 0.2f * b[BI_TUNDRA] + 0.9f * b[BI_SNOW]), 30.f, 70.f))
       hawk(rng.range(-0.8f, 0.8f), 0.018f * rng.range(0.5f, 1.f));
     if (sched(tRustle, life * (b[BI_FOREST] + b[BI_JUNGLE] + 0.5f * b[BI_PLAINS] + 0.5f * b[BI_CONIFER]), 20.f, 50.f))
       rustle(rng.range(-0.9f, 0.9f), 0.005f * rng.range(0.4f, 1.f));

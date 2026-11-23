@@ -288,8 +288,8 @@ float suitability(int t, const Cand& c, float wl) {
       return land && c.g2 < 0.12f * 0.12f && relief < 3.5f && c.r15min > wl + 1.6f ? sc : 0.0f;
     case ST_CAVE:  // half weight: steep ground is everywhere in the big ranges
       return c.hc > wl + 2.0f && c.g2 > 0.22f * 0.22f && c.g2 < 0.60f * 0.60f && relief > 4.0f ? sc * 0.5f : 0.0f;
-    case ST_TARN:  // high, gentle hollows of the mountain ranges
-      if (c.w[BI_MOUNTAIN] < 0.4f || c.hc < wl + 650.0f) return 0.0f;
+    case ST_TARN:  // high, gentle hollows of the highlands, below the snow (the snowy ones are frozen lakes)
+      if (c.w[BI_SNOW] > 0.3f || c.hc < wl + 90.0f) return 0.0f;
       return c.g2 < 0.14f * 0.14f && relief < 10.0f ? sc + 1.2f : 0.0f;
     case ST_ROCK_ARCH:
       if (c.hc < wl + 1.0f || c.r15min < wl - 2.5f || c.g2 > 0.35f * 0.35f || relief > 9.0f) return 0.0f;
@@ -301,7 +301,7 @@ float suitability(int t, const Cand& c, float wl) {
       if (c.hc < wl - 1.5f || c.hc > wl + 0.5f || c.r15min < wl - 2.5f || c.r15max > wl + 1.5f || c.r32min < wl - 4.5f)
         return 0.0f;
       // marsh pools, or a shallow lagoon behind a coast (any warm/temperate biome)
-      return sc + (c.r32max > wl + 0.3f ? 0.25f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_MOUNTAIN]) : 0.0f);
+      return sc + (c.r32max > wl + 0.3f ? 0.25f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_SNOW]) : 0.0f);
     default:
       return 0.0f;
   }
@@ -1828,7 +1828,7 @@ struct Strata {
 
 Strata makeStrata(Builder& b) {
   float warm = b.bw[BI_DESERT] + b.bw[BI_SAVANNA];
-  float cold = b.bw[BI_MOUNTAIN] + b.bw[BI_TUNDRA] + b.bw[BI_CONIFER];
+  float cold = b.bw[BI_SNOW] + b.bw[BI_TUNDRA] + b.bw[BI_CONIFER];
   float mid = 1.0f - warm - cold;
   if (mid < 0.0f) mid = 0.0f;
   float tot = warm + cold + mid;
@@ -2112,7 +2112,7 @@ void buildRockArch(Builder& b) {
     if (warm) tuft(b, x, z, 7, 0.3f, 0.7f, vec3(0.50f, 0.44f, 0.26f), vec3(0.78f, 0.70f, 0.46f));
     else tuft(b, x, z, 7, 0.25f, 0.55f, vec3(0.30f, 0.38f, 0.20f), vec3(0.52f, 0.58f, 0.34f));
   }
-  if (b.bw[BI_MOUNTAIN] + b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_IBEX, S * 0.5f + 6.0f, 6.0f, 3);
+  if (b.bw[BI_SNOW] + b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_IBEX, S * 0.5f + 6.0f, 6.0f, 3);
   else if (warm) b.spawn(CR_LIZARD, 0.0f, 5.0f, 3);
   else b.spawn(CR_CRAB, 0.0f, 6.0f, 3);
 }

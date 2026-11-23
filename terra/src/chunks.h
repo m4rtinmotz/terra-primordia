@@ -20,6 +20,7 @@ struct TerrainVtx {
   float x, y, z;  // chunk-local
   int8_t nx, ny, nz, nw;
   uint8_t r, g, b, a;
+  uint8_t ice, pad0, pad1, pad2;  // lake ice 0..255
 };
 struct WaterVtx { float x, y, z, depth, marsh = 0.0f; };  // chunk-local; marsh = marshland biome weight (scum)
 
@@ -65,7 +66,7 @@ struct ChunkCPU {
   vec3 normalAt(float lx, float lz) const;
   void biomeAt(float lx, float lz, float* w) const;
   vec3 colorAt(float lx, float lz) const;
-  float matAt(float lx, float lz, int k) const;  // k: 0 rock, 1 snow, 2 sand -> 0..1 (nearest vertex)
+  float matAt(float lx, float lz, int k) const;  // k: 0 rock, 1 snow, 2 sand, 3 ice -> 0..1 (nearest vertex)
 };
 
 struct GrassCPU {

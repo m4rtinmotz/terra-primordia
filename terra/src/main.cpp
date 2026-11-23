@@ -77,7 +77,7 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
   vec3 zen = lerp(K[k].zen, K[k + 1].zen, t), hor = lerp(K[k].hor, K[k + 1].hor, t);
   vec3 sun = lerp(K[k].sun, K[k + 1].sun, t), glow = lerp(K[k].glow, K[k + 1].glow, t);
   // biome ambience: warm dusty haze in dry lands, pale cold air in the tundra, humid green-grey in wetlands
-  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_MOUNTAIN] * 0.7f + bw[BI_CONIFER] * 0.3f;
+  float dry = bw[BI_DESERT] + bw[BI_SAVANNA] * 0.6f, cold = bw[BI_TUNDRA] + bw[BI_SNOW] * 0.7f + bw[BI_CONIFER] * 0.3f;
   float wet = bw[BI_MARSH] + bw[BI_JUNGLE] * 0.6f;
   hor = lerp(hor, hor * vec3(1.08f, 0.98f, 0.86f), dry * 0.6f);
   hor = lerp(hor, hor * vec3(0.95f, 1.0f, 1.07f) + vec3(0.03f), cold * 0.5f);
@@ -129,6 +129,7 @@ struct Options {
   int biome = -1;
   bool site = false, dive = false, menu = false;
   float diveDepth = 2.8f;  // --dive [DEPTH]: depth of the feet under the surface (m)
+  bool frozen = false;  // --frozen: start on the nearest frozen lake
   int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
   int siteNth = 0;    // --siten K: pick the K-th nearest matching site instead of the nearest
   float siteView = 0;  // --siteview D: viewing distance from the site centre (m)
@@ -313,9 +314,9 @@ static void findStart(const WorldGen& g, double& sx, double& sz) {
     if (m.cont < 0.12f) continue;  // inland, away from the sea
     float w[BI_COUNT];
     g.biomeWeightsFrom(m, w);
-    if (w[BI_MARSH] + w[BI_DESERT] + w[BI_MOUNTAIN] > 0.5f) continue;
+    if (w[BI_MARSH] + w[BI_DESERT] + w[BI_SNOW] > 0.5f) continue;
     float h = g.heightSlow(x, z);
-    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 160.0f) continue;
+    if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 120.0f) continue;
     float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);
     if (std::fabs(hx - h) > 1.2f || std::fabs(hz - h) > 1.2f) continue;
     sx = x; sz = z;
@@ -340,6 +341,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--fullscreen") o.fullscreen = true;
     else if (a == "--fly") { o.flyStart = true; o.flyHeight = (float)next(60); }
     else if (a == "--biome") o.biome = (int)next(0);
+    else if (a == "--frozen") o.frozen = true;
     else if (a == "--site") o.site = true;
     else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
     else if (a == "--siten") o.siteNth = (int)next(0);
@@ -1062,6 +1064,18 @@ int main(int argc, char** argv) {
       break;
     }
   }
+  if (opt.frozen) {  // test helper: nearest frozen lake of the snowy highlands
+    for (int i = 0; i < 60000; i++) {
+      float a = i * 0.61f, r = 50.0f + i * 4.0f;
+      double x = startX + std::cos(a) * r, z = startZ + std::sin(a) * r;
+      if (gen.macro(x, z).snow < 0.9f) continue;
+      float ice = 0;
+      gen.baseHeight(x, z, nullptr, nullptr, &ice);
+      if (ice < 0.9f) continue;
+      startX = x; startZ = z;
+      break;
+    }
+  }
   bool hasSite = false;
   StructureSite site{};
   if (opt.site) {  // test helper: nearest structure (--siten K: K-th nearest of that type)
@@ -1560,7 +1574,7 @@ int main(int argc, char** argv) {
       shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
       shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
     }
-    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_MOUNTAIN] * 0.35f;
+    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_SNOW] * 0.35f;
     float noiseOffX = (float)std::fmod(originX, 65536.0), noiseOffZ = (float)std::fmod(originZ, 65536.0);
 
     std::vector<VisChunk> vis;
@@ -1618,12 +1632,10 @@ int main(int argc, char** argv) {
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
-    // light snowfall in the tundra and over snowy ground (high mountains)
+    // light snowfall in the tundra, over snowy ground and in the snowy highlands (fading in high flight)
     snowNear += (cm.material(absX, absZ, 1) - snowNear) * std::min(1.0f, dt * 0.3f);
-    // ... and in the air of the high mountains, around and above the snow line
-    float snowLineHere = WorldGen::snowLine(gen.macro(absX, absZ).temp);
-    float snowAlt = smoothstepf(snowLineHere - 250.0f, snowLineHere + 150.0f, eye.y) * (1.0f - smoothstepf(WORLD_MAX_H, WORLD_MAX_H + 800.0f, eye.y));
-    float snowFall = std::max(std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear)), snowAlt * 0.8f);
+    float snowAir = smoothstepf(0.3f, 0.8f, smoothBiome[BI_SNOW]) * (1.0f - smoothstepf(500.0f, 900.0f, eye.y));
+    float snowFall = std::max(std::max(smoothstepf(0.4f, 0.8f, smoothBiome[BI_TUNDRA]), smoothstepf(0.3f, 0.8f, snowNear)), snowAir * 0.9f);
     if (!paused) {
       // every half second: tree crowns that shed leaves, and whether the surf line is near
       leafTimer -= dt;
@@ -1652,10 +1664,10 @@ int main(int argc, char** argv) {
       pe.wind = vec3(0.8f, 0, 0.55f) * (wind * 1.4f);
       float warm = 1.0f - snowFall;
       pe.amount[PR_FIREFLY] = clampf(0.3f + sb[BI_FOREST] * 0.55f + sb[BI_JUNGLE] * 0.7f + sb[BI_MARSH] * 0.7f + sb[BI_PLAINS] * 0.15f -
-                                     sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.3f - sb[BI_MOUNTAIN] * 0.2f, 0.0f, 1.0f) * warm;
+                                     sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.3f - sb[BI_SNOW] * 0.2f, 0.0f, 1.0f) * warm;
       pe.amount[PR_POLLEN] = clampf(0.3f + sb[BI_PLAINS] * 0.6f + sb[BI_FOREST] * 0.25f + sb[BI_JUNGLE] * 0.35f + sb[BI_MARSH] * 0.3f +
-                                    sb[BI_MOUNTAIN] * 0.3f - sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.15f, 0.0f, 1.0f) * day * 0.85f * warm;
-      pe.seeds = clampf(0.08f + sb[BI_PLAINS] * 0.4f + sb[BI_SAVANNA] * 0.25f + sb[BI_MOUNTAIN] * 0.25f, 0.0f, 0.6f);
+                                    sb[BI_SNOW] * 0.3f - sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.15f, 0.0f, 1.0f) * day * 0.85f * warm;
+      pe.seeds = clampf(0.08f + sb[BI_PLAINS] * 0.4f + sb[BI_SAVANNA] * 0.25f + sb[BI_SNOW] * 0.25f, 0.0f, 0.6f);
       pe.amount[PR_SNOW] = snowFall;
       pe.amount[PR_LEAF] = clampf(leafWeight * 8.0f / 300.0f, 0.0f, 0.9f) * (0.6f + 0.4f * clampf(wind, 0.0f, 1.0f)) * (0.4f + 0.6f * warm);
       pe.amount[PR_DUST] = clampf(sb[BI_SAVANNA] * 0.9f + sb[BI_DESERT] * 0.9f + sb[BI_JUNGLE] * 0.5f + sb[BI_FOREST] * 0.3f +

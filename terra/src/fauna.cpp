@@ -924,10 +924,10 @@ void Fauna::manageFlocks() {
   cm->biome(px, pz, w);
   float cont = cm->gen->continent(px, pz);
   bool coast = cont < 0.12f;
-  // birds of prey soar over the mountains (and over the cliffs and canyons of the dry lands), riding thermals
+  // birds of prey soar over the highlands (and over the buttes and mesas of the dry lands), riding thermals
   // high above the slopes
   float relief = groundH(px, pz) - WATER_LEVEL;
-  int wantR = (w[BI_MOUNTAIN] > 0.3f || relief > 600.0f) ? 3 : ((w[BI_SAVANNA] + w[BI_DESERT] > 0.5f || relief > 250.0f) ? 1 : 0);
+  int wantR = (w[BI_SNOW] > 0.3f || relief > 160.0f) ? 2 : ((w[BI_SAVANNA] + w[BI_DESERT] > 0.5f || relief > 70.0f) ? 1 : 0);
   if ((int)raptors.size() < wantR && rt.uniform() < 0.25f) {
     float a = rt.range(0, 2 * PI), d = rt.range(150.0f, 700.0f);
     Ptero p;
@@ -942,7 +942,7 @@ void Fauna::manageFlocks() {
     p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     raptors.push_back(p);
   }
-  int want = 1 + (coast ? 1 : 0) + (w[BI_MOUNTAIN] > 0.4f ? 1 : 0);
+  int want = 1 + (coast ? 1 : 0) + (w[BI_SNOW] > 0.4f ? 1 : 0);
   if ((int)pteros.size() < want && rt.uniform() < 0.2f) {
     float a = rt.range(0, 2 * PI), d = rt.range(250.0f, 600.0f);
     Ptero p;
@@ -953,7 +953,7 @@ void Fauna::manageFlocks() {
     p.height = coast ? p.rng.range(25, 55) : p.rng.range(70, 120);
     p.angle = p.rng.range(0, 2 * PI);
     p.speed = p.rng.range(9, 13);
-    p.scale = p.rng.range(0.8f, 1.2f) * (w[BI_MOUNTAIN] > 0.4f ? 1.4f : 1.0f);
+    p.scale = p.rng.range(0.8f, 1.2f) * (w[BI_SNOW] > 0.4f ? 1.4f : 1.0f);
     p.dir = p.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     pteros.push_back(p);
   }
