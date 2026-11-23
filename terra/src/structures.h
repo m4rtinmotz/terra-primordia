@@ -13,6 +13,7 @@
 struct TerrainQuery {
   float (*height)(void* ctx, double x, double z);                // BASE terrain height, without structure effects
   void (*biome)(void* ctx, double x, double z, float* w);        // fills w[BI_COUNT] (weights summing to ~1)
+  float (*ice)(void* ctx, double x, double z);                   // 0..1 lake ice at the BASE terrain (may be null)
   void* ctx;
   float waterLevel;                                              // global sea/lake level (10.0)
 };
@@ -23,22 +24,24 @@ enum StructureType {
   ST_CARCASS,       // giant skeleton (savanna, desert, tundra)
   ST_CAMP,          // abandoned hunters' camp (taiga, tundra, forest)
   ST_GIANT_TREE,    // ancient giant tree (forest, jungle, marsh)
-  ST_CAVE,          // cave mouth in a slope (mountains, jungle, taiga, desert)
-  ST_POND,          // watering hole / alpine tarn (plains, forest, marsh, mountains)
-  ST_ROCK_ARCH,     // natural stone arch with strata (desert, savanna, mountains, rocky coasts)
+  ST_CAVE,          // cave mouth in a slope (snowy highlands, jungle, taiga, desert)
+  ST_POND,          // watering hole (plains, forest, marsh, highlands)
+  ST_ROCK_ARCH,     // natural stone arch with strata (desert, savanna, highlands, rocky coasts)
   ST_OASIS,         // palm-ringed pool (desert, savanna)
   ST_TEMPLE,        // overgrown stepped pyramid that can be climbed (jungle)
-  ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (mountains, tundra, taiga)
+  ST_CAIRN,         // stacked-stone cairns and a ruined dry-stone shelter (snowy highlands, tundra, taiga)
   ST_SUNKEN_RUINS,  // half-submerged columns in shallow water (marsh, coastal lagoons)
   ST_DOLMEN,        // megalithic dolmen with a menhir alignment (plains, forest)
   ST_FISH_CAMP,     // fishing camp on a shore: drying racks, beached dugouts, a stake fish trap (any coast)
   ST_BONE_HUTS,     // mammoth-bone huts, some collapsed (tundra, taiga)
-  ST_ROCK_SHELTER,  // rock overhang with ochre paintings and a cold hearth (savanna, desert, mountains)
+  ST_ROCK_SHELTER,  // rock overhang with ochre paintings and a cold hearth (savanna, desert, highlands)
   ST_STILT_HUTS,    // huts on stilts over shallow water, walkways, one collapsed (marsh)
   ST_SHRINE,        // overgrown stone platform with a carved head and stelae (jungle)
   ST_CORRAL,        // herders' dry-stone corral with a ruined round hut (plains, savanna)
   ST_WATCHTOWER,    // collapsed wooden watchtower inside a broken palisade (taiga, forest)
-  ST_TARN,          // alpine lake (25-55 m) in a high, flat hollow of the mountain ranges, boulder shores
+  ST_TARN,          // highland lake (25-55 m) in a high, flat hollow below the snow, boulder shores
+  ST_IGLOOS,        // igloo camp: snow-block domes, hearth, windbreak, sled, drying rack (snowy highlands, tundra)
+  ST_FROZEN_MAMMOTH,// a mammoth breaking out of an old ice mound (snowy highlands)
   ST_COUNT
 };
 

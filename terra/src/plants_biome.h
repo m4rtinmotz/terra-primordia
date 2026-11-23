@@ -29,12 +29,12 @@ enum PlantId {
   PL_SCALE_TREE,     // marsh: Lepidodendron ~20 m, scaly pole trunk, forked crown of grassy tufts
   PL_DRAGON_TREE,    // desert: Dracaena-like umbrella of forked branches with spiky rosettes ~6 m
   PL_BIRCH,          // tundra: small white-barked dwarf birch ~5 m, sparse light crown
-  PL_LARCH,          // mountains: slender larch ~16 m, light yellow-green conical crown
-  PL_STONE_PINE,     // mountains: wind-shaped stone pine ~10 m, rounded dark clumps on a twisted trunk
+  PL_LARCH,          // snowy highlands (scoured knobs), taiga: slender larch ~16 m, light yellow-green conical crown
+  PL_STONE_PINE,     // snowy highlands: wind-shaped stone pine ~10 m, rounded dark clumps on a twisted trunk
   // --- v3 ground cover and landmark props (plants_props.cpp)
   PL_BEACH_GRASS,    // coast: dune grass clump ~0.8 m
   PL_DRIFTWOOD,      // coast: bleached, twisted driftwood log ~4 m long, lying on sand
-  PL_ALPINE_FLOWERS, // mountains: cushion plants with tiny flowers ~0.25 m
+  PL_ALPINE_FLOWERS, // highlands: cushion plants with tiny flowers ~0.25 m
   PL_TERMITE_MOUND,  // savanna: tall cathedral termite mound ~4 m, ochre clay
   PL_HOODOO,         // desert: banded sandstone pillar ~9 m with a cap rock
   PL_SEA_STACK,      // coast: tall rock pillar standing in the sea ~25 m (base well below the water)
@@ -45,14 +45,24 @@ enum PlantId {
   PL_KELP,           // cool shelf: tall kelp stand, ribbons rising 6-11 m
   PL_SEA_FANS,       // warm reefs: large gorgonian fans ~2 m and whip corals
   PL_SPONGES,        // shelf and deeper sea floor: barrel sponges ~1 m and anemones
-  // --- v3.3 mountain props (plants_props.cpp)
-  PL_SCREE,          // mountains: talus patch of angular stones (0.1-1 m) on rocky slopes, ~4 m across
-  PL_CAIRN,          // mountains: stack of flat stones ~1.5 m on open alpine ground and passes
+  // --- v3.3 highland props (plants_props.cpp)
+  PL_SCREE,          // highlands: talus patch of angular stones (0.1-1 m) on rocky slopes, ~4 m across
+  PL_CAIRN,          // highlands: stack of flat stones ~1.5 m on open alpine ground and passes
   // --- v3.2 layered jungle (plants_jungle.cpp)
   PL_EMERGENT,       // jungle: kapok-like emergent ~48 m, pale trunk, buttresses, flat umbrella crown
   PL_CANOPY_TREE,    // jungle: mid-canopy tree 18-27 m, closed rounded crown, lianas and vine strands
   PL_VINE_TREE,      // jungle: understory tree ~9 m draped in a curtain of hanging vines
   PL_HELICONIA,      // jungle: clump of paddle leaves ~2 m with red or yellow lobster-claw bracts
+  // --- v4 dressing (plants_extra.cpp)
+  PL_ICE_SPIRES,     // snowy highlands: cluster of leaning blue ice spikes 5-9 m
+  PL_SNOW_ROCK,      // snowy highlands: grey boulder with a snow cap ~2 m
+  PL_SNOWDRIFT,      // snowy highlands: long wind-sculpted drift with a cornice ~10 m
+  PL_FROST_SHRUB,    // snowy highlands / tundra: bare dwarf shrub with rime ~0.7 m
+  PL_ICE_BLOCKS,     // frozen lakes: pressure ridge of tumbled ice slabs ~7 m long
+  PL_MOSSY_STUMP,    // forest / taiga: broken stump with moss and bracket fungi ~1 m
+  PL_BONES,          // desert / savanna / tundra: bleached skeleton of a big animal ~4 m
+  PL_COTTON_GRASS,   // tundra / marsh: tufts with white cotton heads ~0.5 m
+  PL_SNAG,           // marsh: dead grey trunk standing in the water ~6 m
   PL_COUNT
 };
 
@@ -112,6 +122,16 @@ void buildEmergent(MeshData& m, Rng& r, int detail);
 void buildCanopyTree(MeshData& m, Rng& r, int detail);
 void buildVineTree(MeshData& m, Rng& r, int detail);
 void buildHeliconia(MeshData& m, Rng& r, int detail);
+// v4 dressing (plants_extra.cpp)
+void buildIceSpires(MeshData& m, Rng& r, int detail);
+void buildSnowRock(MeshData& m, Rng& r, int detail);
+void buildSnowdrift(MeshData& m, Rng& r, int detail);
+void buildFrostShrub(MeshData& m, Rng& r, int detail);
+void buildIceBlocks(MeshData& m, Rng& r, int detail);
+void buildMossyStump(MeshData& m, Rng& r, int detail);
+void buildBones(MeshData& m, Rng& r, int detail);
+void buildCottonGrass(MeshData& m, Rng& r, int detail);
+void buildSnag(MeshData& m, Rng& r, int detail);
 
 // Clears `out` and builds plant `plantId` (PlantId) at `detail` (clamped to 0..2).
 // Same (plantId, detail, seed) always gives the same mesh. Shape-defining parameters

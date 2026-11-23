@@ -16,25 +16,27 @@ static const float CELL = 2.0f;           // terrain grid spacing (m)
 static const int CHUNK_CELLS = 64;        // cells per chunk side
 static const float CHUNK_SIZE = 128.0f;   // chunk side (m)
 static const float WATER_LEVEL = 10.0f;   // global sea / lake / river level
-static const float WORLD_MAX_H = 3200.0f;  // upper bound of the terrain height (highest peaks)
-static const float CONT_SCALE = 3.5f;      // continentalness per noise unit (see continentRaw)
+static const float WORLD_MAX_H = 700.0f;   // upper bound of the terrain height (highest snowy peaks ~350 m)
 
-// Large-scale fields shared by the climate, the biomes and the relief.
+// Large-scale fields shared by the climate, the biomes and the relief. None of them depends on the biome
+// weights, so the biomes can depend on them (the snowy highlands come from the elevation).
 struct Macro {
-  float cont;      // continentalness: < 0 ocean, ~0 coast, > 0 land (inland grows with it)
-  float mountRaw;  // 0..1 mountain range field: 0 outside, foothills ~0.1-0.35, alpine core above ~0.5
-  float mount;     // 0..1 mountain influence (cools the climate)
-  float massif;    // 0..1 core of a mountain range (highest massifs)
-  float temp;      // -1 (polar) .. 1 (tropical), after altitude cooling
+  float cont;      // continentalness: < 0 sea, ~0 coast, > 0 land (inland grows with it)
+  float elev;      // macro elevation above the coastal plain (m): regional uplands + highlands
+  float high;      // 0..1 highland field (1 on the rare high plateaus)
+  float temp0;     // -1 (polar) .. 1 (tropical), climate before altitude cooling
+  float temp;      // after altitude cooling
   float humid;     // -1 (arid) .. 1 (wet)
+  float snow;      // 0..1 weight of the snowy highlands biome
 };
 
 // Surface material of a terrain vertex (colour + masks used by the terrain shader and placement).
 struct Surface {
   vec3 col;      // sRGB albedo
-  float rock;    // 0..1 bare rock (cliffs, screes, strata)
+  float rock;    // 0..1 bare rock (cliffs, screes, crags)
   float snow;    // 0..1 snow cover
   float sand;    // 0..1 beach / dune sand
+  float ice;     // 0..1 lake ice (frozen lakes of the snowy highlands)
 };
 
 struct WorldGen {
@@ -52,17 +54,15 @@ struct WorldGen {
   void biomeWeights(double x, double z, float* w) const;
   void biomeWeightsFrom(const Macro& m, float* w) const;
   float continent(double x, double z) const;   // continentalness only (cheap-ish)
-  // 0..1 mountain range belt (1 on the range axis), before the coast fade. Ranges are long sinuous belts
-  // several km wide and tens of km long; they also lift the continents so they rarely break at sea.
-  float rangeBelt(double x, double z) const;
 
-  // Terrain height without structure effects. w (biome weights) may be null.
-  float baseHeight(double x, double z, const float* w, float* riverOut) const;
+  // Terrain height without structure effects. w (biome weights) may be null. riverOut: 0..1 river channel /
+  // valley; iceOut: 0..1 frozen lake surface (flat ice).
+  float baseHeight(double x, double z, const float* w, float* riverOut, float* iceOut = nullptr) const;
 
-  // Snow line / tree line altitude for a temperature (-1..1).
-  // snow covers the upper zones of the ranges (summits ~1.8-2.7 km, high valleys ~550-1100 m)
-  static float snowLine(float temp) { return 1450.0f + 450.0f * (temp + 1.0f) * 0.5f; }
-  static float treeLine(float temp) { return snowLine(temp) - 330.0f; }
+  // Macro elevation where the snowy highlands begin, for a climate temperature (before altitude cooling).
+  static float snowLine(float temp0) { return 136.0f + 22.0f * temp0; }
+  // Trees thin out above this terrain height (the bare summits of the snowy highlands).
+  static float treeLine(float temp) { return 262.0f + 20.0f * temp; }
 
   // Structures (rare discoverable sites). Thread-safe, cached, deterministic.
   bool siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;
@@ -75,7 +75,7 @@ struct WorldGen {
   float forestMask(double x, double z) const;   // 0..1 local clustering of trees
   float moisture(double x, double z) const;     // 0..1
   float meadow(double x, double z) const;       // 0..1 flowery patches
-  Surface surface(double x, double z, vec3 n, float h, const float* w, float river) const;
+  Surface surface(double x, double z, vec3 n, float h, const float* w, float river, float ice = 0.0f) const;
   // per-biome grass look (tint multiplier, height scale, density)
   void grassParams(const float* w, vec3& tint, float& heightScale, float& density) const;
 
@@ -83,11 +83,11 @@ struct WorldGen {
 
  private:
   float domes(double x, double z, float cell, uint32_t salt, float fill, float& id) const;
+  // frozen lake basins (0..1), their centre, and a wider 0..1 shelter around them where the peaks fade out
+  float lakes(double x, double z, double& cx, double& cz, float& wide) const;
   float continentRaw(double x, double z) const;
   float seabed(double x, double z, double px, double pz, float d, float* reef) const;
-  float rangeHeight(double x, double z, double px, double pz, float R, float hills, float* trunkOut) const;
-  static float rangeLift(float belt) { return 0.42f * CONT_SCALE * smoothstepf(0.10f, 0.70f, belt); }
-  float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0003, pz * 0.0003, 3)); }
+  float ergMask(double px, double pz) const { return smoothstepf(-0.05f, 0.25f, nDune.fbm(px * 0.0009, pz * 0.0009, 3)); }
   bool rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const;  // before the spacing rule
   mutable std::mutex siteMutex;
   mutable std::unordered_map<uint64_t, std::pair<bool, StructureSite>> siteCache;

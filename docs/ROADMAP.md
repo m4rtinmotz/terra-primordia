@@ -61,23 +61,43 @@
 - Fixes: sea chunks vanishing from altitude (water AABB below the surface), snowy tree flicker (z-fighting snow
   shell, LOD mismatch), snowy trees only in the mountain snow zone, clean cursor/focus on Alt-Tab.
 
+### v4.0: a world of classic proportions, snowy highlands, more life
+Playtest of v3.3: biomes far too big, not enough life, wanted a real snow biome; visual bugs.
+- World generation rebuilt: continents ~4-8 km, biomes ~1-2 km (two-scale climate: broad zones broken into
+  biomes, neighbours stay related), each biome ~10-15 % of the land; macro elevation independent of the biomes
+  (coastal rise, regional uplands, rare highlands up to ~350 m). Mountain ranges removed.
+- New **snowy highlands** biome (BI_SNOW replaces BI_MOUNTAIN) above a snow line on the highlands (~6 % of the
+  land): craggy peaks, wind-scoured knobs, frozen lakes (flat terrain with a new ice material: cracks, clear and
+  frosted patches, glossy reflections), ice spires, snow-capped rocks, wind drifts, frosted shrubs, pressure-ridge
+  ice blocks on the lakes, snowy pines; sites: igloo camps and a mammoth caught in the ice; falling snow.
+- Every biome re-dressed: no terraces, escarpments or fine corrugations any more; mossy stumps (forest, taiga),
+  bleached skeletons (desert, savanna, tundra), cotton grass (tundra, marsh), dead snags in the swamps; fewer
+  lowland-only rivers; marshes only in the lowlands (no cliffs where they met uplands).
+- More life: woolly rhinoceroses, giant deer, foxes, butterflies; ~50 % more herds around the player and twice as
+  much small life close by; a mild start (plains or forest).
+- Fixes: holes in the terrain from the air when fast flight outran the streaming (far tiles now fill missing
+  chunks; far near plane fixed), sawtooth shadows on steep slopes (shadow casters use the main-pass LODs), split
+  screen when entering the water (the eye never sits within 16 cm of the waterline).
+- Dev tools: `--frozen`, new shots.sh views, `tools/worldstats.cpp` (biome shares).
+
 ## Where we are / next steps
-- v3.3.0 released (2026-11-22). `main` is clean; all WIP branches merged and deleted.
-- Not reproducible any more: the "bright blue strip from the abyssal floor" (6 views checked after the culling fix).
-- Ideas / known limits after v3.3:
-  - Rivers still flow at sea level only: they fade out where their valley rises (no upland rivers, no waterfalls).
-  - Distant mountain forests read lighter than they should once trees are no longer drawn (impostors would help).
-  - Very high plateaus can be large blank snowfields; cirques are only suggested by tarn basins.
-  - Steep cliffs show a sawtooth outline at a distance (coarse terrain LODs); a slope-aware LOD would help.
-  - Chunk generation ~11 ms/chunk; with fast flight (110 m/s) streaming may lag at the horizon on slow CPUs.
-  - Falling leaves / particles verified only briefly in headless shots; player feedback welcome.
+- v4.0.0 (2026-11-23): world rework from the v3.3 playtest (see above). `main` is clean, no WIP branch.
+- To watch in the next playtest: biome sizes and balance (tundra ~16 % is the largest share), snow biome feel
+  (peaks vs plateaus, density of snowy pines), new animals' proportions (fox legs, giant deer antlers),
+  butterflies (tiny, only by day), the far-tile fill while flying fast (coarse patches until chunks arrive).
+- Ideas / known limits after v4.0:
+  - Rivers flow at sea level only, in the lowlands; no upland streams or waterfalls yet.
+  - Frozen lakes are terrain (no liquid water at altitude except the highland tarns).
+  - The deep-sea shot view looks into open water (dark); seas are now smaller and mostly shelf.
+  - Far-tile levels still reach 48 km although relief is now low; could shrink for performance.
+  - Chunk generation ~11 ms/chunk; with fast flight (110 m/s) streaming lags at the horizon (now filled by far tiles).
 
 ## Next
 - [ ] Several mesh variants per animal type (mixed fish schools).
-- [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the mountains; wet ground.
-- [ ] Rivers that flow downhill from the mountains (today rivers follow the sea level), waterfalls, mountain streams.
+- [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the highlands; wet ground.
+- [ ] Rivers that flow downhill from the highlands (today rivers follow the sea level), waterfalls, mountain streams.
 - [ ] Shore waves and foam on sea beaches, underwater light shafts.
-- [ ] Biome-specific ambient sound for coasts (surf, gulls) and mountains (wind gusts, echoing calls).
+- [ ] Biome-specific ambient sound for coasts (surf, gulls) and the snowy highlands (wind gusts, creaking ice).
 - [ ] Impostors for distant forests on the horizon tiles.
 - [ ] Animals: grazing herd migrations, drinking at watering holes, birds landing, fish jumping.
 - [ ] Naturalist notebook (seen animals and landmarks).

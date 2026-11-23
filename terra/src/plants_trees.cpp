@@ -792,7 +792,7 @@ void buildBirch(MeshData& m, Rng& r, int detail) {
   }
 }
 
-// ================================================================ larch (mountains)
+// ================================================================ larch (snowy highlands, taiga)
 // Slender conical crown of soft, feathery light yellow-green sprays with drooping tips, reddish-brown trunk.
 void buildLarch(MeshData& m, Rng& r, int detail) {
   float H = r.range(14.5f, 17.5f);
@@ -917,7 +917,7 @@ void buildLarch(MeshData& m, Rng& r, int detail) {
   }
 }
 
-// ================================================================ stone pine / Pinus cembra (mountains)
+// ================================================================ stone pine / Pinus cembra (snowy highlands)
 // Twisted trunk, a few strong up-curving branches carrying flattened dark blue-green needle pads,
 // wind-shaped: the crown streams leeward, windward branches are short or dead.
 void buildStonePine(MeshData& m, Rng& r, int detail) {

@@ -3,17 +3,13 @@
 #include <cmath>
 
 namespace {
-// Lowland biome centres in (temperature, humidity) space, both in [-1, 1]. BI_MOUNTAIN is not placed by
-// climate: it comes from the mountain field (see biomeWeightsFrom).
-const float BIOME_T[BI_COUNT] = {0.00f, 0.05f, 0.72f, -0.50f, 0.60f, 0.25f, 0.80f, -0.85f, 0.0f};
-const float BIOME_H[BI_COUNT] = {-0.15f, 0.40f, 0.58f, 0.20f, -0.40f, 0.85f, -0.80f, -0.10f, 0.0f};
+// Lowland biome centres in (temperature, humidity) space, both in [-1, 1]. BI_SNOW is not placed by
+// climate: it comes from the macro elevation (see biomeWeightsFrom).
+const float BIOME_T[BI_COUNT] = {0.05f, 0.00f, 0.70f, -0.50f, 0.55f, 0.30f, 0.75f, -0.80f, 0.0f};
+const float BIOME_H[BI_COUNT] = {-0.20f, 0.40f, 0.50f, 0.20f, -0.35f, 0.75f, -0.65f, -0.15f, 0.0f};
+// strength of each climate kernel: evens out the share of the land each biome gets
+const float BIOME_K[BI_COUNT] = {1.0f, 1.25f, 0.9f, 1.0f, 1.0f, 1.5f, 0.8f, 0.45f, 0.0f};
 
-inline float terrace(float v, float step) {
-  float k = v / step;
-  float f = std::floor(k);
-  float t = smoothstepf(0.40f, 0.60f, k - f);
-  return (f + t) * step;
-}
 inline float fractd(double v) { return (float)(v - std::floor(v)); }
 inline float smooth01(float t) { t = clampf(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 }  // namespace
@@ -35,51 +31,44 @@ void WorldGen::init(uint32_t s) {
 
 // ------------------------------------------------------------------ large scale fields
 float WorldGen::continentRaw(double x, double z) const {
-  double wx = nWarp.fbm(x * 0.00006 - 3.1, z * 0.00006 + 8.3, 3) * 3000.0;
-  double wz = nWarp.fbm(x * 0.00006 + 21.7, z * 0.00006 - 4.4, 3) * 3000.0;
-  // ~25 km continents and seas, coastlines detailed by the higher octaves. Scaled so that near a coast the value
-  // changes per metre as fast as it always did: beaches, sea cliffs and the shelf keep their real sizes.
-  return (nCont.fbm((x + wx) * 0.000045, (z + wz) * 0.000045, 8) * 1.8f + 0.16f) * CONT_SCALE;
+  double wx = nWarp.fbm(x * 0.0002 - 3.1, z * 0.0002 + 8.3, 3) * 900.0;
+  double wz = nWarp.fbm(x * 0.0002 + 21.7, z * 0.0002 - 4.4, 3) * 900.0;
+  // continents and seas of ~4-8 km, coastlines detailed by the higher octaves
+  return nCont.fbm((x + wx) * 0.00016, (z + wz) * 0.00016, 7) * 1.8f + 0.16f;
 }
 
-float WorldGen::continent(double x, double z) const { return continentRaw(x, z) + rangeLift(rangeBelt(x, z)); }
-
-// Mountain ranges follow the zero line of a strongly warped, very low frequency field (~70 km), which draws
-// long sinuous belts. |f| / |grad f| estimates the distance to that line in metres, so a range keeps an even
-// width (20-30 km) wherever the field is steep or flat. A second field makes ranges come and go.
-float WorldGen::rangeBelt(double x, double z) const {
-  float pres = smoothstepf(-0.30f, 0.06f, nMount.noise(x * 0.0000095 - 21.0, z * 0.0000095 + 14.0));
-  if (pres <= 0.0f) return 0.0f;  // no range in this region (cheap early out)
-  double wx = nWarp.fbm(x * 0.00003 + 41.3, z * 0.00003 - 17.9, 2) * 9000.0;
-  double wz = nWarp.fbm(x * 0.00003 - 63.1, z * 0.00003 + 29.4, 2) * 9000.0;
-  const double F = 0.000014;
-  double qx = (x + wx) * F, qz = (z + wz) * F;
-  float f = nMount.fbm(qx, qz, 2);
-  const double E = 150.0;  // finite difference step (m)
-  float fx = nMount.fbm(qx + E * F, qz, 2), fz = nMount.fbm(qx, qz + E * F, 2);
-  float g2 = ((fx - f) * (fx - f) + (fz - f) * (fz - f)) / (float)(E * E);
-  float d = std::fabs(f) / std::sqrt(std::max(g2, 1e-14f));  // metres to the range axis (approx.)
-  float var = nMount.noise(x * 0.00003 + 9.0, z * 0.00003 - 3.0);
-  float halfW = 10000.0f + 5000.0f * smoothstepf(-0.35f, 0.35f, var);  // 10 .. 15 km half width
-  return smooth01(1.0f - d / halfW) * pres;
-}
+float WorldGen::continent(double x, double z) const { return continentRaw(x, z); }
 
 Macro WorldGen::macro(double x, double z) const {
   Macro m;
-  float belt = rangeBelt(x, z);
-  m.cont = continentRaw(x, z) + rangeLift(belt);
-  // climate regions ~10 km across: a biome takes tens of minutes to cross on foot
-  double wx = nWarp.fbm(x * 0.00013 + 11.0, z * 0.00013 - 7.0, 3) * 1700.0;
-  double wz = nWarp.fbm(x * 0.00013 - 31.0, z * 0.00013 + 5.0, 3) * 1700.0;
-  float t = clampf(nTemp.fbm((x + wx) * 0.0001, (z + wz) * 0.0001, 4) * 3.4f, -1.0f, 1.0f);
-  float h = clampf(nHumid.fbm((x - wz) * 0.0001, (z + wx) * 0.0001, 4) * 3.4f, -1.0f, 1.0f);
-  // ranges sink into the sea over several km at the coasts (they may still reach it as high headlands)
-  float raw = belt * smoothstepf(0.05f, 1.6f, m.cont);
-  m.mountRaw = raw;
-  m.mount = smoothstepf(0.15f, 0.75f, raw);
-  m.massif = smoothstepf(0.30f, 0.90f, raw);
-  m.temp = clampf(t - m.mount * 0.40f, -1.0f, 1.0f);  // mountains are cold
-  m.humid = h;
+  m.cont = continentRaw(x, z);
+  // ---- elevation: the land rises gently from the coast over ~2 km, rolls over regional uplands (~4 km) and,
+  // here and there, climbs to rare highlands (broad massifs and plateaus ~1.5-3 km across, ~200-250 m high)
+  double ex = nWarp.fbm(x * 0.0004 + 5.3, z * 0.0004 - 2.9, 2) * 500.0;
+  double ez = nWarp.fbm(x * 0.0004 - 13.7, z * 0.0004 + 7.1, 2) * 500.0;
+  float hinter = smoothstepf(0.02f, 0.75f, m.cont);
+  float reg = smooth01(nBase.fbm((x + ex) * 0.00022 - 17.0, (z + ez) * 0.00022 + 23.0, 3) * 1.4f + 0.5f);
+  float hf = nPlateau.fbm((x + ex) * 0.00024 + 3.3, (z + ez) * 0.00024 - 8.8, 3);
+  float hl = smoothstepf(-0.02f, 0.28f, hf);
+  m.high = hl;
+  m.elev = hinter * (6.0f + 42.0f * reg + 225.0f * hl * smoothstepf(0.10f, 0.45f, m.cont));
+  // ---- climate: broad climate zones (~10 km) broken into biomes of ~1-2 km. Neighbouring biomes stay
+  // climatically related (no jungle next to the tundra).
+  double wx = nWarp.fbm(x * 0.0008 + 11.0, z * 0.0008 - 7.0, 3) * 280.0;
+  double wz = nWarp.fbm(x * 0.0008 - 31.0, z * 0.0008 + 5.0, 3) * 280.0;
+  float tL = nTemp.fbm((x + wx) * 0.00009, (z + wz) * 0.00009, 3) * 2.6f;
+  float tM = nTemp.fbm((x + wx) * 0.00065 + 41.0, (z + wz) * 0.00065 - 13.0, 3) * 1.5f;
+  float hL = nHumid.fbm((x - wz) * 0.00011, (z + wx) * 0.00011, 3) * 1.8f;
+  float hM = nHumid.fbm((x - wz) * 0.0007 - 23.0, (z + wx) * 0.0007 + 57.0, 3) * 2.2f;
+  // spread the values (noise sums crowd around 0): every climate, so every biome, gets a fair share
+  auto spread = [](float v) { v = clampf(v * 1.05f, -1.0f, 1.0f); return v * (1.5f - 0.5f * v * v); };
+  m.temp0 = spread(tL + tM);
+  m.humid = spread(hL + hM);
+  m.temp = clampf(m.temp0 - m.elev * 0.0018f, -1.0f, 1.0f);  // highlands are cold
+  // ---- snowy highlands: above a snow line that depends on the climate, with a ragged edge
+  float edge = nSnow.fbm(x * 0.0035, z * 0.0035, 3) * 14.0f;
+  float sl = snowLine(m.temp0);
+  m.snow = smoothstepf(sl - 14.0f, sl + 16.0f, m.elev + edge);
   return m;
 }
 
@@ -91,21 +80,36 @@ void WorldGen::climate(double x, double z, float& t, float& h) const {
 
 void WorldGen::biomeWeightsFrom(const Macro& m, float* w) const {
   float sum = 0;
+  float low = 1.0f - smoothstepf(14.0f, 32.0f, m.elev);  // wetlands only in the lowlands
   for (int b = 0; b < BI_COUNT; b++) {
-    if (b == BI_MOUNTAIN) { w[b] = 0; continue; }
+    if (b == BI_SNOW) { w[b] = 0; continue; }
     float dt = m.temp - BIOME_T[b], dh = m.humid - BIOME_H[b];
     float d2 = dt * dt + dh * dh;
     float k = 1.0f - d2 / 0.30f;
     k = k > 0 ? k : 0;
-    k = k * k * k;  // wide pure areas, transitions spread over a few hundred metres
+    k = k * k * k * BIOME_K[b];  // wide pure areas, transitions spread over ~100-200 m
     // tiny inverse-distance term: keeps weights continuous where no kernel reaches (no hard switch)
     k += 1e-6f / (d2 * d2 + 1e-4f);
     w[b] = k;
     sum += k;
   }
-  float wm = smoothstepf(0.34f, 0.62f, m.mountRaw);  // alpine core; foothills keep their lowland biome
-  for (int b = 0; b < BI_COUNT; b++) w[b] = (sum > 1e-12f ? w[b] / sum : 1.0f / (BI_COUNT - 1)) * (1.0f - wm);
-  w[BI_MOUNTAIN] = wm;
+  for (int b = 0; b < BI_COUNT; b++) w[b] = sum > 1e-12f ? w[b] / sum : 1.0f / (BI_COUNT - 1);
+  // wetlands lie flat at the water level, so they only exist in the lowlands: above, their share goes to the
+  // neighbouring biomes (after the normalisation, or it would come back)
+  float moved = w[BI_MARSH] * (1.0f - low);
+  if (moved > 0.0f) {
+    w[BI_MARSH] -= moved;
+    float rest = 1.0f - w[BI_MARSH] - moved;
+    if (rest > 1e-4f) {
+      for (int b = 0; b < BI_COUNT; b++)
+        if (b != BI_MARSH && b != BI_SNOW) w[b] += moved * w[b] / rest;
+    } else {
+      w[BI_FOREST] += moved;
+    }
+  }
+  float ws = m.snow;
+  for (int b = 0; b < BI_COUNT; b++) w[b] *= 1.0f - ws;
+  w[BI_SNOW] = ws;
 }
 
 void WorldGen::biomeWeights(double x, double z, float* w) const { biomeWeightsFrom(macro(x, z), w); }
@@ -134,232 +138,195 @@ float WorldGen::domes(double x, double z, float cell, uint32_t salt, float fill,
   return best;
 }
 
-// ------------------------------------------------------------------ relief
-namespace {
-// Shared relief layers, amplitude and style per biome (blended by biome weight, so transitions stay smooth).
-//                                PLAINS FOREST JUNGLE TAIGA SAVANNA MARSH DESERT TUNDRA MOUNTAIN
-const float REL_REG[BI_COUNT] = {90.0f, 170.0f, 110.0f, 190.0f, 210.0f, 0.0f, 180.0f, 55.0f, 150.0f};  // 15-40 km uplands
-const float REL_BIG[BI_COUNT] = {45.0f, 62.0f, 50.0f, 70.0f, 40.0f, 0.0f, 45.0f, 24.0f, 40.0f};   // 3-7 km rises, basins
-const float REL_MID[BI_COUNT] = {12.0f, 26.0f, 10.0f, 22.0f, 6.0f, 0.0f, 8.0f, 6.0f, 16.0f};      // 300-1200 m hills
-const float REL_RDG[BI_COUNT] = {0.0f, 0.55f, 0.0f, 0.8f, 0.0f, 0.0f, 0.0f, 0.0f, 0.6f};         // mid hills -> ridges
-const float REL_ESC[BI_COUNT] = {8.0f, 18.0f, 0.0f, 24.0f, 0.0f, 0.0f, 0.0f, 6.0f, 0.0f};        // escarpments, uplands
-const float REL_TER[BI_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f, 0.7f, 0.0f, 0.8f, 0.0f, 0.0f};          // stepped uplands
-}  // namespace
+// Frozen lake basins of the snowy highlands: irregular round basins (~40-110 m) on a 260 m lattice.
+// Returns 0 outside, rising to 1 in the middle of a lake, and the lake centre (its ice level is taken there,
+// so the ice is perfectly flat).
+float WorldGen::lakes(double x, double z, double& cx, double& cz, float& wide) const {
+  const double cell = 260.0;
+  double fx = x / cell, fz = z / cell;
+  int64_t ix = (int64_t)std::floor(fx), iz = (int64_t)std::floor(fz);
+  float best = 0;
+  wide = 0;
+  cx = x; cz = z;
+  for (int dz = -1; dz <= 1; dz++)
+    for (int dx = -1; dx <= 1; dx++) {
+      uint32_t hs = hash3u((int32_t)(ix + dx), (int32_t)(iz + dz), seed * 0x7F4Au + 911u);
+      Rng r(hs);
+      if (r.uniform() > 0.55f) continue;
+      double px = ((double)(ix + dx) + 0.25 + 0.5 * r.uniform()) * cell;
+      double pz = ((double)(iz + dz) + 0.25 + 0.5 * r.uniform()) * cell;
+      float rad = r.range(22.0f, 58.0f);
+      float ddx = (float)(x - px), ddz = (float)(z - pz);
+      // lobed outline: the radius wobbles with the direction (cheap, no trig)
+      float d = std::sqrt(ddx * ddx + ddz * ddz);
+      float wob = 1.0f + 0.22f * nPatch.noise(x * 0.025 + (double)(hs & 255), z * 0.025);
+      float tw = d / (rad * wob * 3.4f);  // wide shelter: the peaks keep away from the lake
+      if (tw < 1.0f) wide = std::max(wide, 1.0f - tw * tw);
+      float t = d / (rad * wob * 1.9f);  // 1.9: the basin rim reaches out beyond the ice
+      if (t >= 1.0f) continue;
+      float v = 1.0f - t * t;
+      if (v > best) { best = v; cx = px; cz = pz; }
+    }
+  return best;
+}
 
+// ------------------------------------------------------------------ relief
 // Relief, from the largest scale down:
-//  - regional elevation (15-40 km): coastal lowlands, inland uplands and high plateaus (up to ~250 m), basins;
-//  - per-biome landforms: rolling plains, forest hills, jungle tower karst, taiga ridges, savanna tablelands and
-//    canyons, desert draa dunes and mesas, wetlands at the water level, tundra kettle lakes;
-//  - mountain ranges (20-30 km wide belts): broad uplift to high valleys at ~550-850 m, 9 km massifs and 3 km
-//    ridges rising to ~1.8-2.7 km summits, long glacial trunk valleys, passes, high plateaus;
-//  - rivers in open valleys, carved down to the water level.
-float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut) const {
+//  - macro elevation (see macro): coastal plains, regional uplands (~40 m), rare highlands (~200-250 m);
+//  - per-biome landforms of tens of metres: gently rolling plains, rounded forest hills, jungle tower karst,
+//    taiga ridges, savanna plains with low buttes, desert dunes and mesas, wetlands at the water level, tundra
+//    kettle lakes, and on the highlands above the snow line: craggy snowy peaks and frozen lakes;
+//  - rivers in open valleys through the lowlands, carved down to the water level.
+float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut, float* iceOut) const {
   Macro M = macro(x, z);
   float wl[BI_COUNT];
   const float* w = wIn;
   if (!w) { biomeWeightsFrom(M, wl); w = wl; }
 
-  double wx = nWarp.fbm(x * 0.0009, z * 0.0009, 3) * 250.0;
-  double wz = nWarp.fbm(x * 0.0009 + 31.7, z * 0.0009 - 12.3, 3) * 250.0;
+  // gentle domain warp: bends the landforms without stretching them into parallel ridges
+  double wx = nWarp.fbm(x * 0.0016, z * 0.0016, 2) * 70.0;
+  double wz = nWarp.fbm(x * 0.0016 + 31.7, z * 0.0016 - 12.3, 2) * 70.0;
   double px = x + wx, pz = z + wz;
 
-  float rolling = nBase.fbm(px * 0.0009, pz * 0.0009, 4);
-  float hills = nHill.fbm(px * 0.0030, pz * 0.0030, 5);
-  float hillMask = smoothstepf(-0.25f, 0.35f, nHillMask.fbm(px * 0.0007, pz * 0.0007, 3));
-  float detail = nDetail.fbm(x * 0.03, z * 0.03, 3);
+  float rolling = nBase.fbm(px * 0.0021, pz * 0.0021, 3);              // ~500 m swells
+  float hills = nHill.fbm(px * 0.0055, pz * 0.0055, 3);                // ~180 m hills (no fine ripples)
+  float hillMask = smoothstepf(-0.25f, 0.35f, nHillMask.fbm(px * 0.0011, pz * 0.0011, 2));
+  float detail = nDetail.fbm(x * 0.03, z * 0.03, 2);
   const float cont = M.cont;
 
   // ---- coastal profile: sea floor, shallows, beach, low coastal plain (continuous, flat at the shoreline)
   float base;
   if (cont < 0) {
-    base = seabed(x, z, px, pz, -cont * 0.6f, nullptr);  // wider shelves than the coast scale alone gives
+    base = seabed(x, z, px, pz, -cont * 0.9f, nullptr);
   } else {
     base = WATER_LEVEL - 1.5f + 3.5f * smoothstepf(0.0f, 0.07f, cont);
   }
-  base += detail * 0.4f;
+  base += detail * 0.3f;
   // rocky coasts: cliffs rise straight from the sea where the coast field says so (never in wetlands)
   float cliffK = smoothstepf(0.10f, 0.32f, nCoast.fbm(x * 0.0011, z * 0.0011, 3)) * (1.0f - w[BI_MARSH]);
-  float cliffH = 12.0f + 14.0f * smoothstepf(-0.3f, 0.4f, nCoast.fbm(x * 0.004 + 5.3, z * 0.004, 2));
+  float cliffH = 8.0f + 10.0f * smoothstepf(-0.3f, 0.4f, nCoast.fbm(x * 0.004 + 5.3, z * 0.004, 2));
   base += cliffK * cliffH * smoothstepf(0.006f, 0.022f, cont);
   const float inland = smoothstepf(0.03f, 0.20f, cont);
-  const float hinter = smoothstepf(0.10f, 2.2f, cont);  // the hinterland rises over ~5-8 km from the coast
   const float wet = 1.0f - smoothstepf(0.15f, 0.70f, w[BI_MARSH]);  // wetlands stay flat at the water level
 
-  // ---- shared large and medium scale relief (amplitude and style per biome)
-  float aReg = 0, aBig = 0, aMid = 0, kRdg = 0, aEsc = 0, kTer = 0;
-  for (int b = 0; b < BI_COUNT; b++) {
-    aReg += REL_REG[b] * w[b]; aBig += REL_BIG[b] * w[b]; aMid += REL_MID[b] * w[b]; kRdg += REL_RDG[b] * w[b];
-    aEsc += REL_ESC[b] * w[b]; kTer += REL_TER[b] * w[b];
-  }
-  float ridge = (kRdg > 0.002f || w[BI_CONIFER] > 0.002f) ? nRidge.ridged(px * 0.0007, pz * 0.0007, 5) : 0.0f;
-  float shared = 0;
-  if (aBig + aMid + aEsc + aReg > 0.01f) {
-    // regional uplands and plateaus (tens of km): the land is not one average height above the sea.
-    // Dry lands step up in broad tiers (tablelands); elsewhere the uplands roll.
-    float reg = nBase.fbm(px * 0.000045 - 17.0, pz * 0.000045 + 23.0, 3);
-    float rs = smooth01(reg * 1.5f + 0.45f);
-    if (kTer > 0.002f) rs = lerpf(rs, terrace(rs * 4.0f, 1.0f) / 4.0f, kTer * 0.8f);
-    // broad rises, uplands and basins (3-7 km)
-    float big = nBase.fbm(px * 0.00017 + 7.7, pz * 0.00017 - 3.3, 3);
-    float bs = smooth01(big * 1.3f + 0.5f) * 1.15f - 0.15f;  // -0.15 (basins, sometimes lakes) .. 1
-    if (kTer > 0.002f) bs = lerpf(bs, terrace(bs * 6.0f, 1.0f) / 6.0f, kTer);  // stepped uplands in the dry lands
-    // hills and hollows (300-1200 m), sharpened into ridges in forests, taiga and mountains
-    float mid = nHill.fbm(px * 0.0013 - 5.1, pz * 0.0013 + 8.9, 3) * 1.8f;
-    mid = lerpf(mid, ridge * 2.0f - 0.6f, kRdg);
-    // escarpments: flat-topped uplands with steep scarps
-    float esc = 0;
-    if (aEsc > 0.01f) esc = smoothstepf(0.02f, 0.14f, nPlateau.fbm(px * 0.0005 + 3.3, pz * 0.0005 - 8.8, 3));
-    shared = (aBig * bs + aMid * mid + aEsc * esc) * wet;
-    shared += aReg * rs * hinter * wet;
-  }
-
-  // ---- per-biome relief (absolute heights, blended by biome weight)
+  // ---- per-biome landforms (heights above the macro elevation, blended by biome weight)
   float h = 0;
+  float iceK = 0;
   for (int b = 0; b < BI_COUNT; b++) {
     if (w[b] < 0.002f) continue;
     float ha;
     switch (b) {
       case BI_PLAINS:  // wide, gently rolling, very open
-        ha = base + inland * (3.0f + rolling * 10.0f + hills * (2.0f + 4.0f * hillMask) + shared);
+        ha = base + inland * (2.0f + rolling * 7.0f + hills * (1.5f + 3.0f * hillMask) + M.elev);
         break;
       case BI_FOREST:  // rounded hills and valleys
-        ha = base + inland * (8.0f + rolling * 16.0f + hills * (10.0f + 14.0f * hillMask) + shared);
+        ha = base + inland * (6.0f + rolling * 13.0f + hills * (7.0f + 10.0f * hillMask) + M.elev);
         break;
-      case BI_JUNGLE: {  // tower karst: big steep-sided haystack hills (60-130 m) over rolling ground
+      case BI_JUNGLE: {  // tower karst: steep-sided haystack hills (25-50 m) over rolling ground
         float id;
-        float d1 = domes(px, pz, 230.0f, 101u, 0.80f, id);
-        float d2 = domes(px + 31.0, pz - 17.0, 120.0f, 202u, 0.55f, id);
-        ha = base + inland * (4.0f + std::max(d1 * (70.0f + 60.0f * hillMask), d2 * 38.0f) + hills * 6.0f + rolling * 6.0f + shared);
+        float d1 = domes(px, pz, 150.0f, 101u, 0.75f, id);
+        float d2 = domes(px + 31.0, pz - 17.0, 80.0f, 202u, 0.50f, id);
+        ha = base + inland * (3.0f + std::max(d1 * (26.0f + 24.0f * hillMask), d2 * 14.0f) + hills * 3.0f + rolling * 5.0f + M.elev);
         break;
       }
-      case BI_CONIFER:  // rugged taiga foothills
-        ha = base + inland * (10.0f + ridge * ridge * 110.0f + hills * 14.0f + rolling * 12.0f + shared);
+      case BI_CONIFER: {  // taiga: low rugged ridges and boggy hollows
+        float ridge = nRidge.ridged(px * 0.0016, pz * 0.0016, 3);
+        ha = base + inland * (6.0f + ridge * ridge * 38.0f + hills * 6.0f + rolling * 7.0f + M.elev);
         break;
-      case BI_SAVANNA: {  // tablelands with cliff edges, cut by dry canyons
-        float pl = nPlateau.fbm(px * 0.0009, pz * 0.0009, 4);
-        float tier1 = smoothstepf(0.08f, 0.17f, pl), tier2 = smoothstepf(0.30f, 0.38f, pl);
-        float top = 3.0f + rolling * 5.0f + hills * 2.0f + tier1 * (32.0f + 16.0f * hillMask) + tier2 * 24.0f;
-        float cn = std::fabs(nCanyon.fbm(px * 0.0008, pz * 0.0008, 3));
-        float canyon = 1.0f - smoothstepf(0.010f, 0.030f, cn);
-        top -= canyon * (14.0f + tier1 * 30.0f + tier2 * 14.0f);
-        ha = base + inland * (top + shared);
-        if (canyon > 0 && base > WATER_LEVEL + 1.4f) ha = std::max(ha, WATER_LEVEL + 1.6f);  // dry canyon floors
+      }
+      case BI_SAVANNA: {  // open plains with scattered low buttes
+        float pl = nPlateau.fbm(px * 0.0024 + 41.0, pz * 0.0024 - 7.0, 3);
+        float butte = smoothstepf(0.30f, 0.42f, pl);
+        ha = base + inland * (2.5f + rolling * 5.0f + hills * 2.0f + butte * (10.0f + 8.0f * hillMask) + M.elev);
         break;
       }
       case BI_MARSH: {  // flat wetland at water level: pools and humps
-        float marsh = WATER_LEVEL - 0.35f + hills * 2.6f + detail * 0.7f + rolling * 1.0f;
+        float marsh = WATER_LEVEL - 0.35f + hills * 1.6f + detail * 0.5f + rolling * 0.8f;
         ha = lerpf(base, marsh, smoothstepf(0.0f, 0.05f, cont));
         break;
       }
-      case BI_DESERT: {  // sand seas of big draa dunes, and rock deserts with mesas and buttes
+      case BI_DESERT: {  // sand seas of big dunes, and rock deserts with mesas and buttes
         float erg = ergMask(px, pz);
-        // draa: long dune ridges ~400 m apart, 20-60 m tall (gentle windward side, steep slip face) ...
-        double u = (x * duneDirX + z * duneDirZ + wx * 0.8) / 380.0;
-        double v = (-x * duneDirZ + z * duneDirX) / 600.0;
+        // dune ridges ~200 m apart, 8-22 m tall (gentle windward side, steep slip face) ...
+        double u = (x * duneDirX + z * duneDirZ + wx * 0.8) / 190.0;
+        double v = (-x * duneDirZ + z * duneDirX) / 320.0;
         float f = fractd(u + nDune.fbm(v * 0.9, u * 0.15, 2) * 0.6);
         float prof = f < 0.72f ? smooth01(f / 0.72f) : smooth01((1.0f - f) / 0.28f);
-        float amp = 18.0f + 42.0f * smoothstepf(-0.4f, 0.5f, nDune.fbm(x * 0.0012 + 9.1, z * 0.0012, 2));
-        // ... with smaller dunes (~70 m) riding on them
-        double u2 = (x * duneDirX + z * duneDirZ) / 72.0, v2 = (-x * duneDirZ + z * duneDirX) / 110.0;
+        float amp = 8.0f + 14.0f * smoothstepf(-0.4f, 0.5f, nDune.fbm(x * 0.002 + 9.1, z * 0.002, 2));
+        // ... with small dunes (~40 m) riding on them
+        double u2 = (x * duneDirX + z * duneDirZ) / 42.0, v2 = (-x * duneDirZ + z * duneDirX) / 70.0;
         float f2 = fractd(u2 + nDune.fbm(v2, u2 * 0.2, 2) * 0.5);
         float prof2 = f2 < 0.7f ? smooth01(f2 / 0.7f) : smooth01((1.0f - f2) / 0.3f);
-        float dunes = 4.0f + prof * amp + prof2 * (2.5f + 3.5f * prof) + rolling * 6.0f;
-        // rock desert: flat sand and gravel plains with tall flat-topped buttes and mesas (60-130 m)
-        float bm = nPlateau.fbm(px * 0.0011 + 17.0, pz * 0.0011 - 9.0, 4);
-        float butte = smoothstepf(0.195f, 0.25f, bm), cap = smoothstepf(0.325f, 0.36f, bm);
-        float rockPlain = 4.0f + rolling * 8.0f + hills * 2.0f + butte * (60.0f + 40.0f * hillMask) + cap * 32.0f;
-        rockPlain = terrace(rockPlain + detail * 0.6f, 8.0f) * 0.35f + rockPlain * 0.65f;  // ledges on the walls
-        // dry basins stay above the water level (pans, not lakes)
-        ha = base + inland * (lerpf(rockPlain, dunes, erg) + std::max(shared, -2.0f));
+        float dunes = 3.0f + prof * amp + prof2 * (1.2f + 2.0f * prof) + rolling * 4.0f;
+        // rock desert: flat gravel plains with flat-topped buttes and mesas (18-38 m)
+        float bm = nPlateau.fbm(px * 0.0022 + 17.0, pz * 0.0022 - 9.0, 3);
+        float butte = smoothstepf(0.22f, 0.29f, bm), cap = smoothstepf(0.36f, 0.40f, bm);
+        float rockPlain = 3.0f + rolling * 5.0f + hills * 1.5f + butte * (18.0f + 12.0f * hillMask) + cap * 8.0f;
+        ha = base + inland * (lerpf(rockPlain, dunes, erg) + M.elev);
         break;
       }
       case BI_TUNDRA: {  // low cold plains dotted with kettle lakes
-        ha = base + inland * (3.0f + rolling * 6.0f + hills * 3.0f + shared);
+        ha = base + inland * (2.0f + rolling * 4.0f + hills * 2.0f + M.elev);
         float id;
-        float pit = domes(px - 77.0, pz + 51.0, 260.0f, 303u, 0.35f, id);
+        float pit = domes(px - 77.0, pz + 51.0, 150.0f, 303u, 0.35f, id);
         // kettle lakes only where the plain lies close to the water (no pits sunk into uplands)
-        float low = 1.0f - smoothstepf(WATER_LEVEL + 6.0f, WATER_LEVEL + 22.0f, ha);
-        ha = lerpf(ha, WATER_LEVEL - 1.4f + detail * 0.3f, smoothstepf(0.05f, 0.45f, pit) * inland * low);
+        float low = 1.0f - smoothstepf(WATER_LEVEL + 5.0f, WATER_LEVEL + 16.0f, ha);
+        ha = lerpf(ha, WATER_LEVEL - 1.2f + detail * 0.3f, smoothstepf(0.05f, 0.45f, pit) * inland * low);
         break;
       }
-      default:  // BI_MOUNTAIN: alpine meadows; the range relief itself is added below for every biome
-        ha = base + inland * (10.0f + rolling * 14.0f + hills * 8.0f + shared);
+      default: {  // BI_SNOW: snowy highlands: craggy peaks and knolls over the plateau, frozen lakes in hollows
+        float r1 = nRidge.ridged(px * 0.0019 + 71.0, pz * 0.0019 - 33.0, 3);
+        float r2 = nMount.ridged(px * 0.0050 - 12.0, pz * 0.0050 + 45.0, 2);
+        float massif = smoothstepf(-0.15f, 0.45f, nMount.fbm(px * 0.0011 + 9.0, pz * 0.0011 - 3.0, 2));
+        float t1 = clampf((r1 - 0.22f) * 1.6f, 0.0f, 1.0f);
+        float peaks = t1 * t1 * (3.0f - 2.0f * t1) * (35.0f + 75.0f * massif) + r2 * r2 * 14.0f * (0.3f + 0.7f * massif);
+        float knolls = 4.0f + hills * 5.0f + rolling * 6.0f;
+        // frozen lakes: basins on the gentle ground between the peaks, the ice perfectly flat
+        double lx, lz;
+        float wide;
+        float lk = lakes(px, pz, lx, lz, wide) * (1.0f - massif * 0.8f);
+        float terrain = knolls + peaks * (1.0f - smoothstepf(0.0f, 0.75f, wide * (1.0f - massif * 0.8f)));
+        ha = base + inland * (terrain + M.elev);
+        if (lk > 0.0f) {
+          Macro mc = macro(lx, lz);
+          float iceY = base + inland * (mc.elev + 0.5f);
+          float k = smoothstepf(0.75f, 0.95f, M.snow);           // only well inside the snowy highlands
+          ha = lerpf(ha, iceY, smoothstepf(0.10f, 0.42f, lk) * k);  // flat from lk = 0.42 inwards
+          iceK = std::max(iceK, smoothstepf(0.42f, 0.47f, lk) * k * w[b]);
+        }
         break;
+      }
     }
     h += w[b] * ha;
   }
+  (void)wet;
 
-  // ---- mountain ranges. Added whatever the biome, so foothills rise through the neighbouring lowlands.
-  const float R = M.mountRaw;
-  float trunk = 0.0f;
-  if (R > 0.0005f) {
-    h += rangeHeight(x, z, px, pz, R, hills, &trunk) * inland * (1.0f - w[BI_MARSH]);
-  }
-
-  // ---- rivers: zero-crossings of a warped low-frequency noise carve valleys down to the water level.
-  // Valleys widen where the land around is high, so rivers run in open valleys rather than slot gorges.
-  // Towards a mountain range a river narrows down to its source (full depth, shrinking width), so its bed
-  // never rises above the water: no dry or climbing river beds. Deserts keep shallow dry wadis.
-  double rx = x + wx * 1.4, rz = z + wz * 1.4;
-  float rv = std::fabs(nRiver.fbm(rx * 0.00035, rz * 0.00035, 3)) * 1.6f;
-  float strength = (1.0f - 0.75f * w[BI_DESERT]) * smoothstepf(0.04f, 0.12f, cont);
-  float span = 1.0f - smoothstepf(0.06f, 0.24f, R);
-  float floorH = WATER_LEVEL + 1.2f + hills * 1.5f;
-  float relief = clampf(h - floorH, 0.0f, 420.0f);
+  // ---- rivers: zero-crossings of a warped low-frequency noise carve valleys down to the water level, in
+  // the lowlands only (they fade out to their source as the land climbs to the uplands and highlands).
+  // Deserts keep shallow dry wadis.
+  double rx = x + wx * 2.0, rz = z + wz * 2.0;
+  float rv = std::fabs(nRiver.fbm(rx * 0.00036, rz * 0.00036, 3)) * 1.6f;
+  float strength = (1.0f - 0.75f * w[BI_DESERT]) * smoothstepf(0.04f, 0.12f, cont) * (1.0f - w[BI_SNOW]);
+  float span = 1.0f - smoothstepf(35.0f, 90.0f, M.elev);
+  float floorH = WATER_LEVEL + 1.2f + hills * 0.8f;
+  float relief = clampf(h - floorH, 0.0f, 120.0f);
   float valley = 0, channel = 0;
   if (span > 0.002f && strength > 0.0f) {
-    valley = (1.0f - smoothstepf(0.0f, (0.13f + relief * 0.0016f) * (0.35f + 0.65f * span), rv)) * strength *
+    valley = (1.0f - smoothstepf(0.0f, (0.10f + relief * 0.004f) * (0.35f + 0.65f * span), rv)) * strength *
              smoothstepf(0.0f, 0.25f, span);
-    channel = (1.0f - smoothstepf(0.010f * span, 0.032f * span, rv)) * strength;
+    channel = (1.0f - smoothstepf(0.012f * span, 0.036f * span, rv)) * strength;
   }
   if (h > floorH) {
     float vv = valley * valley;
     h = lerpf(h, floorH + (h - floorH) * 0.07f, vv);
   }
-  // the channel only cuts where the valley floor is already close to the water: where the floor rises (uplands,
-  // foothills) the river thins out to its source instead of sawing a slot canyon down to the water level
-  channel *= 1.0f - smoothstepf(WATER_LEVEL + 8.0f, WATER_LEVEL + 30.0f, h);
-  if (h > WATER_LEVEL - 2.6f) h = lerpf(h, WATER_LEVEL - 2.6f + detail * 0.4f, channel);
+  // the channel only cuts where the valley floor is already close to the water: where the floor rises the
+  // river thins out to its source instead of sawing a slot canyon down to the water level
+  channel *= 1.0f - smoothstepf(WATER_LEVEL + 6.0f, WATER_LEVEL + 20.0f, h);
+  if (h > WATER_LEVEL - 2.4f) h = lerpf(h, WATER_LEVEL - 2.4f + detail * 0.4f, channel);
   if (riverOut) *riverOut = std::max(channel, valley * 0.5f);
+  if (iceOut) *iceOut = iceK * (1.0f - valley);
   return std::min(h, WORLD_MAX_H);
-}
-
-// Mountain range relief above the lowland (m). R: range field (0 outside .. 1 on the axis). trunkOut: 0..1 in
-// the floor of a glacial trunk valley.
-float WorldGen::rangeHeight(double x, double z, double px, double pz, float R, float hills, float* trunkOut) const {
-  // broad uplift: foothills on the outer belt, high valley floors (~550-850 m) in the core. It rises over
-  // 6-10 km, so the approach to a range is a long climb, not a wall.
-  float up = 820.0f * R;
-  float env = smoothstepf(0.20f, 0.75f, R);  // where the high relief grows
-  // massifs (~9 km) and ridges (~3 km): ridged noise gives sharp crests; t^2 (2 - t) keeps the valley floors
-  // broad and U-shaped while the crests stay sharp. Ridges run everywhere in the core, so there are slopes
-  // to climb all around, not flat high plains between isolated blocks.
-  float m1 = nRidge.ridged(px * 0.00011 + 71.0, pz * 0.00011 - 33.0, 3);
-  float t1 = clampf((m1 - 0.10f) * 1.2f, 0.0f, 1.0f);
-  float massif = t1 * t1 * (2.0f - t1);
-  float m2 = nMount.ridged(px * 0.00036 - 12.0, pz * 0.00036 + 45.0, 3);
-  float t2 = clampf((m2 - 0.12f) * 1.2f, 0.0f, 1.0f);
-  float ridges = t2 * t2 * (2.0f - t2);
-  float m3 = nMount.ridged(px * 0.0011 + 5.0, pz * 0.0011 - 9.0, 2);    // spurs and gullies (~900 m)
-  float crag = nDetail.ridged(px * 0.0045 + 5.0, pz * 0.0045 - 7.0, 2);  // rocky crests
-  // high plateaus: in places the core is a broad, rolling plateau with lower summits on top
-  float plat = smoothstepf(0.32f, 0.55f, nPlateau.fbm(x * 0.00004 + 3.3, z * 0.00004 - 8.8, 2)) * env;
-  // passes: the crest line dips in places
-  float pass = smoothstepf(-0.35f, 0.30f, nMount.fbm(x * 0.0001 + 3.0, z * 0.0001 + 8.0, 2));
-  // long glacial trunk valleys wind through the range: flat floors ~0.5-1 km wide between km-long flanks,
-  // walkable ways into the heart of the range
-  float tv = std::fabs(nCanyon.fbm(px * 0.00005 - 61.0, pz * 0.00005 + 27.0, 2));
-  float trunk = 1.0f - smoothstepf(0.010f, 0.12f, tv);
-  trunk = trunk * trunk * (3.0f - 2.0f * trunk) * env;
-  if (trunkOut) *trunkOut = trunk;
-  float relief = env * (0.45f + 0.55f * pass) * (1.0f - 0.92f * trunk);
-  // horns: the tops of the massifs sharpen into peaks; crags and gullies roughen the high faces
-  float horns = t1 * t1 * t1 * t2;
-  float high = relief * (1050.0f * massif * (1.0f - 0.55f * plat) + 380.0f * horns * (1.0f - plat) +
-                         480.0f * ridges * (0.55f + 0.45f * massif) + 190.0f * m3 * (0.4f + 0.6f * massif) +
-                         90.0f * crag * crag * massif * (0.3f + 0.7f * t2));
-  float foot = smooth01(R * 2.4f) * (1.0f - env) * (25.0f + 70.0f * m3);  // rolling foothills on the outer belt
-  return up * (1.0f - 0.25f * trunk) + plat * 420.0f * (1.0f - trunk) + high + foot + hills * 15.0f * env;
 }
 
 // ------------------------------------------------------------------ sea floor
@@ -426,6 +393,11 @@ TerrainQuery WorldGen::query() const {
   q.ctx = (void*)this;
   q.height = [](void* c, double x, double z) { return ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr); };
   q.biome = [](void* c, double x, double z, float* w) { ((const WorldGen*)c)->biomeWeights(x, z, w); };
+  q.ice = [](void* c, double x, double z) {
+    float ice = 0;
+    ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr, &ice);
+    return ice;
+  };
   q.waterLevel = WATER_LEVEL;
   return q;
 }
@@ -505,7 +477,7 @@ float WorldGen::meadow(double x, double z) const {
   return smoothstepf(0.1f, 0.4f, nMeadow.fbm(x * 0.004, z * 0.004, 3));
 }
 
-Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river) const {
+Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river, float ice) const {
   // Ground cover per biome: main colour and a secondary "patch" colour mixed in by noise.
   static const vec3 GROUND[BI_COUNT] = {
       {0.40f, 0.53f, 0.20f},  // plains: fresh green
@@ -516,7 +488,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
       {0.28f, 0.34f, 0.15f},  // marsh: dark olive
       {0.78f, 0.53f, 0.31f},  // desert: dune sand
       {0.40f, 0.44f, 0.29f},  // tundra: grey-green moss and lichen
-      {0.33f, 0.42f, 0.21f},  // mountains: alpine meadow
+      {0.36f, 0.42f, 0.30f},  // snowy highlands: wind-bitten alpine turf (where the snow is blown off)
   };
   static const vec3 PATCH[BI_COUNT] = {
       {0.55f, 0.58f, 0.24f},  // plains: dry yellowish swathes
@@ -527,7 +499,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
       {0.36f, 0.44f, 0.14f},  // marsh: bright wet moss
       {0.72f, 0.47f, 0.30f},  // desert: darker windblown sand
       {0.50f, 0.36f, 0.24f},  // tundra: rusty dwarf shrubs
-      {0.50f, 0.50f, 0.46f},  // mountains: scree
+      {0.50f, 0.50f, 0.46f},  // snowy highlands: grey gravel
   };
   // Rock colour per biome (strata are added on top)
   static const vec3 ROCK[BI_COUNT] = {
@@ -550,14 +522,14 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   }
   c = c * (0.92f + 0.16f * moist + var * 0.10f);
   // meadows brighten plains & forest clearings; dense woods darken the floor
-  float md = meadow(x, z) * (1.0f - fr) * (w[BI_PLAINS] + w[BI_FOREST] + w[BI_MOUNTAIN] * 0.6f);
+  float md = meadow(x, z) * (1.0f - fr) * (w[BI_PLAINS] + w[BI_FOREST]);
   c = lerp(c, vec3(0.45f, 0.58f, 0.20f), md * 0.40f);
 
   // rock tone: broad patches of lighter / darker and warmer / cooler stone. Deliberately independent of the
   // altitude: height-driven strata turned into dense horizontal stripes on steep faces.
   float sv = nStrata.fbm(x * 0.012, z * 0.012, 3);
   float sw = nStrata.fbm(x * 0.004 + 41.3, z * 0.004 - 17.9, 2);
-  float layered = w[BI_DESERT] + w[BI_SAVANNA] + w[BI_MOUNTAIN] * 0.5f + w[BI_CONIFER] * 0.3f + 0.25f;
+  float layered = w[BI_DESERT] + w[BI_SAVANNA] + w[BI_SNOW] * 0.4f + w[BI_CONIFER] * 0.3f + 0.25f;
   rock = rock * (1.0f + layered * 0.30f * sv);
   rock = lerp(rock, rock * vec3(1.12f, 0.95f, 0.85f), layered * smoothstepf(0.05f, 0.35f, sw) * 0.5f);
 
@@ -574,52 +546,49 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   c = lerp(c, dirt, smoothstepf(0.22f + 0.2f * lush, 0.38f + 0.25f * lush, slope) * (1.0f - w[BI_DESERT] * 0.6f) * (1.0f - 0.6f * lush));
   // dry lands: red rock shows through on gentle slopes too (mesas, plateau rims), never on dunes
   rockK = std::max(rockK, (w[BI_DESERT] + w[BI_SAVANNA] * 0.7f) * smoothstepf(0.12f, 0.30f, slope) * (1.0f - dune));
-  // above the tree line: alpine meadows give way to scree and bare rock
+  // above the tree line: alpine turf gives way to scree and bare rock (summits of the snowy highlands)
   float tl = treeLine(M.temp);
-  float alpine = smoothstepf(tl - 20.0f, tl + 150.0f, h + var * 40.0f);
-  rockK = std::max(rockK, alpine * (0.62f + 0.38f * smoothstepf(0.08f, 0.26f, slope)));
+  float alpine = smoothstepf(tl - 40.0f, tl + 50.0f, h + var * 20.0f);
+  rockK = std::max(rockK, alpine * (0.45f + 0.55f * smoothstepf(0.08f, 0.26f, slope)));
   rockK = clampf(rockK, 0.0f, 1.0f);
-  // scree: pale, grey talus fans on the moderately steep slopes of the high mountains
-  float scree = alpine * smoothstepf(0.12f, 0.24f, slope) * (1.0f - smoothstepf(0.40f, 0.55f, slope)) *
+  // scree: pale, grey talus fans on the moderately steep slopes of the high ground
+  float highK = std::max(alpine, w[BI_SNOW]);
+  float scree = highK * smoothstepf(0.12f, 0.24f, slope) * (1.0f - smoothstepf(0.40f, 0.55f, slope)) *
                 smoothstepf(-0.1f, 0.3f, nPatch.fbm(x * 0.008 - 5.0, z * 0.008 + 2.0, 2));
   vec3 rockC = lerp(rock * (0.9f + var * 0.25f), vec3(0.58f, 0.57f, 0.54f) * (0.92f + var * 0.15f), scree * 0.7f);
   c = lerp(c, rockC, rockK);
 
-  // snow: altitude (snow line depends on the temperature), tundra patches; steep faces stay bare
-  float sl = snowLine(M.temp);
-  float hs = h + nSnow.fbm(x * 0.004, z * 0.004, 3) * 70.0f + nSnow.fbm(x * 0.02 + 3.0, z * 0.02, 2) * 15.0f;
-  float snow = smoothstepf(sl - 50.0f, sl + 60.0f, hs);
-  // patchy dusting from below the tree line up to the snow line (snow-laden trees grow on it)
-  float dustK = smoothstepf(tl - 60.0f, tl + 60.0f, hs);
+  // snow: the snowy highlands are white all over, except wind-scoured knobs and steep faces; a patchy dusting
+  // creeps down just below their edge; the tundra has its snow fields
+  float sl = snowLine(M.temp0);
+  float sn1 = nSnow.fbm(x * 0.004, z * 0.004, 3), sn2 = nSnow.fbm(x * 0.02 + 3.0, z * 0.02, 2);
+  float snow = smoothstepf(0.15f, 0.55f, w[BI_SNOW] + sn1 * 0.25f);
+  snow *= 1.0f - 0.55f * smoothstepf(0.25f, 0.45f, sn2) * smoothstepf(0.06f, 0.20f, slope);  // scoured knobs
+  float dustK = smoothstepf(sl - 55.0f, sl - 5.0f, M.elev + sn1 * 20.0f) * (1.0f - w[BI_SNOW]);
   if (dustK > 0.0f) {
     float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
-    snow = std::max(snow, dustK * smoothstepf(0.0f, 0.24f, pn + dustK * 0.12f - 0.12f) * 0.45f);
-  }
-  // glaciers: ice fills the floors of the high valleys and flows down the trunk valleys below the snow line
-  float glacier = 0.0f;
-  if (M.mountRaw > 0.2f && h > sl - 450.0f) {
-    double gx = nWarp.fbm(x * 0.0009, z * 0.0009, 3) * 250.0, gz = nWarp.fbm(x * 0.0009 + 31.7, z * 0.0009 - 12.3, 3) * 250.0;
-    float tv = std::fabs(nCanyon.fbm((x + gx) * 0.00005 - 61.0, (z + gz) * 0.00005 + 27.0, 2));
-    float tongue = (1.0f - smoothstepf(0.008f, 0.03f, tv)) * smoothstepf(sl - 450.0f, sl - 250.0f, h);
-    float basin = smoothstepf(sl - 120.0f, sl + 40.0f, h) * (1.0f - smoothstepf(0.06f, 0.16f, slope));
-    glacier = std::max(tongue, basin) * smoothstepf(0.2f, 0.4f, M.mountRaw) * (1.0f - smoothstepf(0.22f, 0.36f, slope));
+    snow = std::max(snow, dustK * smoothstepf(0.0f, 0.24f, pn + dustK * 0.12f - 0.12f) * 0.55f);
   }
   if (w[BI_TUNDRA] > 0.0f) {  // tundra snow fields, wider in the coldest tundra
     float polar = smoothstepf(-0.7f, -0.9f, M.temp) * 0.12f;
     snow = std::max(snow, w[BI_TUNDRA] * smoothstepf(0.30f - polar, 0.55f - polar, nSnow.fbm(x * 0.006, z * 0.006, 3)) * 0.8f);
   }
-  snow *= 1.0f - smoothstepf(0.38f, 0.56f, slope);  // steep faces stay bare rock
-  snow = clampf(std::max(snow, glacier), 0.0f, 1.0f);
+  snow *= 1.0f - smoothstepf(0.42f, 0.60f, slope);  // steep faces stay bare rock
+  snow = clampf(snow, 0.0f, 1.0f);
   c = lerp(c, vec3(0.86f, 0.88f, 0.93f), snow);
-  // glacier ice: blue-white, greyer at the dirty margins (moraines)
-  vec3 ice = lerp(vec3(0.62f, 0.66f, 0.66f), vec3(0.74f, 0.84f, 0.90f), smoothstepf(0.3f, 0.8f, glacier));
-  c = lerp(c, ice * (0.95f + var * 0.08f), glacier * (1.0f - smoothstepf(sl - 50.0f, sl + 150.0f, hs) * 0.6f));
+  // lake ice: dark clear ice in the middle, whiter (snow-dusted, frosted) towards the shores
+  if (ice > 0.0f) {
+    float frost = smoothstepf(-0.2f, 0.4f, nSnow.fbm(x * 0.012 + 4.0, z * 0.012 - 6.0, 3));
+    vec3 iceC = lerp(vec3(0.24f, 0.36f, 0.44f), vec3(0.66f, 0.74f, 0.80f), frost * 0.6f);
+    c = lerp(c, iceC, ice);
+    snow *= 1.0f - ice;
+    rockK *= 1.0f - ice;
+  }
 
   // woods: the ground under the canopy is dark and slightly bluish, so forests read as dark masses at any
-  // distance, also beyond the tree draw distance and on the distant tiles (mountain slopes are wooded below
+  // distance, also beyond the tree draw distance and on the distant tiles (highland slopes are wooded below
   // the tree line)
-  float mwood = w[BI_MOUNTAIN] * (0.3f + 0.6f * (1.0f - smoothstepf(tl - 120.0f, tl, h)));
-  float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH] + mwood) * (0.3f + 0.7f * fr) * (1.0f - rockK) *
+  float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH]) * (0.3f + 0.7f * fr) * (1.0f - rockK) *
                 (1.0f - snow) * (h > WATER_LEVEL + 0.5f ? 1.0f : 0.0f);
   c = lerp(c, c * vec3(0.55f, 0.66f, 0.62f), clampf(woods, 0.0f, 1.0f) * 0.75f);
 
@@ -659,12 +628,13 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   s.rock = rockK;
   s.snow = snow;
   s.sand = sand;
+  s.ice = clampf(ice, 0.0f, 1.0f);
   return s;
 }
 
 void WorldGen::grassParams(const float* w, vec3& tint, float& heightScale, float& density) const {
-  static const float H[BI_COUNT] = {1.0f, 0.9f, 1.2f, 0.7f, 1.45f, 1.3f, 0.6f, 0.5f, 0.55f};
-  static const float D[BI_COUNT] = {0.85f, 0.45f, 0.55f, 0.30f, 0.80f, 0.65f, 0.04f, 0.40f, 0.55f};
+  static const float H[BI_COUNT] = {1.0f, 0.9f, 1.2f, 0.7f, 1.45f, 1.3f, 0.6f, 0.5f, 0.45f};
+  static const float D[BI_COUNT] = {0.85f, 0.45f, 0.55f, 0.30f, 0.80f, 0.65f, 0.04f, 0.40f, 0.25f};
   static const vec3 T[BI_COUNT] = {{1.0f, 1.0f, 1.0f},    {1.0f, 1.0f, 1.0f},  {0.95f, 1.05f, 0.95f},
                                    {1.0f, 1.0f, 1.0f},    {1.15f, 1.05f, 0.85f}, {1.0f, 1.05f, 0.95f},
                                    {1.1f, 1.0f, 0.85f},   {1.05f, 1.0f, 0.9f},  {1.0f, 1.04f, 0.92f}};

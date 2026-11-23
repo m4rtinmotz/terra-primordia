@@ -33,6 +33,26 @@ uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
 uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
 uniform float uFarOuter;     // >0: discard fragments farther than this (where the next, coarser level takes over)
+uniform float uFarFill;      // 1: distant terrain drawn in the near pass, only where no chunk is loaded yet
+uniform sampler2D uChunkMask;  // 1 texel per chunk around the player: 1 = loaded and drawn by the near pass
+uniform vec3 uMaskInfo;        // xy: position of texel (0,0)'s corner, z: mask size in texels
+
+bool chunkDrawn(vec2 p) {
+  ivec2 t = ivec2(floor((p - uMaskInfo.xy) / 128.0));
+  int n = int(uMaskInfo.z);
+  if (t.x < 0 || t.y < 0 || t.x >= n || t.y >= n) return false;
+  return texelFetch(uChunkMask, t, 0).r > 0.5;
+}
+// distant tiles under the loaded world: hidden where a chunk covers them; where a chunk is still missing
+// (fast flight outruns the streaming) they fill the hole instead of leaving the sky showing through
+bool farDiscard(vec3 wp) {
+  float hd = length(wp.xz - uCamPos.xz);
+  if (uFarOuter > 0.0 && hd >= uFarOuter) return true;
+  if (uFarCut <= 0.0) return false;
+  bool inside = hd < uFarCut;
+  bool covered = inside && chunkDrawn(wp.xz);
+  return uFarFill > 0.5 ? (covered || !inside) : covered;
+}
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -150,13 +170,16 @@ vec3 finalColor(vec3 c) {
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec4 aNrm;   // xyz normal, w snow cover (> 0) or sand (< 0)
 layout(location = 2) in vec4 aCol;   // rgb albedo, a bare rock
+layout(location = 3) in float aIce;  // lake ice
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out vec3 vNrm;
 out vec3 vCol;
 out vec3 vMat;                       // rock, snow, sand
+out float vIce;
 void main() {
   vWPos = aPos + uOffset;
+  vIce = aIce;
   vNrm = aNrm.xyz;
   vCol = toLinear(aCol.rgb);
   vMat = vec3(aCol.a, max(aNrm.w, 0.0), max(-aNrm.w, 0.0));
@@ -169,6 +192,7 @@ in vec3 vWPos;
 in vec3 vNrm;
 in vec3 vCol;
 in vec3 vMat;
+in float vIce;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
@@ -176,8 +200,7 @@ void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
 #else
-  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
-  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
+  if (farDiscard(vWPos)) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
   float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0), sand = clamp(vMat.z, 0.0, 1.0);
@@ -240,7 +263,30 @@ void main() {
     float cst = pow(1.0 - abs(vnoiseP(cp, 22528.0) - vnoiseP(cp * 1.75 + 3.1, 39424.0)), 6.0);
     alb *= 0.8 + 0.9 * cst * exp(-(uWaterY - vWPos.y) * 0.3);
   }
+  // lake ice: smooth (none of the ground grain), with white cracks, frosted patches and trapped bubbles
+  float ice = clamp(vIce, 0.0, 1.0);
+  if (ice > 0.01) {
+    vec2 cq = wq + (vec2(pn(wq + vec2(9.0, 4.0), 900.0), pn(wq + vec2(2.0, 7.0), 900.0)) - 0.5) * 2.0;
+    // cracks: hairlines one or two pixels wide (fwidth keeps them thin at any distance)
+    float l1 = abs(pn(cq, 520.0) - 0.5), l2 = abs(pn(cq * 1.3 + vec2(31.0, 5.0), 1400.0) - 0.5);
+    float crack = (1.0 - smoothstep(0.0, fwidth(l1) * 1.2 + 0.0008, l1)) * 0.7 * lodK(3.0, fw) +
+                  (1.0 - smoothstep(0.0, fwidth(l2) * 1.0 + 0.0015, l2)) * 0.45 * lodK(1.2, fw);
+    // clear black ice and white frosted / snow-dusted patches
+    float clear = smoothstep(0.55, 0.75, pn(wq + vec2(70.0, 13.0), 160.0));
+    vec3 iceAlb = vCol * (0.96 + 0.08 * big) * mix(1.0, 0.55, clear);
+    iceAlb = mix(iceAlb, toLinear(vec3(0.82, 0.88, 0.93)), clamp(crack, 0.0, 1.0) * 0.38);
+    alb = mix(alb, iceAlb, ice);
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), ice));
+  }
   vec3 c = shade(alb, n, vWPos, 1.0, 0.0);
+  if (ice > 0.01) {  // glossy: the sky and the sun mirrored in the clear ice
+    vec3 v = normalize(uCamPos - vWPos);
+    float fres = 0.03 + 0.97 * pow(1.0 - max(v.y, 0.0), 5.0);
+    vec3 r = reflect(-v, vec3(0.0, 1.0, 0.0));
+    vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
+    c = mix(c, sky * 0.8, fres * 0.35 * ice);
+    c += uLightCol * pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
+  }
   // snow sparkle: tiny glints facing the light
   if (snow > 0.3) {
     float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);
@@ -444,8 +490,7 @@ float wavesH(vec2 p, float t, float fw) {
 void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
-  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
-  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
+  if (farDiscard(vWPos)) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;

@@ -23,8 +23,12 @@ CMesh buildCeratops(uint32_t seed);  // ~2.4 m at the hips, ~7 m long frilled qu
 CMesh buildSailback(uint32_t seed);  // ~3 m long sail-backed synapsid, low sprawling quadruped
 CMesh buildIbex(uint32_t seed);      // ~0.9 m at the shoulder goat-antelope with curved horns
 CMesh buildDuckbill(uint32_t seed);  // ~3.5 m at the hips crested hadrosaur, ~9 m long
+CMesh buildRhino(uint32_t seed);     // ~1.7 m at the hump woolly rhinoceros, ~3.6 m long
+CMesh buildFox(uint32_t seed);       // ~0.4 m at the shoulder fox (arctic white or red), bushy tail
+CMesh buildDeer(uint32_t seed);      // ~2 m at the shoulder giant deer, palmate antlers on the males
+CMesh buildButterfly(uint32_t seed); // ~8 cm butterfly (x10 mesh), wings on parts 7 / 8
 
-// World metres per mesh unit at instance scale 1 (0.1 for fish and crab, 1 otherwise).
+// World metres per mesh unit at instance scale 1 (0.1 for fish, crab and butterfly, 1 otherwise).
 float creatureMeshUnitNew(int type);
-// Dispatcher for CR_FISH..CR_DUCKBILL (returns an empty mesh for other types).
+// Dispatcher for CR_FISH and later types (returns an empty mesh for other types).
 CMesh buildCreatureNew(int type, uint32_t seed);

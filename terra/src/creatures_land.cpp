@@ -476,6 +476,178 @@ void buildDuckbillB(LBuilder& b) {
   }
 }
 
+// ------------------------------------------------------------------ v4: woolly rhinoceros (Coelodonta)
+// ~1.7 m at the shoulder hump, ~3.6 m long, shaggy brown coat, two horns (the front one long and swept).
+void buildRhinoB(LBuilder& b) {
+  vec3 fur(0.40f, 0.29f, 0.19f), furDark(0.24f, 0.17f, 0.11f), belly(0.30f, 0.22f, 0.15f);
+  if (b.r.uniform() < 0.4f) { fur = vec3(0.47f, 0.37f, 0.25f); furDark = vec3(0.30f, 0.22f, 0.14f); }
+  fur = b.vary(fur, 0.05f);
+  vec3 horn(0.32f, 0.28f, 0.22f), hoof(0.15f, 0.13f, 0.11f);
+  vec3 O(0);
+  EllOpts ob; ob.sub = 2; ob.jitter = 0.05f; ob.blendLo = -0.8f; ob.blendHi = 0.0f; ob.shade = 0.07f;
+  b.ellipsoid(vec3(0, 1.15f, -0.1f), vec3(0.72f, 0.7f, 1.45f), fur, belly, 0, O, ob);
+  EllOpts oh; oh.sub = 1; oh.jitter = 0.06f; oh.blendLo = -0.8f; oh.blendHi = 0.0f; oh.shade = 0.07f;
+  b.ellipsoid(vec3(0, 1.45f, 0.55f), vec3(0.62f, 0.55f, 0.75f), fur, belly, 0, O, oh);   // shoulder hump
+  // shaggy fringe under the belly: hanging flaps
+  for (int i = 0; i < 9; i++) {
+    float z = -1.1f + 2.1f * i / 8.0f;
+    for (int s = -1; s <= 1; s += 2) {
+      vec3 a(0.5f * s, 0.75f, z - 0.12f), c(0.5f * s, 0.75f, z + 0.12f), d(0.46f * s, 0.42f + b.r.range(0.0f, 0.08f), z);
+      b.flat2(a, c, d, furDark * b.r.range(0.9f, 1.1f), O, 0);
+    }
+  }
+  // head (part 6), carried low
+  vec3 np(0, 1.2f, 1.05f);
+  b.limb({np, vec3(0, 1.0f, 1.45f)}, {0.45f, 0.36f}, fur, fur, 6, np, 7);
+  EllOpts ohd; ohd.sub = 1; ohd.pitch = 0.45f; ohd.jitter = 0.03f;
+  b.ellipsoid(vec3(0, 0.85f, 1.75f), vec3(0.3f, 0.32f, 0.55f), fur * 0.95f, furDark, 6, np, ohd);
+  b.limb({vec3(0, 0.82f, 2.2f), vec3(0, 1.3f, 2.55f), vec3(0, 1.75f, 2.5f)}, {0.13f, 0.08f, 0.02f}, horn, horn * 0.8f, 6, np, 5);
+  b.limb({vec3(0, 1.05f, 1.95f), vec3(0, 1.35f, 2.0f)}, {0.09f, 0.02f}, horn, horn * 0.8f, 6, np, 4);
+  for (int s = -1; s <= 1; s += 2) {
+    b.eye(vec3(0.24f * s, 1.0f, 1.75f), 0.035f, np, 6);
+    vec3 e0(0.17f * s, 1.23f, 1.45f);
+    b.flat2(e0, e0 + vec3(0.1f * s, 0.18f, -0.06f), e0 + vec3(0.02f * s, 0.05f, -0.12f), furDark, np, 6);
+  }
+  // short tail
+  vec3 tp(0, 1.25f, -1.5f);
+  b.limb({tp, vec3(0, 1.05f, -1.62f), vec3(0, 0.85f, -1.65f)}, {0.07f, 0.05f, 0.03f}, furDark, 5, tp, 4);
+  // short thick legs
+  for (int s = -1; s <= 1; s += 2) {
+    int pf = s > 0 ? 1 : 2, pb = s > 0 ? 3 : 4;
+    vec3 fh(0.42f * s, 1.0f, 0.8f), bh(0.42f * s, 1.0f, -0.95f);
+    b.limb({fh, vec3(0.44f * s, 0.55f, 0.85f), vec3(0.44f * s, 0.08f, 0.85f)}, {0.24f, 0.17f, 0.15f}, fur, furDark, pf, fh, 6);
+    b.limb({bh, vec3(0.44f * s, 0.55f, -0.85f), vec3(0.44f * s, 0.08f, -0.92f)}, {0.26f, 0.17f, 0.15f}, fur, furDark, pb, bh, 6);
+    EllOpts of; of.sub = 0;
+    b.ellipsoid(vec3(0.44f * s, 0.05f, 0.87f), vec3(0.15f, 0.07f, 0.17f), hoof, hoof, pf, fh, of);
+    b.ellipsoid(vec3(0.44f * s, 0.05f, -0.9f), vec3(0.15f, 0.07f, 0.17f), hoof, hoof, pb, bh, of);
+  }
+}
+
+// ------------------------------------------------------------------ v4: fox (arctic white or red)
+// ~0.4 m at the shoulder, ~1 m nose to tail tip.
+void buildFoxB(LBuilder& b) {
+  bool arctic = b.r.uniform() < 0.5f;
+  vec3 coat = arctic ? vec3(0.86f, 0.86f, 0.84f) : vec3(0.70f, 0.38f, 0.16f);
+  vec3 belly = arctic ? vec3(0.92f, 0.92f, 0.90f) : vec3(0.88f, 0.84f, 0.76f);
+  vec3 dark = arctic ? vec3(0.55f, 0.55f, 0.55f) : vec3(0.16f, 0.12f, 0.10f);
+  coat = b.vary(coat, 0.04f);
+  vec3 O(0);
+  EllOpts ob; ob.sub = 1; ob.blendLo = -0.7f; ob.blendHi = -0.1f;
+  b.ellipsoid(vec3(0, 0.36f, 0), vec3(0.11f, 0.12f, 0.27f), coat, belly, 0, O, ob);
+  b.ellipsoid(vec3(0, 0.38f, 0.17f), vec3(0.1f, 0.12f, 0.13f), coat, belly, 0, O, ob);  // chest
+  // head (part 6): wedge with a pointed snout and big ears
+  vec3 np(0, 0.42f, 0.24f);
+  b.limb({np, vec3(0, 0.48f, 0.33f)}, {0.075f, 0.065f}, coat, coat, 6, np, 5);
+  EllOpts oh; oh.sub = 1;
+  b.ellipsoid(vec3(0, 0.5f, 0.38f), vec3(0.075f, 0.065f, 0.08f), coat, belly, 6, np, oh);
+  b.limb({vec3(0, 0.49f, 0.42f), vec3(0, 0.465f, 0.53f)}, {0.04f, 0.014f}, coat, dark, 6, np, 5);
+  for (int s = -1; s <= 1; s += 2) {
+    b.eye(vec3(0.04f * s, 0.53f, 0.43f), 0.011f, np, 6);
+    vec3 e0(0.04f * s, 0.55f, 0.36f);
+    b.flat2(e0, e0 + vec3(0.035f * s, 0.09f, -0.01f), e0 + vec3(0.0f, 0.02f, -0.05f), dark * 0.9f + coat * 0.1f, np, 6);
+  }
+  // big bushy tail (part 5), white tip
+  vec3 tp(0, 0.38f, -0.25f);
+  b.limb({tp, vec3(0, 0.33f, -0.4f), vec3(0, 0.27f, -0.55f), vec3(0, 0.25f, -0.66f)}, {0.05f, 0.08f, 0.075f, 0.035f}, coat,
+         arctic ? coat : vec3(0.92f, 0.90f, 0.86f), 5, tp, 6);
+  for (int s = -1; s <= 1; s += 2) {
+    int pf = s > 0 ? 1 : 2, pb = s > 0 ? 3 : 4;
+    vec3 fh(0.06f * s, 0.32f, 0.17f), bh(0.06f * s, 0.34f, -0.17f);
+    b.limb({fh, vec3(0.06f * s, 0.16f, 0.18f), vec3(0.06f * s, 0.01f, 0.19f)}, {0.03f, 0.018f, 0.016f}, coat, dark, pf, fh, 4);
+    b.limb({bh, vec3(0.065f * s, 0.2f, -0.13f), vec3(0.065f * s, 0.09f, -0.2f), vec3(0.065f * s, 0.01f, -0.18f)},
+           {0.04f, 0.022f, 0.017f, 0.016f}, coat, dark, pb, bh, 4);
+  }
+}
+
+// ------------------------------------------------------------------ v4: giant deer (Megaloceros)
+// ~2 m at the shoulder; males carry huge palmate antlers (~3 m span).
+void buildDeerB(LBuilder& b) {
+  vec3 coat(0.50f, 0.37f, 0.24f), belly(0.78f, 0.70f, 0.56f), dark(0.24f, 0.18f, 0.13f), mane(0.36f, 0.27f, 0.18f);
+  if (b.r.uniform() < 0.4f) coat = vec3(0.45f, 0.38f, 0.30f);
+  coat = b.vary(coat, 0.05f);
+  vec3 antler(0.66f, 0.58f, 0.44f), hoof(0.14f, 0.12f, 0.10f);
+  bool male = b.r.uniform() < 0.55f;
+  vec3 O(0);
+  EllOpts ob; ob.sub = 2; ob.pitch = -0.05f; ob.jitter = 0.015f; ob.blendLo = -0.8f; ob.blendHi = -0.25f;
+  b.ellipsoid(vec3(0, 1.6f, 0), vec3(0.4f, 0.45f, 1.0f), coat, belly, 0, O, ob);
+  EllOpts oc; oc.sub = 1; oc.blendLo = -0.8f; oc.blendHi = -0.25f;
+  b.ellipsoid(vec3(0, 1.72f, 0.55f), vec3(0.37f, 0.45f, 0.45f), coat, belly, 0, O, oc);   // withers
+  // neck with a dark mane, head (part 6)
+  vec3 np(0, 1.85f, 0.8f);
+  b.limb({np, vec3(0, 2.15f, 1.1f), vec3(0, 2.38f, 1.28f)}, {0.24f, 0.17f, 0.13f}, mane, coat, 6, np, 6);
+  EllOpts oh; oh.sub = 1; oh.pitch = 0.6f;
+  b.ellipsoid(vec3(0, 2.38f, 1.45f), vec3(0.12f, 0.14f, 0.3f), coat, belly, 6, np, oh);
+  b.ellipsoid(vec3(0, 2.22f, 1.62f), vec3(0.08f, 0.08f, 0.1f), dark * 1.4f, dark, 6, np, oh);  // muzzle
+  for (int s = -1; s <= 1; s += 2) {
+    b.eye(vec3(0.1f * s, 2.47f, 1.42f), 0.022f, np, 6);
+    vec3 e0(0.09f * s, 2.55f, 1.32f);
+    b.flat2(e0, e0 + vec3(0.17f * s, 0.05f, -0.03f), e0 + vec3(0.05f * s, 0.0f, -0.08f), coat * 0.9f, np, 6);
+    if (male) {
+      // antler: beam out sideways and up, a broad palm with tines along its rim, a brow tine forward
+      vec3 a0(0.07f * s, 2.62f, 1.3f);
+      vec3 a1 = a0 + vec3(0.45f * s, 0.25f, 0.05f), a2 = a0 + vec3(0.9f * s, 0.45f, -0.05f);
+      b.limb({a0, a1, a2}, {0.045f, 0.04f, 0.035f}, antler, antler, 6, np, 4);
+      b.limb({a0 + vec3(0.05f * s, 0.05f, 0.02f), a0 + vec3(0.18f * s, 0.12f, 0.35f)}, {0.03f, 0.008f}, antler, antler, 6, np, 4);
+      vec3 p0 = a2, p1 = a2 + vec3(0.65f * s, 0.25f, 0.15f), p2 = a2 + vec3(0.55f * s, 0.55f, -0.45f), p3 = a2 + vec3(0.05f * s, 0.35f, -0.5f);
+      b.quad2(p0, p1, p2, p3, antler * 0.95f, np, 6);
+      vec3 rim[4] = {p1, lerp(p1, p2, 0.5f), p2, lerp(p2, p3, 0.5f)};
+      for (int k = 0; k < 4; k++) {
+        vec3 dir = normalize(rim[k] - (p0 + p2) * 0.5f) + vec3(0, 0.4f, 0);
+        b.cone(rim[k], rim[k] + normalize(dir) * 0.28f, 0.035f, antler, 6, np, 3);
+      }
+    }
+  }
+  // short tail
+  vec3 tp(0, 1.82f, -0.98f);
+  b.limb({tp, vec3(0, 1.7f, -1.06f)}, {0.05f, 0.03f}, dark, 5, tp, 4);
+  // long slender legs
+  for (int s = -1; s <= 1; s += 2) {
+    int pf = s > 0 ? 1 : 2, pb = s > 0 ? 3 : 4;
+    vec3 fh(0.22f * s, 1.55f, 0.62f);
+    b.limb({fh, vec3(0.23f * s, 1.0f, 0.66f), vec3(0.23f * s, 0.5f, 0.62f), vec3(0.23f * s, 0.06f, 0.64f)},
+           {0.13f, 0.07f, 0.05f, 0.045f}, coat, dark, pf, fh, 5);
+    b.cone(vec3(0.23f * s, 0.07f, 0.64f), vec3(0.23f * s, -0.005f, 0.69f), 0.05f, hoof, pf, fh, 4);
+    vec3 bh(0.24f * s, 1.6f, -0.6f);
+    EllOpts ot; ot.sub = 1; ot.pitch = -0.3f;
+    b.ellipsoid(vec3(0.24f * s, 1.3f, -0.55f), vec3(0.14f, 0.32f, 0.2f), coat, coat * 0.9f, pb, bh, ot);
+    b.limb({bh, vec3(0.25f * s, 1.0f, -0.42f), vec3(0.25f * s, 0.6f, -0.75f), vec3(0.25f * s, 0.06f, -0.68f)},
+           {0.12f, 0.07f, 0.05f, 0.045f}, coat, dark, pb, bh, 5);
+    b.cone(vec3(0.25f * s, 0.07f, -0.68f), vec3(0.25f * s, -0.005f, -0.63f), 0.05f, hoof, pb, bh, 4);
+  }
+}
+
+// ------------------------------------------------------------------ v4: butterfly (x10 mesh)
+// ~7 cm wingspan... at mesh unit 0.1: built ~0.8 units wide, drawn at scale ~0.09-0.12.
+void buildButterflyB(LBuilder& b) {
+  static const vec3 PAL[5][2] = {{{0.95f, 0.62f, 0.12f}, {0.20f, 0.12f, 0.06f}},   // orange / brown
+                                 {{0.95f, 0.92f, 0.70f}, {0.30f, 0.30f, 0.26f}},   // cream / grey
+                                 {{0.30f, 0.55f, 0.95f}, {0.08f, 0.10f, 0.20f}},   // blue / black
+                                 {{0.95f, 0.85f, 0.20f}, {0.15f, 0.12f, 0.06f}},   // yellow / black
+                                 {{0.80f, 0.25f, 0.20f}, {0.12f, 0.08f, 0.08f}}};  // red / black
+  int k = b.r.irange(0, 4);
+  vec3 c0 = b.vary(PAL[k][0], 0.06f), c1 = PAL[k][1];
+  vec3 O(0), body(0.12f, 0.10f, 0.08f);
+  b.limb({vec3(0, 0, -0.18f), vec3(0, 0.01f, 0.0f), vec3(0, 0.02f, 0.14f)}, {0.025f, 0.035f, 0.028f}, body, 0, O, 4);
+  b.eye(vec3(0, 0.025f, 0.17f), 0.03f, O, 0, body);
+  for (int s = -1; s <= 1; s += 2) {
+    int part = s > 0 ? 7 : 8;
+    vec3 piv(0.02f * s, 0.03f, 0.0f);
+    // forewing: big rounded triangle; hindwing: smaller lobe behind
+    vec3 f0 = piv + vec3(0, 0, 0.08f), f1 = piv + vec3(0.42f * s, 0.02f, 0.2f), f2 = piv + vec3(0.48f * s, 0.01f, -0.02f),
+         f3 = piv + vec3(0.12f * s, 0.0f, -0.05f);
+    b.quad2(f0, f1, f2, f3, c0, piv, part);
+    vec3 m0 = lerp(f1, f2, 0.5f);
+    b.flat2(f1, m0, lerp(f0, f1, 0.6f), c1, piv, part);  // dark wing tip
+    vec3 h0 = piv + vec3(0, 0, -0.03f), h1 = piv + vec3(0.32f * s, 0.0f, -0.08f), h2 = piv + vec3(0.22f * s, -0.01f, -0.3f),
+         h3 = piv + vec3(0.05f * s, 0.0f, -0.22f);
+    b.quad2(h0, h1, h2, h3, c0 * 0.9f, piv, part);
+    b.flat2(h1, h2, lerp(h0, h2, 0.5f), lerp(c0, c1, 0.5f), piv, part);
+  }
+  // antennae
+  for (int s = -1; s <= 1; s += 2)
+    b.limb({vec3(0.01f * s, 0.04f, 0.18f), vec3(0.06f * s, 0.12f, 0.3f)}, {0.006f, 0.008f}, body, 0, O, 3);
+}
+
 CMesh buildWith(int type, uint32_t seed, void (*fn)(LBuilder&)) {
   CMesh m;
   Rng r(seed * 31u + (uint32_t)type * 1009u + 5u);
@@ -490,8 +662,12 @@ CMesh buildCeratops(uint32_t seed) { return buildWith(CR_CERATOPS, seed, buildCe
 CMesh buildSailback(uint32_t seed) { return buildWith(CR_SAILBACK, seed, buildSailbackB); }
 CMesh buildIbex(uint32_t seed) { return buildWith(CR_IBEX, seed, buildIbexB); }
 CMesh buildDuckbill(uint32_t seed) { return buildWith(CR_DUCKBILL, seed, buildDuckbillB); }
+CMesh buildRhino(uint32_t seed) { return buildWith(CR_RHINO, seed, buildRhinoB); }
+CMesh buildFox(uint32_t seed) { return buildWith(CR_FOX, seed, buildFoxB); }
+CMesh buildDeer(uint32_t seed) { return buildWith(CR_DEER, seed, buildDeerB); }
+CMesh buildButterfly(uint32_t seed) { return buildWith(CR_BUTTERFLY, seed, buildButterflyB); }
 
-float creatureMeshUnitNew(int type) { return (fishBody(type) || type == CR_CRAB) ? 0.1f : 1.0f; }
+float creatureMeshUnitNew(int type) { return (fishBody(type) || type == CR_CRAB || type == CR_BUTTERFLY) ? 0.1f : 1.0f; }
 
 CMesh buildCreatureNew(int type, uint32_t seed) {
   switch (type) {
@@ -505,6 +681,10 @@ CMesh buildCreatureNew(int type, uint32_t seed) {
     case CR_SAILBACK: return buildSailback(seed);
     case CR_IBEX: return buildIbex(seed);
     case CR_DUCKBILL: return buildDuckbill(seed);
+    case CR_RHINO: return buildRhino(seed);
+    case CR_FOX: return buildFox(seed);
+    case CR_DEER: return buildDeer(seed);
+    case CR_BUTTERFLY: return buildButterfly(seed);
     default: return CMesh();
   }
 }
