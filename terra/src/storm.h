@@ -1,7 +1,8 @@
 #pragma once
 // The blizzard of the mountains as a volume in the world: a map of the storm around the player (strength, top of
 // the storm layer) built on a worker thread from the world generator. The shaders integrate it along each view
-// ray (stormAmount in shaders.h), so the storm is a white wall seen from outside (thinning out over ~300 m at the edge of the mountains) and ~40-90 m of sight inside.
+// ray (stormAmount in shaders.h), so the storm is a white wall seen from outside, thickening over the first ~80 m inside the mountains (a signed
+// distance to their edge, so the same on any range), and ~60-250 m of sight inside depending on the weather.
 // Weather, not static content: it may depend on the player's position and time.
 #include <cstdint>
 #include <future>
@@ -28,7 +29,7 @@ struct StormMap {
   float top = 0;                         // highest storm top in the map (world y)
 
  private:
-  std::vector<float> data;               // RG: strength, storm top (world y)
+  std::vector<float> data;               // RG: signed distance to the mountain edge (m), storm top (world y)
   std::future<std::vector<float>> job;
   double jx = 0, jz = 0;
   int bi0 = 0, bj0 = 0, bi1 = -1, bj1 = -1;  // texel range of the stormy cells

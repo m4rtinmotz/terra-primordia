@@ -120,6 +120,7 @@ float hazeAmount(vec3 wp) {
 float stormDensity(vec3 p) {
   vec2 s = texture(uStormMap, (p.xz - uStormInfo.xy) / (uStormInfo.z * uStormInfo.w)).rg;
   if (s.r <= 0.0) return 0.0;
+  s.r = smoothstep(0.0, 80.0, s.r);  // the distance inside the mountains -> strength (STORM_RAMP in storm.cpp)
   // drifting billows of snow, a ragged top
   vec2 q = p.xz + uNoiseOffset;
   float drift = vnoise(q * 0.011 + vec2(uTime * 0.09, uTime * 0.03));
@@ -254,6 +255,7 @@ in float vIce;
 out vec4 oColor;
 uniform float uUnderwater;
 uniform float uWaterY;
+uniform float uWet;   // 0..1 ground wet from the rain
 void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
@@ -336,6 +338,7 @@ void main() {
     wetTop = 10.2 + 0.4 * sw * sw;
   }
   alb *= mix(0.62, 1.0, smoothstep(wetTop - 0.5, wetTop, vWPos.y));
+  alb *= 1.0 - uWet * 0.3 * (1.0 - snow);  // soaked by the rain
   // underwater caustics
   if (uUnderwater > 0.5 && vWPos.y < uWaterY) {
     vec2 cp = np * 0.34375 + vec2(uTime * 0.13, uTime * 0.09);
@@ -679,6 +682,7 @@ out vec4 oColor;
 uniform mat4 uInvViewRot;   // inverse(proj * viewRotationOnly)
 uniform vec3 uMoonDir;
 uniform float uCloudCover;
+uniform float uRain;
 uniform float uUnderwater;
 
 float hash13(vec3 p3) {
@@ -737,7 +741,7 @@ void main() {
     float thick = fbm2(uv * 2.0 + vec2(5.0, 1.0));
     vec3 lit = uLightCol * 0.55 + uSkyAmb * 1.3 + uSunGlow * pow(max(sd, 0.0), 4.0) * 0.6;
     vec3 shadowC = uSkyAmb * 0.9 + uFogCol * 0.25;
-    vec3 cc = mix(lit, shadowC, smoothstep(0.3, 0.8, thick));
+    vec3 cc = mix(lit, shadowC, smoothstep(0.3, 0.8, thick)) * (1.0 - 0.3 * uRain);  // rain clouds hang dark
     float fade = smoothstep(0.0, 0.25, y);
     col = mix(col, cc, cover * fade * 0.92);
   }
@@ -838,24 +842,47 @@ void main() {
 in vec2 vUv;
 out vec4 oColor;
 uniform sampler2D uScene;
-uniform float uUnderwater;   // 0..1
+uniform float uUnderwater;   // 0..1 (eases in after a dive, out after surfacing)
+uniform float uSurfaced;     // 1: the eye is above the water (what is left of the tint drains down the screen)
+uniform float uWet;          // 0..1 water running off the eyes after surfacing: drops sliding down
 uniform float uDepthBelow;   // metres below the surface
 uniform float uTime;
 uniform float uMenuDim;      // 0..1 darkening when the pause menu is open
+float h21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 void main() {
   vec2 uv = vUv;
-  if (uUnderwater > 0.0) {
-    uv += uUnderwater * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
+  float uw = uUnderwater;
+  if (uSurfaced > 0.5) {  // the line of the water film slides from the top of the screen to the bottom
+    float line = 1.2 * (1.0 - uUnderwater) - 0.1;
+    uw = smoothstep(line - 0.1, line + 0.1, 1.0 - vUv.y) * min(uUnderwater * 2.0, 1.0);
+  }
+  if (uw > 0.0) uv += uw * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
+  if (uWet > 0.0) {  // drops on the eyes: small lenses sliding down at their own pace, fewer as they drain
+    vec2 ts = vec2(textureSize(uScene, 0));
+    vec2 p = vec2(vUv.x * ts.x / ts.y, vUv.y) * 7.0;
+    float colm = floor(p.x);
+    p.y += uTime * (0.25 + 0.9 * h21(vec2(colm, 3.7))) + h21(vec2(colm, 9.1)) * 7.0;
+    vec2 c = floor(p), f = fract(p) - 0.5;
+    float h = h21(c);
+    vec2 dd = f - (vec2(h21(c + 3.1), h21(c + 7.7)) - 0.5) * 0.5;
+    dd.y *= 0.8;
+    float r = 0.10 + 0.16 * h;
+    float k = smoothstep(r, r * 0.5, length(dd)) * step(1.0 - uWet * 0.85, h);
+    uv -= dd * k * 0.12 + uWet * uWet * 0.003 * vec2(sin(vUv.y * 31.0 + uTime * 2.3), 0.0);
   }
   vec3 c = texture(uScene, uv).rgb;
-  if (uUnderwater > 0.0) {
+  if (uw > 0.0) {
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     vec3 tint = mix(vec3(0.20, 0.55, 0.55), vec3(0.08, 0.28, 0.36), clamp(uDepthBelow / 12.0, 0.0, 1.0));
     tint = mix(tint, vec3(0.04, 0.14, 0.34), smoothstep(12.0, 80.0, uDepthBelow));  // deep blue further down
-    vec3 uw = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
+    vec3 uwc = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
     float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
-    uw *= mix(0.55, 1.0, vig);
-    c = mix(c, uw, uUnderwater);
+    uwc *= mix(0.55, 1.0, vig);
+    c = mix(c, uwc, uw);
   }
   c *= 1.0 - 0.45 * uMenuDim;
   oColor = vec4(c, 1.0);

@@ -15,6 +15,7 @@ struct AudioState {
   float surf;             // 0..1 closeness of a sea beach (breaking waves, seabirds)
   float wind;             // 0..1
   float storm;            // 0..1 blizzard around the listener (mountains): a gale that never lulls
+  float rain;             // 0..1 rain falling around the listener
   float altitude;         // m: elevation of the ground under the listener above the sea (exposure of summits)
   float aboveGround;      // m: listener height above that ground (flight: ground life fades away)
   float speed;            // horizontal m/s

@@ -269,7 +269,7 @@ struct Synth {
   bool snapped = false;
   // smoothed controls
   float bw[BI_COUNT] = {};
-  float night = 0, under = 0, waterNear = 0, surf = 0, wind = 0, storm = 0, alt = 0, high = 0, depth = 0, master = 0;
+  float night = 0, under = 0, waterNear = 0, surf = 0, wind = 0, storm = 0, rain = 0, alt = 0, high = 0, depth = 0, master = 0;
   uint32_t seen[AE_COUNT] = {};
   Voice voices[MAX_VOICES];
 
@@ -293,6 +293,8 @@ struct Synth {
   // sea surf: slow sets of waves, each a soft roar as it breaks, then the hiss of the wash running back
   float surfPh[2] = {0.1f, 0.6f}, surfRate[2] = {0.11f, 0.095f}, surfAmp[2] = {0.9f, 0.7f};
   SVF surfL, surfR, surfL2, surfR2, washL, washR;
+  // rain: a soft wash of drops on everything, the nearest ones heard one by one
+  SVF rainL, rainR, rainLoL, rainLoR, dropL, dropR;
   // underwater
   SVF rumble, rumble2;
   float rumblePh = 0;
@@ -682,7 +684,7 @@ struct Synth {
     float kSlow = smoothK(1.2f, BLK_DT), kMed = smoothK(0.35f, BLK_DT), kFast = smoothK(0.06f, BLK_DT);
     if (!snapped) {
       for (int i = 0; i < BI_COUNT; ++i) bw[i] = s.biome[i];
-      night = s.night; under = s.underwater; waterNear = s.waterNear; surf = s.surf; wind = s.wind; storm = s.storm;
+      night = s.night; under = s.underwater; waterNear = s.waterNear; surf = s.surf; wind = s.wind; storm = s.storm; rain = s.rain;
       alt = s.altitude; high = s.aboveGround; depth = s.depth;
       snapped = true;
     }
@@ -693,6 +695,7 @@ struct Synth {
     surf += (sat01(s.surf) - surf) * kSlow;
     wind += (sat01(s.wind) - wind) * kSlow;
     storm += (sat01(s.storm) - storm) * kSlow;
+    rain += (sat01(s.rain) - rain) * kSlow;
     alt += (clampf(s.altitude, 0.f, 3000.f) - alt) * kSlow;
     high += (clampf(s.aboveGround, 0.f, 2000.f) - high) * kSlow;
     depth += (clampf(s.depth, 0.f, 100.f) - depth) * kMed;
@@ -752,6 +755,8 @@ struct Synth {
     pineL.set(1500.f + 500.f * gust, 0.7f); pineR.set(1650.f + 500.f * gust, 0.7f);
     dryL.set(900.f + 400.f * gust, 0.9f); dryR.set(1000.f + 400.f * gust, 0.9f);
     snowL.set(3200.f + 1400.f * gust, 0.6f); snowR.set(3500.f + 1400.f * gust, 0.6f);
+    rainL.set(2400.f, 0.5f); rainR.set(2650.f, 0.5f);
+    rainLoL.set(520.f, 0.6f); rainLoR.set(560.f, 0.6f);
     howlPanPh += BLK_DT * 0.07f * TAU;
     if (howlPanPh > TAU) howlPanPh -= TAU;
     howlPan = 0.6f * std::sin(howlPanPh);
@@ -848,6 +853,9 @@ struct Synth {
     float lSurf = 0.022f * surf * above;
     // under water: no rushing noise, only a very soft, deep hum (the muffled world and bubbles do the rest)
     float lRumble = 0.0025f * under * (0.6f + 0.4f * sat01(depth / 8.f));
+    // rain: a gentle hiss with a soft low patter, and single drops close by (fewer heard from the air)
+    float lRain = 0.0045f * rain * (0.4f + 0.6f * life), lRainLo = 0.003f * rain * life;
+    const float pDrop = rain * life * 70.f * INV_SR;
 
     const float cW = bwComp(130.f + 450.f * gust) * 0.6f;
     const float cHowl = bwComp(howlF / 6.f) * 0.5f;
@@ -855,6 +863,7 @@ struct Synth {
     const float cJ = bwComp(7200.f / 2.5f), cM = bwComp(5500.f / 2.f), cLap = bwComp(440.f) * 0.7f, cFz = bwComp(1400.f / 1.5f);
     const float cSurf = bwComp(540.f) * 0.7f, cWash = bwComp(2700.f / 0.8f);
     const float cRum = bwComp(45.f) * 0.5f, cRum2 = bwComp(120.f / 0.7f) * 0.5f;
+    const float cRain = bwComp(2400.f / 0.5f), cRainLo = bwComp(520.f / 0.6f);
     float hpl, hpr;
     panGains(howlPan, 1.f, hpl, hpr);
 
@@ -879,6 +888,7 @@ struct Synth {
     const bool doBuzz = lBuzz > 1e-5f, doCic = lCic > 1e-5f, doCrk = lCrk > 1e-5f, doLap = lLap > 1e-5f;
     const bool doRum = lRumble > 1e-5f, doHowl = lHowl > 1e-5f, doPine = lPine > 1e-5f, doDry = lDry > 1e-5f;
     const bool doJ = lJHiss > 1e-5f, doM = lMarsh > 1e-5f, doSurf = lSurf > 1e-5f, doSnow = lSnow > 1e-5f;
+    const bool doRain = lRain > 1e-5f;
 
     for (int i = 0; i < n; ++i) {
       float nl = rng.white(), nr = rng.white();
@@ -954,6 +964,18 @@ struct Synth {
         }
         L += (surfL2.lp(surfL.lp(nl)) * cSurf * (e[0] + 0.3f * e[1]) + washL.bp(nr) * cWash * w[0] * 0.25f) * lSurf;
         R += (surfR2.lp(surfR.lp(nr)) * cSurf * (e[1] + 0.3f * e[0]) + washR.bp(nl) * cWash * w[1] * 0.25f) * lSurf;
+      }
+      if (doRain) {
+        L += rainL.bp(nr) * cRain * lRain + rainLoL.lp(nl) * cRainLo * lRainLo;
+        R += rainR.bp(nl) * cRain * lRain + rainLoR.lp(nr) * cRainLo * lRainLo;
+        float dl = 0, dr = 0;
+        if (rng.chance(pDrop)) {  // a drop: a short tick ringing at its own pitch, somewhere around
+          float a = rng.range(0.004f, 0.02f), pan = rng.uni();
+          dl = a * (1.f - pan); dr = a * pan;
+          float fc = rng.range(1800.f, 5200.f);
+          dropL.set(fc, 4.f); dropR.set(fc * 1.02f, 4.f);
+        }
+        L += dropL.bp(dl) * 6.f; R += dropR.bp(dr) * 6.f;
       }
       wbL[i] += L; wbR[i] += R;
       if (doRum) {
