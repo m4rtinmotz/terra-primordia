@@ -537,10 +537,11 @@ struct WorldRenderer {
 
   // distant terrain tiles (and their sea) of one level, drawn between 'cut' and 'outer' metres (horizontally)
   void drawFar(Program& p, ChunkManager& cm, int level, const Frustum& f, vec3 eye, double ox, double oz, float cut,
-               float outer, bool water) {
+               float outer, bool water, bool fill = false) {
     const float T = farTileSize(level);
     p.f1("uFarCut", cut);
     p.f1("uFarOuter", outer);
+    p.f1("uFarFill", fill ? 1.0f : 0.0f);
     for (auto& kv : cm.farTiles[level]) {
       const FarTile& t = kv.second;
       if (t.state != 2) continue;
@@ -549,10 +550,12 @@ struct WorldRenderer {
       float dx = std::max(std::max(off.x - eye.x, eye.x - (off.x + T)), 0.0f);
       float dz = std::max(std::max(off.z - eye.z, eye.z - (off.z + T)), 0.0f);
       if (outer > 0 && std::sqrt(dx * dx + dz * dz) > outer) continue;
-      // tiles completely inside the cut circle are hidden anyway
+      // tiles completely inside the cut circle are hidden anyway (unless they fill missing chunks);
+      // in the fill pass, tiles completely outside it have nothing to fill
       float fx = std::max(std::fabs(off.x - eye.x), std::fabs(off.x + T - eye.x));
       float fz = std::max(std::fabs(off.z - eye.z), std::fabs(off.z + T - eye.z));
-      if (std::sqrt(fx * fx + fz * fz) < cut) continue;
+      if (!fill && std::sqrt(fx * fx + fz * fz) < cut) continue;
+      if (fill && std::sqrt(dx * dx + dz * dz) >= cut) continue;
       float skirt = 42.0f * (float)(1 << (2 * level));
       vec3 mn = off + vec3(0, std::min(t.minH, WATER_LEVEL) - skirt, 0), mx = off + vec3(T, std::max(t.maxH, WATER_LEVEL) + 2.0f, T);
       if (!f.aabbVisible(mn, mx)) continue;
@@ -567,6 +570,61 @@ struct WorldRenderer {
     }
     p.f1("uFarCut", 0.0f);
     p.f1("uFarOuter", 0.0f);
+    p.f1("uFarFill", 0.0f);
+  }
+
+  // Chunk mask for the far shaders: one texel per chunk around the player, 1 where the near pass draws a chunk.
+  GLuint maskTex = 0;
+  int maskN = 0;
+  bool holes = false;  // some chunk inside the view distance is not drawn yet
+  void updateMask(const std::vector<VisChunk>& vis, double ox, double oz, double px, double pz, float viewDist,
+                  float out[3]) {
+    int R = (int)std::ceil(viewDist / CHUNK_SIZE) + 2;
+    int n = 2 * R + 1;
+    int64_t cx0 = (int64_t)std::floor(px / CHUNK_SIZE) - R, cz0 = (int64_t)std::floor(pz / CHUNK_SIZE) - R;
+    std::vector<uint8_t> m((size_t)n * n, 0);
+    int drawn = 0;
+    for (const VisChunk& v : vis) {
+      int64_t i = v.c->cx - cx0, j = v.c->cz - cz0;
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      m[(size_t)j * n + i] = 255;
+      if (v.dist < viewDist) drawn++;
+    }
+    // chunks whose nearest point is inside the view distance (the ones the far cut hides)
+    int want = 0;
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < n; i++) {
+        double x0 = (double)(cx0 + i) * CHUNK_SIZE, z0 = (double)(cz0 + j) * CHUNK_SIZE;
+        double dx = std::max(std::max(x0 - px, px - (x0 + CHUNK_SIZE)), 0.0);
+        double dz = std::max(std::max(z0 - pz, pz - (z0 + CHUNK_SIZE)), 0.0);
+        if (dx * dx + dz * dz < (double)viewDist * viewDist) want++;
+      }
+    holes = drawn < want;
+    if (!maskTex) {
+      glGenTextures(1, &maskTex);
+      glBindTexture(GL_TEXTURE_2D, maskTex);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, maskTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (n != maskN) glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, n, n, 0, GL_RED, GL_UNSIGNED_BYTE, m.data());
+    else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, n, n, GL_RED, GL_UNSIGNED_BYTE, m.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glActiveTexture(GL_TEXTURE0);
+    maskN = n;
+    out[0] = (float)((double)cx0 * CHUNK_SIZE - ox);
+    out[1] = (float)((double)cz0 * CHUNK_SIZE - oz);
+    out[2] = (float)n;
+  }
+
+  // level-0 tiles drawn with the near projection where chunks are still missing inside the view distance
+  void drawFarFill(Program& p, ChunkManager& cm, const Frustum& f, vec3 eye, double ox, double oz, float cut, bool water) {
+    if (!holes || cm.farRadius[0] <= 0) return;
+    drawFar(p, cm, 0, f, eye, ox, oz, cut, 0.0f, water, true);
   }
 
   // all far levels: each one starts where the finer level ends once that one is complete
@@ -1070,7 +1128,7 @@ int main(int argc, char** argv) {
   Program pPart = makeProgram(SH_PART_VS, SH_PART_FS, false, "particles");
   Program pPost = makeProgram(SH_POST_VS, SH_POST_FS, false, "post", false);
   Program* allProgs[] = {&pTerrain, &pTerrainS, &pVeg, &pVegS, &pCre, &pCreS, &pWater, &pSky, &pPart};
-  for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); }
+  for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); p->i1("uChunkMask", 3); }
   pPost.use();
   pPost.i1("uScene", 2);
   if (opt.modelKind >= 0) {
@@ -1425,6 +1483,12 @@ int main(int argc, char** argv) {
     vec3 eye = pl.pos + vec3(0, 1.7f + std::sin(pl.bob * 2.0f) * 0.045f * pl.bobAmt, 0);
     if (pl.swimming && pl.pos.y > wl - 1.6f) eye.y += std::sin((float)simTime * 1.6f) * 0.05f;
     float eyeWater = waterL(eye.x, eye.z);
+    {  // never let the camera's near plane (0.1 m) cut the water surface: that split the screen into a dry
+       // seabed below a line and the surface above it. Keep the eye clearly above or below the waterline.
+      const float band = 0.16f;
+      float dW = eye.y - eyeWater;
+      if (std::fabs(dW) < band) eye.y = eyeWater + (dW >= 0.0f ? band : -band);
+    }
     bool underwater = eye.y < eyeWater - 0.02f;
     float depthBelow = underwater ? eyeWater - eye.y : 0.0f;
     if (underwater != wasUnder && !paused) {
@@ -1465,13 +1529,18 @@ int main(int argc, char** argv) {
     // Two depth ranges: the far tiles (and the sky) are drawn first with their own projection, then the depth
     // buffer is cleared and the loaded world is drawn with a near projection. Far fragments always lie beyond
     // the loaded chunks horizontally, so they can never hide them; this keeps depth precision for both.
-    float nearFar = std::sqrt((S.viewDistance + 260.0f) * (S.viewDistance + 260.0f) + 3000.0f * 3000.0f);
+    float nearFar = std::sqrt((S.viewDistance + 260.0f) * (S.viewDistance + 260.0f) +
+                              std::max(3000.0f, eye.y + 400.0f) * std::max(3000.0f, eye.y + 400.0f));
     mat4 proj = perspective(fov, aspect, 0.1f, nearFar);
     mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
     mat4 vp = proj * view;
     Frustum fr;
     fr.fromMatrix(vp);
-    mat4 projFar = perspective(fov, aspect, std::max(S.viewDistance * 0.7f, 10.0f), worldEnd * 1.15f + 6000.0f);
+    // The far near plane must stay in front of every far fragment: those lie beyond viewDistance horizontally,
+    // but their view depth is only distance * cos(angle off the view axis), smallest in the screen corners.
+    // A plane at 0.7 * viewDistance clipped the far tiles next to the loaded chunks (holes seen from the air).
+    float tanY = std::tan(fov * 0.5f), cornerCos = 1.0f / std::sqrt(1.0f + tanY * tanY * (1.0f + aspect * aspect));
+    mat4 projFar = perspective(fov, aspect, std::max(S.viewDistance * cornerCos * 0.9f, 10.0f), worldEnd * 1.15f + 6000.0f);
     mat4 vpFar = projFar * view;
     Frustum frFar;
     frFar.fromMatrix(vpFar);
@@ -1505,6 +1574,8 @@ int main(int argc, char** argv) {
       if (dd > S.viewDistance + 64.0f) continue;  // eviction ring: loaded but not shown
       vis.push_back({&c, off, dd});
     }
+    float maskInfo[3];
+    wr.updateMask(vis, originX, originZ, absX, absZ, S.viewDistance, maskInfo);
 
     auto setCommon = [&](Program& p, const mat4& viewProj) {
       p.use();
@@ -1542,6 +1613,8 @@ int main(int argc, char** argv) {
       p.f1("uWaterY", eyeWater);
       p.f1("uFarCut", 0.0f);
       p.f1("uFarOuter", 0.0f);
+      p.f1("uFarFill", 0.0f);
+      p.v3("uMaskInfo", vec3(maskInfo[0], maskInfo[1], maskInfo[2]));
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
@@ -1611,7 +1684,8 @@ int main(int argc, char** argv) {
         const Frustum& lf = shadows.fr[i];
         float reach = shadows.ends[i] + shadowReachExtra;
         setCommon(pTerrainS, shadows.mats[i]);
-        wr.drawTerrain(pTerrainS, vis, lf, eye, reach, 1);
+        // same LODs as the main pass: a coarser caster mesh casts sawtooth shadows on steep slopes
+        wr.drawTerrain(pTerrainS, vis, lf, eye, reach, 0);
         setCommon(pVegS, shadows.mats[i]);
         pVegS.f1("uWind", wind);
         wr.drawVegetation(pVegS, vis, lf, eye, S.viewDistance, i, (i == 0 && shadows.n > 1) ? 0 : 1, reach);
@@ -1670,6 +1744,7 @@ int main(int argc, char** argv) {
     // near pass: the loaded world
     setCommon(pTerrain, vp);
     wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+    if (S.horizonDistance > 0) wr.drawFarFill(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, false);
     setCommon(pVeg, vp);
     pVeg.f1("uWind", wind);
     wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
@@ -1683,6 +1758,7 @@ int main(int argc, char** argv) {
     glDepthMask(GL_FALSE);  // water and particles do not write depth
     setCommon(pWater, vp);
     wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
+    if (S.horizonDistance > 0) wr.drawFarFill(pWater, cm, fr, eye, originX, originZ, S.viewDistance, true);
     if (particles.active) {
       glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied: glows add, leaves and specks cover
       glEnable(GL_PROGRAM_POINT_SIZE);

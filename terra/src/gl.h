@@ -98,6 +98,7 @@ typedef std::ptrdiff_t GLintptr;
 #define GL_DEPTH_COMPONENT32F 0x8CAC
 #define GL_RGBA8 0x8058
 #define GL_RGB8 0x8051
+#define GL_R8 0x8229
 #define GL_RGBA16F 0x881A
 #define GL_R11F_G11F_B10F 0x8C3A
 #define GL_HALF_FLOAT 0x140B

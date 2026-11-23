@@ -33,6 +33,26 @@ uniform float uShadowOn;     // 0..1 weight
 uniform float uShadowFar;
 uniform float uFarCut;       // >0: discard fragments closer than this (distant terrain under the loaded chunks)
 uniform float uFarOuter;     // >0: discard fragments farther than this (where the next, coarser level takes over)
+uniform float uFarFill;      // 1: distant terrain drawn in the near pass, only where no chunk is loaded yet
+uniform sampler2D uChunkMask;  // 1 texel per chunk around the player: 1 = loaded and drawn by the near pass
+uniform vec3 uMaskInfo;        // xy: position of texel (0,0)'s corner, z: mask size in texels
+
+bool chunkDrawn(vec2 p) {
+  ivec2 t = ivec2(floor((p - uMaskInfo.xy) / 128.0));
+  int n = int(uMaskInfo.z);
+  if (t.x < 0 || t.y < 0 || t.x >= n || t.y >= n) return false;
+  return texelFetch(uChunkMask, t, 0).r > 0.5;
+}
+// distant tiles under the loaded world: hidden where a chunk covers them; where a chunk is still missing
+// (fast flight outruns the streaming) they fill the hole instead of leaving the sky showing through
+bool farDiscard(vec3 wp) {
+  float hd = length(wp.xz - uCamPos.xz);
+  if (uFarOuter > 0.0 && hd >= uFarOuter) return true;
+  if (uFarCut <= 0.0) return false;
+  bool inside = hd < uFarCut;
+  bool covered = inside && chunkDrawn(wp.xz);
+  return uFarFill > 0.5 ? (covered || !inside) : covered;
+}
 
 vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
@@ -176,8 +196,7 @@ void main() {
 #ifdef SHADOW
   oColor = vec4(1.0);
 #else
-  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
-  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
+  if (farDiscard(vWPos)) discard;
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
   float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0), sand = clamp(vMat.z, 0.0, 1.0);
@@ -444,8 +463,7 @@ float wavesH(vec2 p, float t, float fw) {
 void main() {
   float depth = vDepth;
   if (depth < -0.05) discard;
-  if (uFarCut > 0.0 && length(vWPos.xz - uCamPos.xz) < uFarCut) discard;
-  if (uFarOuter > 0.0 && length(vWPos.xz - uCamPos.xz) >= uFarOuter) discard;
+  if (farDiscard(vWPos)) discard;
   float t = uTime;
   vec2 p = mod(vWPos.xz + uNoiseOffset, 4096.0);
   float e = 0.15;
