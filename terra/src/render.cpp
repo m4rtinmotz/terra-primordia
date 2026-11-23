@@ -327,8 +327,8 @@ void SceneTargets::resolve() {
 
 // ------------------------------------------------------------------ particles
 void Particles::init() {
-  // slots per role: fireflies, pollen, snow, bubbles, leaves, dust, midges, spray
-  static const int SLOTS[PR_COUNT] = {140, 180, 160, 120, 300, 160, 192, 96};
+  // slots per role: fireflies, pollen, snow, bubbles, leaves, dust, midges, spray, blizzard snow
+  static const int SLOTS[PR_COUNT] = {140, 180, 160, 120, 300, 160, 192, 96, 1400};
   ps.clear();
   for (int r = 0; r < PR_COUNT; r++)
     for (int k = 0; k < SLOTS[r]; k++) {

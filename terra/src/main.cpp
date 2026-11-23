@@ -109,6 +109,78 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
   return a;
 }
 
+// ============================================================== biome ambience
+// Each biome has its own air, applied on top of the time of day (not under water):
+//  - jungle: a humid green-grey haze under the canopy, soft green light (fades above the canopy);
+//  - snowy highlands: a blizzard that never stops: ~15-35 m of sight breathing with the gusts, a white-out
+//    sky, flat shadowless light, driven snow (fades out above ~70-200 m in flight: the storm is a low layer);
+//  - marsh: low mist over the water and a grey-green haze; taiga: blue-grey, misty mornings;
+//  - tundra: pale, cold and flat light; desert: harsh, warm light in a dusty ochre haze;
+//  - savanna: golden light and a warm hazy horizon; forest: a slightly mellow, green-gold light.
+struct Ambience {
+  float storm = 0;  // 0..1 blizzard strength (particles, wind, sound)
+  float gust = 0;   // 0..1 current storm gust
+};
+static Ambience biomeAmbience(Atmos& a, const float* sb, float aboveGround, float hours, float t) {
+  Ambience am;
+  auto lumOf = [](vec3 c) { return c.x * 0.3f + c.y * 0.6f + c.z * 0.1f; };
+  const float lum = lumOf(a.fogCol);
+  const float morning = std::exp(-std::pow((hours - 7.0f) / 1.8f, 2.0f));
+  float haze = 0.0f;
+  vec3 hazeCol = a.fogCol;
+  float hazeW = 0.0f;  // weight of the haze colour over the plain sky colour
+  auto addHaze = [&](float w, float density, vec3 col, float colW = 1.0f) {
+    if (w <= 0.001f) return;
+    haze = std::max(haze, density * w);
+    float cw = w * colW;
+    hazeCol = lerp(hazeCol, col * lum, cw / std::max(hazeW + cw, 1e-3f));
+    hazeW += cw;
+  };
+  // regional mists (light: hundreds of metres of sight), thinner from the air
+  float low = 1.0f - smoothstepf(30.0f, 160.0f, aboveGround);
+  addHaze(sb[BI_MARSH] * low, 0.0042f * (1.0f + 0.6f * morning), vec3(0.84f, 0.93f, 0.86f));
+  addHaze(sb[BI_CONIFER] * low, 0.0024f * (1.0f + 1.0f * morning), vec3(0.84f, 0.92f, 1.04f));
+  addHaze(sb[BI_TUNDRA] * low, 0.0016f, vec3(0.95f, 0.98f, 1.05f));
+  // low mist lying on the wetlands (height mist near the water level: also seen from the air)
+  a.mist += sb[BI_MARSH] * (0.5f + 0.4f * morning) + sb[BI_CONIFER] * 0.2f * morning;
+  // jungle interior
+  float jung = smoothstepf(0.25f, 0.85f, sb[BI_JUNGLE]) * (1.0f - smoothstepf(25.0f, 70.0f, aboveGround));
+  addHaze(jung, 0.0075f, vec3(0.70f, 0.92f, 0.64f) * 0.8f, 0.75f);
+  if (jung > 0.001f) {
+    a.lightCol = a.lightCol * lerp(vec3(1.0f), vec3(0.90f, 1.0f, 0.78f), jung);
+    a.skyAmb = a.skyAmb * lerp(vec3(1.0f), vec3(0.66f, 0.82f, 0.58f), jung);
+    a.groundAmb = a.groundAmb * lerp(vec3(1.0f), vec3(0.80f, 0.92f, 0.70f), jung);
+    a.sunGlow = a.sunGlow * (1.0f - 0.6f * jung);
+  }
+  // dry lands: harsh warm sun and a dusty ochre distance; golden savanna light; mellow forest light
+  float desert = sb[BI_DESERT], savanna = sb[BI_SAVANNA];
+  a.lightCol = a.lightCol * lerp(vec3(1.0f), vec3(1.12f, 1.0f, 0.80f), desert * 0.8f + savanna * 0.7f);
+  a.fogCol = lerp(a.fogCol, vec3(0.82f, 0.68f, 0.48f) * lum * 1.15f, desert * 0.6f + savanna * 0.3f);
+  a.fogDensity *= (1.0f + 3.0f * desert + 1.0f * savanna) * (1.0f - 0.35f * sb[BI_PLAINS]);  // dust; crisp plains air
+  a.lightCol = a.lightCol * lerp(vec3(1.0f), vec3(1.02f, 1.0f, 0.90f), sb[BI_FOREST] * 0.6f);
+  a.lightCol = a.lightCol * lerp(vec3(1.0f), vec3(0.92f, 0.96f, 1.06f), sb[BI_TUNDRA] * 0.6f);
+  a.shadowStrength *= 1.0f - 0.25f * sb[BI_TUNDRA];
+  // blizzard over the snowy highlands
+  float bl = smoothstepf(0.3f, 0.75f, sb[BI_SNOW]) * (1.0f - smoothstepf(70.0f, 200.0f, aboveGround));
+  am.storm = bl;
+  am.gust = clampf(0.5f + 0.32f * std::sin(t * 0.29f) + 0.18f * std::sin(t * 0.71f + 2.0f) + 0.1f * std::sin(t * 1.9f), 0.0f, 1.0f);
+  if (bl > 0.001f) {
+    float sight = lerpf(36.0f, 15.0f, am.gust);  // ~95 % white at this distance
+    vec3 storm = vec3(0.84f, 0.88f, 0.97f) * 1.2f;
+    addHaze(bl, 1.9f / sight, storm);
+    vec3 white = storm * lum;
+    a.fogCol = lerp(a.fogCol, white, bl);
+    a.lightCol = a.lightCol * (1.0f - 0.75f * bl);  // the sun is a pale disc somewhere: flat, diffuse light
+    a.skyAmb = lerp(a.skyAmb, white * 0.95f, bl * 0.8f);
+    a.groundAmb = lerp(a.groundAmb, white * 0.55f, bl * 0.8f);
+    a.sunGlow = a.sunGlow * (1.0f - bl);
+    a.shadowStrength *= 1.0f - 0.85f * bl;
+  }
+  a.haze = haze;
+  if (hazeW > 0.0f) a.fogCol = lerp(a.fogCol, hazeCol, std::min(1.0f, hazeW) * smoothstepf(0.0f, 0.004f, haze));
+  return am;
+}
+
 // ============================================================== app state
 struct Options {
   uint32_t seed = 0;
@@ -1509,22 +1581,9 @@ int main(int argc, char** argv) {
       if (underwater) particles.burstBubbles(eye + vec3(0, -0.3f, 0), 24);
       wasUnder = underwater;
     }
-    if (!underwater) {
-      // jungle interior: a humid green-grey haze shortens the sight lines and the light under the canopy turns soft
-      // and green; it fades out as the player rises above the canopy so the roof of the jungle stays visible
-      float jw = smoothstepf(0.25f, 0.85f, smoothBiome[BI_JUNGLE]);
-      float under = 1.0f - smoothstepf(25.0f, 70.0f, eye.y - std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL));
-      float k = jw * under;
-      if (k > 0.001f) {
-        float lum = at.fogCol.x * 0.3f + at.fogCol.y * 0.6f + at.fogCol.z * 0.1f;
-        at.fogCol = lerp(at.fogCol, vec3(0.70f, 0.92f, 0.64f) * lum * 0.8f, 0.75f * k);
-        at.haze = 0.0075f * k;
-        at.lightCol = at.lightCol * lerp(vec3(1.0f), vec3(0.90f, 1.0f, 0.78f), k);
-        at.skyAmb = at.skyAmb * lerp(vec3(1.0f), vec3(0.66f, 0.82f, 0.58f), k);
-        at.groundAmb = at.groundAmb * lerp(vec3(1.0f), vec3(0.80f, 0.92f, 0.70f), k);
-        at.sunGlow = at.sunGlow * (1.0f - 0.6f * k);
-      }
-    }
+    Ambience amb;
+    if (!underwater)
+      amb = biomeAmbience(at, smoothBiome, eye.y - std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL), hours, (float)simTime);
     if (underwater) {  // murky water: short teal fog, no sky glow
       float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
       // darker and bluer with depth, never fully black (the abyss stays readable)
@@ -1573,7 +1632,8 @@ int main(int argc, char** argv) {
       shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
       shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
     }
-    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_SNOW] * 0.35f;
+    float wind = 0.7f + 0.3f * std::sin((float)simTime * 0.05f) + smoothBiome[BI_TUNDRA] * 0.3f + smoothBiome[BI_SNOW] * 0.35f +
+                 amb.storm * (0.5f + 0.8f * amb.gust);
     float noiseOffX = (float)std::fmod(originX, 65536.0), noiseOffZ = (float)std::fmod(originZ, 65536.0);
 
     std::vector<VisChunk> vis;
@@ -1660,7 +1720,7 @@ int main(int argc, char** argv) {
       pe.seaLevel = WATER_LEVEL;
       pe.lightCol = at.lightCol;
       pe.skyAmb = at.skyAmb;
-      pe.wind = vec3(0.8f, 0, 0.55f) * (wind * 1.4f);
+      pe.wind = vec3(0.8f, 0, 0.55f) * lerpf(wind * 1.4f, 8.0f + 7.0f * amb.gust, amb.storm);  // a gale in the blizzard
       float warm = 1.0f - snowFall;
       pe.amount[PR_FIREFLY] = clampf(0.3f + sb[BI_FOREST] * 0.55f + sb[BI_JUNGLE] * 0.7f + sb[BI_MARSH] * 0.7f + sb[BI_PLAINS] * 0.15f -
                                      sb[BI_DESERT] * 0.25f - sb[BI_TUNDRA] * 0.3f - sb[BI_SNOW] * 0.2f, 0.0f, 1.0f) * warm;
@@ -1672,6 +1732,7 @@ int main(int argc, char** argv) {
       pe.amount[PR_DUST] = clampf(sb[BI_SAVANNA] * 0.9f + sb[BI_DESERT] * 0.9f + sb[BI_JUNGLE] * 0.5f + sb[BI_FOREST] * 0.3f +
                                   sb[BI_PLAINS] * 0.15f, 0.0f, 1.0f) * sun;
       pe.amount[PR_MIDGE] = clampf(sb[BI_MARSH] * 0.95f + sb[BI_JUNGLE] * 0.5f + sb[BI_FOREST] * 0.15f, 0.0f, 1.0f) * (1.0f - at.night * 0.6f) * warm;
+      pe.amount[PR_DRIFT] = amb.storm;
       pe.amount[PR_SPRAY] = nearSea ? 0.6f + 0.4f * clampf(wind - 0.5f, 0.0f, 1.0f) : 0.0f;
       particles.update(dt, eye, pe, groundL, waterL);
     }
@@ -1882,6 +1943,7 @@ int main(int argc, char** argv) {
       as.surf = (1.0f - smoothstepf(0.03f, 0.09f, contHere)) * smoothstepf(-0.12f, -0.05f, contHere) *
                 (1.0f - smoothstepf(15.0f, 45.0f, eye.y - WATER_LEVEL)) * (1.0f - 0.8f * smoothBiome[BI_MARSH]);
       as.wind = clampf(wind - 0.4f, 0, 1);
+      as.storm = amb.storm;
       as.altitude = std::max(groundL(eye.x, eye.z), WATER_LEVEL) - WATER_LEVEL;
       as.aboveGround = eye.y - std::max(groundL(eye.x, eye.z), WATER_LEVEL);
       as.speed = paused ? 0 : length(vec3(pl.vel.x, 0, pl.vel.z));
@@ -1909,10 +1971,10 @@ int main(int argc, char** argv) {
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
-      logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d\n",
+      logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d drift %d\n",
            particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],
            particles.drawn[PR_LEAF], particles.leafSources.size(), particles.drawn[PR_DUST], particles.drawn[PR_MIDGE],
-           particles.drawn[PR_SPRAY]);
+           particles.drawn[PR_SPRAY], particles.drawn[PR_DRIFT]);
       logf("test screenshot %s: %s (frames %d, abs pos %.1f %.1f %.1f, hour %.2f, biome %s, chunks %zu, animals %zu, birds %zu, underwater %d)\n",
            opt.screenshot, ok ? "ok" : "FAILED", frame, absX, (double)pl.pos.y, absZ, hours,
            (shownBiome < 0 || shownBiome >= BI_COUNT) ? "Open sea" : BIOME_NAMES[shownBiome], cm.chunks.size(), fauna.animals.size(), fauna.birds.size(),

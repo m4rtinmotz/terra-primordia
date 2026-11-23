@@ -16,7 +16,7 @@ uniform float uFogDensity;   // haze extinction at sea level (1/m); under water:
 uniform float uFogHeight;    // haze scale height (m); 0 = plain distance fog (under water)
 uniform float uFogEnd;       // horizontal distance where the drawn world ends (fully hazed there); 0 = none
 uniform float uMist;
-uniform float uHaze;         // dense near haze (jungle interior), applied in full even on summits
+uniform float uHaze;         // dense near haze (jungle interior, blizzard, mists), applied in full even on summits
 uniform float uExposure;
 uniform float uNight;
 uniform vec3 uOffset;        // chunk origin relative to the render origin
@@ -105,12 +105,13 @@ float hazeAmount(vec3 wp) {
   if (uFogEnd > 0.0) f = max(f, smoothstep(uFogEnd * 0.70, uFogEnd, length(dv.xz)));
   return f;
 }
+// dense near haze of the biome air (jungle humidity, snowstorm, marsh mist): limits the sight distance
+float nearHaze(vec3 wp) { return 1.0 - exp(-pow(length(wp - uCamPos) * uHaze, 1.7)); }
 vec3 applyFog(vec3 c, vec3 wp) {
   vec3 dv = wp - uCamPos;
   float dist = length(dv);
   vec3 d = dv / max(dist, 1e-3);
-  float f = hazeAmount(wp);
-  f = max(f, 1.0 - exp(-pow(length(dv) * uHaze, 1.7)));  // jungle interior haze (near, humid)
+  float f = max(hazeAmount(wp), nearHaze(wp));
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
@@ -207,6 +208,17 @@ void main() {
   vec3 n = normalize(vNrm);
   vec2 np = vWPos.xz + uNoiseOffset;
   float rock = clamp(vMat.x, 0.0, 1.0), snow = clamp(vMat.y, 0.0, 1.0), sand = clamp(vMat.z, 0.0, 1.0);
+  // lake ice: the vertex value is a wide ramp across the shore; the shoreline is where it crosses 0.5,
+  // wobbled by noise and anti-aliased (a per-vertex step drew the terrain triangles as a sawtooth)
+  float iceRaw = clamp(vIce, 0.0, 1.0), ice = 0.0;
+  if (iceRaw > 0.01) {
+    vec2 ip = mod(np, 4096.0);
+    float e = iceRaw + (pn(ip, 520.0) * 0.65 + pn(ip + vec2(13.0, 57.0), 1900.0) * 0.35 - 0.5) * 0.22;
+    float aa = fwidth(e) * 0.8 + 0.003;
+    ice = smoothstep(0.5 - aa, 0.5 + aa, e);
+    snow *= 1.0 - ice;
+    rock *= 1.0 - ice;
+  }
   // small-scale relief in the shading: wind-sculpted ripples on snow, facets on bare rock (fades with distance)
   float camD = length(vWPos - uCamPos);
   float bumpK = (snow * 0.22 + rock * (1.0 - snow) * 0.35) * (1.0 - smoothstep(150.0, 900.0, camD));
@@ -272,7 +284,6 @@ void main() {
     alb *= 0.8 + 0.9 * cst * exp(-(uWaterY - vWPos.y) * 0.3);
   }
   // lake ice: smooth (none of the ground grain), with white cracks, frosted patches and trapped bubbles
-  float ice = clamp(vIce, 0.0, 1.0);
   if (ice > 0.01) {
     vec2 cq = wq + (vec2(pn(wq + vec2(9.0, 4.0), 900.0), pn(wq + vec2(2.0, 7.0), 900.0)) - 0.5) * 2.0;
     // cracks: hairlines one or two pixels wide (fwidth keeps them thin at any distance)
@@ -281,7 +292,11 @@ void main() {
                   (1.0 - smoothstep(0.0, fwidth(l2) * 1.0 + 0.0015, l2)) * 0.45 * lodK(1.2, fw);
     // clear black ice and white frosted / snow-dusted patches
     float clear = smoothstep(0.55, 0.75, pn(wq + vec2(70.0, 13.0), 160.0));
-    vec3 iceAlb = vCol * (0.96 + 0.08 * big) * mix(1.0, 0.55, clear);
+    // dark clear ice in the middle, whiter (snow-dusted, frosted) patches and a frosted rim along the shore
+    float frost = smoothstep(0.3, 0.7, pn(wq + vec2(4.0, 6.0), 50.0)) * 0.6;
+    frost = max(frost, (1.0 - smoothstep(0.5, 0.6, iceRaw)) * 0.7);
+    vec3 iceC = toLinear(mix(vec3(0.24, 0.36, 0.44), vec3(0.66, 0.74, 0.80), frost));
+    vec3 iceAlb = iceC * (0.96 + 0.08 * big) * mix(1.0, 0.55, clear * (1.0 - frost));
     iceAlb = mix(iceAlb, toLinear(vec3(0.82, 0.88, 0.93)), clamp(crack, 0.0, 1.0) * 0.38);
     alb = mix(alb, iceAlb, ice);
     n = normalize(mix(n, vec3(0.0, 1.0, 0.0), ice));
@@ -664,6 +679,8 @@ void main() {
     float fade = smoothstep(0.0, 0.25, y);
     col = mix(col, cc, cover * fade * 0.92);
   }
+  // thick near haze (a blizzard) hides the sky too: only the glow of the storm all around
+  col = mix(col, fogColorDir(d), smoothstep(0.004, 0.04, uHaze));
   oColor = vec4(finalColor(col), 1.0);
 }
 )GLSL";
@@ -672,7 +689,8 @@ void main() {
 [[maybe_unused]] static const char* SH_PART_VS = R"GLSL(
 layout(location = 0) in vec4 aPosSize;
 layout(location = 1) in vec4 aCol;
-layout(location = 2) in vec4 aShape;   // shape (0 additive glow, 1 leaf, 2 dark speck), angle, squash
+layout(location = 2) in vec4 aShape;   // shape (0 additive glow, 1 leaf, 2 dark speck, 3 streak), then
+                                       // angle, squash (leaf) or velocity xyz (streak)
 uniform mat4 uViewProj;
 uniform float uViewportH;
 out vec4 vCol;
@@ -683,10 +701,19 @@ void main() {
   vec4 cp = uViewProj * vec4(aPosSize.xyz, 1.0);
   gl_Position = cp;
   float px = aPosSize.w * uViewportH / max(cp.w, 0.1);
-  gl_PointSize = clamp(px, 1.0, 64.0);
   vCol = aCol;
-  vCol.a *= clamp(px, 0.35, 1.0);   // sub-pixel particles fade instead of turning into full pixels
   vShape = aShape.xyz;
+  if (aShape.x > 2.5) {
+    // wind-driven snow: a short motion streak along the flake's screen-space velocity (~1/30 s of travel)
+    vec4 cq = uViewProj * vec4(aPosSize.xyz - aShape.yzw * 0.035, 1.0);
+    vec2 sd = (cp.xy / max(cp.w, 0.1) - cq.xy / max(cq.w, 0.1)) * 0.5 * uViewportH;
+    float len = length(sd);
+    float size = max(px, len);
+    vShape = vec3(3.0, atan(-sd.y, sd.x), clamp(px / max(size, 1e-3), 0.12, 1.0));
+    px = size;
+  }
+  gl_PointSize = clamp(px, 1.0, 64.0);
+  vCol.a *= clamp(px, 0.35, 1.0);   // sub-pixel particles fade instead of turning into full pixels
 }
 )GLSL";
 
@@ -712,13 +739,23 @@ void main() {
     float hw = 0.42 * max(abs(vShape.z), 0.1) * (1.0 - r.y * r.y);
     if (abs(r.x) > hw || abs(r.y) > 0.98) discard;
     col *= 0.8 + 0.2 * smoothstep(0.0, 0.35, abs(r.x) / max(hw, 1e-3));   // midrib
-    a = vCol.a;
-  } else {
+    // lit like the foliage: sunlight only where the canopy lets it through, brighter when facing the light
+    float facing = 0.55 + 0.45 * abs(vShape.z);
+    col *= mix(uGroundAmb, uSkyAmb, 0.6) * 0.85 + uLightCol * (0.5 * facing * shadowFactor(vWPos, uLightDir));
+    oColor = vec4(finalColor(applyFog(col, vWPos)) * vCol.a, vCol.a);
+    return;
+  } else if (vShape.x < 2.5) {
     float r2 = dot(q, q);
     if (r2 > 1.0) discard;
     a = smoothstep(1.0, 0.2, r2) * vCol.a;
+  } else {   // streak: an ellipse stretched along the motion (angle in point coordinates, y down)
+    float cs = cos(vShape.y), sn = sin(vShape.y);
+    vec2 r = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+    float r2 = r.x * r.x + (r.y * r.y) / (vShape.z * vShape.z);
+    if (r2 > 1.0) discard;
+    a = smoothstep(1.0, 0.1, r2) * vCol.a;
   }
-  a *= 1.0 - hazeAmount(vWPos);
+  a *= 1.0 - max(hazeAmount(vWPos), nearHaze(vWPos));
   vec3 c = finalColor(col);
   oColor = vec4(c * a, a * cover);
 }
