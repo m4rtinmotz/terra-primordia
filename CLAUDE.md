@@ -11,7 +11,7 @@ local only). When asked, read them, sort them into `docs/ROADMAP.md`, then clear
 
 ## Stack
 - C++17, OpenGL 3.3 core, GLFW 3.4, miniaudio (sound is synthesized). Single executable, no asset files.
-- Developed on a headless Debian 13 server; builds a fully static Windows x64 `.exe` (mingw-w64 cross-compile)
+- Developed on Debian 13 under WSL2 (renders headless, see below); builds a fully static Windows x64 `.exe` (mingw-w64 cross-compile)
   and a Linux x64 binary (GLFW, libstdc++ and libgcc linked statically: needs only glibc >= 2.38 + system GL/X11
   or Wayland, loaded at runtime). macOS is out of scope.
 
@@ -47,13 +47,17 @@ Pitfalls: GLFW's Linux configure needs `pkg-config`; if `deps/glfw-*` gets stale
 system `libglfw.so` and the shipped binary would require it.
 
 ## Screenshots and visual checks (headless)
-Mesa llvmpipe renders under Xvfb, ~10 s per 960x540 shot. Start `Xvfb :99 -ac -screen 0 1600x900x24 &` once.
+Dev machine: Debian 13 under WSL2 with an NVIDIA RTX 5060. **Never render on `DISPLAY=:0`** (WSLg would open a
+window on the user's Windows desktop): always use Xvfb `:99` (`Xvfb :99 -ac -screen 0 1600x900x24 &` once).
+GPU rendering stays headless: `GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA` (Mesa d3d12 driver;
+without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot instead of ~14 s with llvmpipe
+(check with `glxinfo -B`). `shots.sh` sets this automatically when `/dev/dxg` exists (`GPU=0` forces llvmpipe).
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
   mountain valley/slope/summit/inside/far/flight/dusk, sea from high above, deep sea, marsh water, a site, underwater,
-  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 3).
+  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes ~40 s on GPU).
   Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
-- Single shot: `DISPLAY=:99 timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
+- Single shot: `DISPLAY=:99 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
   --screenshot out.bmp` (+ `--pos X Z`, `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--dive`, `--time H`,
   `--preset 0..3`, `--peek CREATURE_TYPE`). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
 - `--map out.bmp [SIZE_M]` top-down overview (`--maph`: coloured by height, best to judge relief); `--sitestats R`
@@ -61,7 +65,7 @@ Mesa llvmpipe renders under Xvfb, ~10 s per 960x540 shot. Start `Xvfb :99 -ac -s
   must be identical across runs and between builds that do not intend to change the world).
 - Asset preview: `--model plant|species|creature ID [--detail 0..2] [--yaw DEG] --screenshot f.bmp` renders one
   mesh from two angles next to a 1.8 m red reference pole and logs its vertex count and bounds.
-- llvmpipe is CPU heavy: on this 16-core machine run at most 4-5 renders in parallel (the full shots.sh set takes ~5 min).
+- llvmpipe (fallback) is CPU heavy: run at most 4-5 renders in parallel.
 - Sound: `g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl -lm`
   prints RMS levels (total / low band / high band) per listening context; verify sound changes with it.
 

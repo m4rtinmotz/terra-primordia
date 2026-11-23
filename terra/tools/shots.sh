@@ -6,6 +6,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$HERE/build-linux/shots}"; FILTER="${2:-}"
 BIN="$HERE/build-linux/TerraPrimordia"
+# WSL2: render on the GPU through Mesa's d3d12 driver (still headless under Xvfb, no window on the
+# Windows desktop). GPU=0 forces llvmpipe. Prefers the NVIDIA adapter over an integrated GPU.
+if [[ "${GPU:-1}" != 0 && -e /dev/dxg ]]; then
+  export GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
+  JOBS="${JOBS:-6}"
+fi
 JOBS="${JOBS:-3}"   # parallel renders (llvmpipe is CPU heavy)
 mkdir -p "$OUT"
 pgrep -x Xvfb >/dev/null || { Xvfb :99 -ac -screen 0 1600x900x24 >/dev/null 2>&1 & sleep 2; }
