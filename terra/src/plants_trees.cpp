@@ -38,6 +38,7 @@ void smoothTube(MeshData& m, const std::vector<vec3>& path, const std::vector<fl
     float tt = (float)k / (float)(n - 1);
     vec3 col = lerp(col0, col1, tt);
     float fl = flexAt(path[k].y, flexH, flexScale);
+    SolidScope wood(m, m.solidOn || radii[k] >= SOLID_MIN_R);
     for (int i = 0; i <= segs; i++) {
       float a = (float)i / segs * 2 * PI;
       vec3 nn = s * std::cos(a) + t * std::sin(a);
@@ -54,6 +55,7 @@ void smoothTube(MeshData& m, const std::vector<vec3>& path, const std::vector<fl
   if (capTop) {
     vec3 top = path[n - 1];
     vec3 dir = normalize(path[n - 1] - path[n - 2]);
+    SolidScope wood(m, m.solidOn || radii[n - 1] >= SOLID_MIN_R);
     uint32_t ci = m.add(top + dir * radii[n - 1] * 0.5f, dir, col1, flexAt(top.y, flexH, flexScale));
     uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
     for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
@@ -320,6 +322,7 @@ void buildBaobab(MeshData& m, Rng& r, int detail) {
     vec3 c = lerp(barkDark, bark, smoothstepf(0.0f, 0.25f, t));
     return c * streak[(size_t)(i * 16 / segs) % 16];
   };
+  m.solidOn = true;  // the trunk and its cap
   lathe(m, ys, segs, radAt, colAt, H, 0.05f);
   // cap the neck (top of the trunk) so it is closed when seen from above
   {
@@ -335,6 +338,7 @@ void buildBaobab(MeshData& m, Rng& r, int detail) {
       m.tri(ci, m.add(p1, normalize(vec3(p1.x, 1.5f, p1.z)), bark * 0.95f, 0), m.add(p0, normalize(vec3(p0.x, 1.5f, p0.z)), bark * 0.95f, 0));
     }
   }
+  m.solidOn = false;
 
   // root-like branches
   int nb = lodPick(detail, NB, NB, 5);
@@ -413,7 +417,8 @@ void buildScaleTree(MeshData& m, Rng& r, int detail) {
     tufts.push_back({trunkAt(y) + d * (R0 * 0.6f), d, r.range(0.9f, 1.3f)});
   }
 
-  // trunk with diamond leaf-cushion scales
+  // trunk with diamond leaf-cushion scales (solid)
+  SolidScope wood(m);
   float topR = R0 * 0.55f;
   auto radiusAt = [&](float y) {
     float t = clampf(y / forkY, 0, 1);
@@ -463,6 +468,7 @@ void buildScaleTree(MeshData& m, Rng& r, int detail) {
     }
     smoothTube(m, path, rad, detail == 1 ? 6 : 4, barkLo, (barkLo + barkHi) * 0.5f, H, 0.05f);
   }
+  m.solidOn = false;  // the branches are solid where thick enough (smoothTube), the tufts never
 
   // forked branches
   for (const Seg& s : segsList) {

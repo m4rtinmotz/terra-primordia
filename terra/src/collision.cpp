@@ -2,14 +2,17 @@
 #include <algorithm>
 #include <cmath>
 
-std::shared_ptr<CollisionMesh> buildCollisionMesh(const MeshData& m, float cell) {
+std::shared_ptr<CollisionMesh> buildCollisionMesh(const MeshData& m, float cell, bool rigidAll) {
   auto out = std::make_shared<CollisionMesh>();
   CollisionMesh& c = *out;
   for (size_t i = 0; i + 2 < m.idx.size(); i += 3) {
-    const Vtx& a = m.v[m.idx[i]];
-    const Vtx& b = m.v[m.idx[i + 1]];
-    const Vtx& d = m.v[m.idx[i + 2]];
-    if (a.flex > 1e-4f || b.flex > 1e-4f || d.flex > 1e-4f) continue;  // sways in the wind: foliage
+    uint32_t ia = m.idx[i], ib = m.idx[i + 1], id = m.idx[i + 2];
+    const Vtx& a = m.v[ia];
+    const Vtx& b = m.v[ib];
+    const Vtx& d = m.v[id];
+    bool wood = m.solid[ia] && m.solid[ib] && m.solid[id];
+    bool rigid = rigidAll && a.flex <= 1e-4f && b.flex <= 1e-4f && d.flex <= 1e-4f;  // sways in the wind: foliage
+    if (!wood && !rigid) continue;
     vec3 pa(a.px, a.py, a.pz), pb(b.px, b.py, b.pz), pd(d.px, d.py, d.pz);
     vec3 cr = cross(pb - pa, pd - pa);
     float len = length(cr);

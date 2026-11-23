@@ -265,6 +265,7 @@ struct Options {
   const char* mapPath = nullptr;  // --map file.bmp SIZE_M: top-down overview of the world, then exit
   float mapSize = 16000;
   bool worldHash = false;         // --worldhash: hash of the static content around the start, then exit
+  bool colCheck = false;          // --colcheck: what of each species collides (solid wood, trunk at body height), then exit
   int siteStats = 0;              // --sitestats R: site counts / spacing / mesh cost over (2R+1)^2 regions, then exit
   float modelYaw = 35;
 };
@@ -484,6 +485,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--detail") o.modelDetail = (int)next(0);
     else if ((a == "--map" || a == "--maph") && i + 1 < argc) { o.mapHypso = a == "--maph"; o.mapPath = argv[++i]; o.mapSize = (float)next(16000); }
     else if (a == "--worldhash") o.worldHash = true;
+    else if (a == "--colcheck") o.colCheck = true;
     else if (a == "--sitestats") o.siteStats = (int)next(40);
     else if (a == "--yaw") o.modelYaw = (float)next(35);
   }
@@ -858,7 +860,6 @@ static uint64_t worldHash(const WorldGen& g, double x, double z) {
       mix(c->water.data(), c->water.size() * sizeof(WaterVtx));
       for (const StructPiece& p : c->structs) mix(p.mesh.v.data(), p.mesh.v.size() * sizeof(Vtx));
       for (int b = 0; b < NSUBC; b++) {
-        mix(c->colliders[b].data(), c->colliders[b].size() * sizeof(Collider));
         mix(c->props[b].data(), c->props[b].size() * sizeof(PropCollider));
       }
       for (const auto& m : c->siteCol) mix(m->v.data(), m->v.size() * sizeof(vec3));
@@ -1061,6 +1062,28 @@ int main(int argc, char** argv) {
   if (!opt.seedSet) opt.seed = (uint32_t)(std::chrono::high_resolution_clock::now().time_since_epoch().count() % 1000000u);
   logf("Terra Primordia v%s - seed %u\n", TERRA_VERSION, opt.seed);
 
+  if (opt.colCheck) {  // offline: the collision mesh of every species
+    const auto& cms = speciesCollision(opt.seed);
+    printf("%-16s %6s %6s %7s %7s %6s %6s  %s\n", "species", "trunkR", "sway", "verts", "colTris", "reach", "top", "body-height solid near the axis");
+    for (int sp = 0; sp < NSPECIES; sp++) {
+      const SpeciesDef& d = speciesDef(sp);
+      MeshData m = buildSpeciesMesh(sp, 0, opt.seed);
+      const CollisionMesh* cm = cms[sp].get();
+      // a trunk: solid triangles between 0.3 and 1.5 m within 1.5 x the trunk radius (+0.3 m) of the axis
+      int trunk = 0;
+      if (cm)
+        for (size_t t = 0; t < cm->n.size(); t++) {
+          const vec3* q = &cm->v[t * 3];
+          float y0 = std::min(q[0].y, std::min(q[1].y, q[2].y)), y1 = std::max(q[0].y, std::max(q[1].y, q[2].y));
+          float rr = 1e9f;
+          for (int k = 0; k < 3; k++) rr = std::min(rr, std::sqrt(q[k].x * q[k].x + q[k].z * q[k].z));
+          if (y1 > 0.3f && y0 < 1.5f && rr < d.trunkRadius * 1.5f + 0.3f) trunk++;
+        }
+      printf("%-16s %6.2f %6.2f %7zu %7zu %6.1f %6.1f  %s\n", d.name, d.trunkRadius, d.sway, m.v.size(), cm ? cm->n.size() : (size_t)0,
+             cm ? cm->reach : 0.0f, cm ? cm->mx.y : 0.0f, trunk ? "yes" : (d.trunkRadius > 0 ? "NO TRUNK" : "-"));
+    }
+    return 0;
+  }
   if (opt.mapPath || opt.worldHash || opt.siteStats) {  // offline world tools: no window needed
     WorldGen g;
     g.init(opt.seed);

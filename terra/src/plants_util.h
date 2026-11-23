@@ -68,6 +68,7 @@ inline void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<f
     float tt = (float)k / (float)(n - 1);
     vec3 col = lerp(col0, col1, tt);
     float fl = flexAt(path[k].y, flexH, flexScale);
+    SolidScope wood(m, m.solidOn || radii[k] >= SOLID_MIN_R);
     for (int i = 0; i <= segs; i++) {
       float a = (float)i / segs * 2 * PI;
       vec3 nn = s * std::cos(a) + t * std::sin(a);
@@ -83,6 +84,7 @@ inline void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<f
     }
   if (capTop) {
     vec3 top = path[n - 1];
+    SolidScope wood(m, m.solidOn || radii[n - 1] >= SOLID_MIN_R);
     uint32_t ci = m.add(top, vec3(0, 1, 0), col1, flexAt(top.y, flexH, flexScale));
     uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
     for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
@@ -278,6 +280,7 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
     vec3 t = cross(s, dir);
     float tt = (float)k / (float)(n - 1);
     float fl = lerpf(flex0, flex1, tt);
+    SolidScope wood(m, m.solidOn || radius(tt, 0.0f) >= SOLID_MIN_R);
     for (int i = 0; i < segs; i++) {
       float a = (float)i / segs * 2 * PI;
       vec3 nn = s * std::cos(a) + t * std::sin(a);
@@ -298,6 +301,7 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
     vec3 dir = atEnd ? normalize(path[n - 1] - path[n - 2]) : normalize(path[0] - path[1]);
     uint32_t ring = start + (uint32_t)(k * segs);
     float fl = atEnd ? flex1 : flex0;
+    SolidScope wood(m, m.solid[ring] != 0);
     uint32_t ci = m.add(path[k] + dir * (radius(atEnd ? 1.0f : 0.0f, 0.0f) * 0.15f), dir, capCol, fl);
     uint32_t first = (uint32_t)m.v.size();
     for (int i = 0; i < segs; i++) {
@@ -316,7 +320,7 @@ inline void tubeCol(MeshData& m, const std::vector<vec3>& path, RadFn radius, in
 
 // Buttress root of a big tropical tree, for a trunk standing at the origin: a plank root that flows out of the
 // trunk at height h and sweeps down in a concave curve to the ground L metres out, bending sideways (bend -1..1),
-// wedge-shaped in section (half thickness th at the foot, thinner at the crest), smooth-shaded. Rigid.
+// wedge-shaped in section (half thickness th at the foot, thinner at the crest), smooth-shaded. Rigid and solid.
 inline void buttressRoot(MeshData& m, float yaw, float trunkR, float L, float h, float th, float bend, vec3 col, int detail) {
   const int K = detail == 0 ? 8 : 4, NR = 7;  // stations along the root, points around its section
   vec3 d(std::cos(yaw), 0, std::sin(yaw)), sd(-d.z, 0, d.x);
@@ -353,6 +357,7 @@ inline void buttressRoot(MeshData& m, float yaw, float trunkR, float L, float h,
       face(a, e, c, in);
     }
   uint32_t base = (uint32_t)m.v.size();
+  SolidScope wood(m);
   for (size_t i = 0; i < P.size(); i++) {
     float hf = clampf((P[i].y + 0.4f) / std::max(h, 0.5f), 0.0f, 1.0f);
     m.add(P[i], normalize(N[i] + vec3(0, 1e-4f, 0)), col * (0.82f + 0.18f * std::sqrt(hf)), 0.0f);
