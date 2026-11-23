@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace {
-// Lowland biome centres in (temperature, humidity) space, both in [-1, 1]. BI_SNOW is not placed by
+// Lowland biome centres in (temperature, humidity) space, both in [-1, 1]. BI_MOUNTAIN is not placed by
 // climate: it comes from the macro elevation (see biomeWeightsFrom).
 const float BIOME_T[BI_COUNT] = {0.05f, 0.00f, 0.70f, -0.50f, 0.55f, 0.30f, 0.75f, -0.80f, 0.0f};
 const float BIOME_H[BI_COUNT] = {-0.20f, 0.40f, 0.50f, 0.20f, -0.35f, 0.75f, -0.65f, -0.15f, 0.0f};
@@ -49,7 +49,7 @@ Macro WorldGen::macro(double x, double z) const {
   float hinter = smoothstepf(0.02f, 0.75f, m.cont);
   float reg = smooth01(nBase.fbm((x + ex) * 0.00022 - 17.0, (z + ez) * 0.00022 + 23.0, 3) * 1.4f + 0.5f);
   float hf = nPlateau.fbm((x + ex) * 0.00024 + 3.3, (z + ez) * 0.00024 - 8.8, 3);
-  float hl = smoothstepf(-0.02f, 0.28f, hf);
+  float hl = smoothstepf(-0.30f, 0.46f, hf);
   m.high = hl;
   m.elev = hinter * (6.0f + 42.0f * reg + 225.0f * hl * smoothstepf(0.10f, 0.45f, m.cont));
   // ---- climate: broad climate zones (~10 km) broken into biomes of ~1-2 km. Neighbouring biomes stay
@@ -65,7 +65,7 @@ Macro WorldGen::macro(double x, double z) const {
   m.temp0 = spread(tL + tM);
   m.humid = spread(hL + hM);
   m.temp = clampf(m.temp0 - m.elev * 0.0018f, -1.0f, 1.0f);  // highlands are cold
-  // ---- snowy highlands: above a snow line that depends on the climate, with a ragged edge
+  // ---- mountains: above a snow line that depends on the climate, with a ragged edge
   float edge = nSnow.fbm(x * 0.0035, z * 0.0035, 3) * 14.0f;
   float sl = snowLine(m.temp0);
   m.snow = smoothstepf(sl - 14.0f, sl + 16.0f, m.elev + edge);
@@ -76,7 +76,7 @@ void WorldGen::biomeWeightsFrom(const Macro& m, float* w) const {
   float sum = 0;
   float low = 1.0f - smoothstepf(14.0f, 32.0f, m.elev);  // wetlands only in the lowlands
   for (int b = 0; b < BI_COUNT; b++) {
-    if (b == BI_SNOW) { w[b] = 0; continue; }
+    if (b == BI_MOUNTAIN) { w[b] = 0; continue; }
     float dt = m.temp - BIOME_T[b], dh = m.humid - BIOME_H[b];
     float d2 = dt * dt + dh * dh;
     float k = 1.0f - d2 / 0.30f;
@@ -96,14 +96,14 @@ void WorldGen::biomeWeightsFrom(const Macro& m, float* w) const {
     float rest = 1.0f - w[BI_MARSH] - moved;
     if (rest > 1e-4f) {
       for (int b = 0; b < BI_COUNT; b++)
-        if (b != BI_MARSH && b != BI_SNOW) w[b] += moved * w[b] / rest;
+        if (b != BI_MARSH && b != BI_MOUNTAIN) w[b] += moved * w[b] / rest;
     } else {
       w[BI_FOREST] += moved;
     }
   }
   float ws = m.snow;
   for (int b = 0; b < BI_COUNT; b++) w[b] *= 1.0f - ws;
-  w[BI_SNOW] = ws;
+  w[BI_MOUNTAIN] = ws;
 }
 
 void WorldGen::biomeWeights(double x, double z, float* w) const { biomeWeightsFrom(macro(x, z), w); }
@@ -142,7 +142,7 @@ float WorldGen::cliffs(double x, double z, float cont, float marsh) const {
   return cliffK * cliffH * smoothstepf(0.006f, 0.022f, cont);
 }
 
-// Ground of the snowy highlands before the peaks and the lakes (the knolls over the macro elevation), as in
+// Ground of the mountains before the peaks and the lakes (the knolls over the macro elevation), as in
 // baseHeight without the fine detail. Frozen lakes take their ice level from it.
 float WorldGen::snowGround(double x, double z, float* snow) const {
   Macro M = macro(x, z);
@@ -155,10 +155,10 @@ float WorldGen::snowGround(double x, double z, float* snow) const {
   return base + smoothstepf(0.03f, 0.20f, M.cont) * (4.0f + hills * 5.0f + rolling * 6.0f + M.elev);
 }
 
-// Frozen lake basins of the snowy highlands: irregular round basins (~40-110 m) on a 260 m lattice.
+// Frozen lake basins of the mountains: irregular round basins (~40-110 m) on a 260 m lattice.
 // Returns 0 outside, rising to 1 in the middle of a lake, and the ice level of that lake: just below the
 // lowest ground around the basin, so the ice always lies in a hollow (never perched above its shores). A lake
-// only forms on fairly level ground well inside the snowy highlands; 'wide' is a 0..1 shelter around the
+// only forms on fairly level ground well inside the mountains; 'wide' is a 0..1 shelter around the
 // lakes where the peaks fade out.
 float WorldGen::lakes(double x, double z, float& level, float& wide) const {
   const double cell = 260.0;
@@ -212,7 +212,7 @@ float WorldGen::lakeLevel(int64_t cellX, int64_t cellZ, double cx, double cz, fl
       minSnow = std::min(minSnow, snow);
     }
   }
-  // only on fairly level ground (no pit dug into a slope) well inside the snowy highlands
+  // only on fairly level ground (no pit dug into a slope) well inside the mountains
   float level = (hi - lo < 18.0f && minSnow > 0.9f) ? lo - 1.2f : -1e9f;
   if (cache.size() >= 256) cache.erase(cache.begin(), cache.begin() + 128);
   cache.push_back({seed, cellX, cellZ, level});
@@ -320,9 +320,9 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         ha = lerpf(ha, WATER_LEVEL - 1.2f + detail * 0.3f, smoothstepf(0.05f, 0.45f, pit) * inland * low);
         break;
       }
-      default: {  // BI_SNOW: snowy highlands: craggy peaks and knolls over the plateau, frozen lakes in hollows
-        float r1 = nRidge.ridged(px * 0.0019 + 71.0, pz * 0.0019 - 33.0, 3);
-        float r2 = nMount.ridged(px * 0.0050 - 12.0, pz * 0.0050 + 45.0, 2);
+      default: {  // BI_MOUNTAIN: mountains: craggy peaks and knolls over the plateau, frozen lakes in hollows
+        float r1 = nRidge.ridged(px * 0.0013 + 71.0, pz * 0.0013 - 33.0, 3);
+        float r2 = nMount.ridged(px * 0.0036 - 12.0, pz * 0.0036 + 45.0, 2);
         float massif = smoothstepf(-0.15f, 0.45f, nMount.fbm(px * 0.0011 + 9.0, pz * 0.0011 - 3.0, 2));
         float t1 = clampf((r1 - 0.22f) * 1.6f, 0.0f, 1.0f);
         float peaks = t1 * t1 * (3.0f - 2.0f * t1) * (35.0f + 75.0f * massif) + r2 * r2 * 14.0f * (0.3f + 0.7f * massif);
@@ -349,7 +349,7 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
   // Deserts keep shallow dry wadis.
   double rx = x + wx * 2.0, rz = z + wz * 2.0;
   float rv = std::fabs(nRiver.fbm(rx * 0.00036, rz * 0.00036, 3)) * 1.6f;
-  float strength = (1.0f - 0.75f * w[BI_DESERT]) * smoothstepf(0.04f, 0.12f, cont) * (1.0f - w[BI_SNOW]);
+  float strength = (1.0f - 0.75f * w[BI_DESERT]) * smoothstepf(0.04f, 0.12f, cont) * (1.0f - w[BI_MOUNTAIN]);
   float span = 1.0f - smoothstepf(35.0f, 90.0f, M.elev);
   float floorH = WATER_LEVEL + 1.2f + hills * 0.8f;
   float relief = clampf(h - floorH, 0.0f, 120.0f);
@@ -359,9 +359,9 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
              smoothstepf(0.0f, 0.25f, span);
     channel = (1.0f - smoothstepf(0.012f * span, 0.036f * span, rv)) * strength;
   }
-  if (h > floorH) {
+  if (h > floorH) {  // towards the uplands the valley keeps more of its depth: a dale, not a gorge
     float vv = valley * valley;
-    h = lerpf(h, floorH + (h - floorH) * 0.07f, vv);
+    h = lerpf(h, floorH + (h - floorH) * lerpf(0.55f, 0.07f, span), vv);
   }
   // the channel only cuts where the valley floor is already close to the water: where the floor rises the
   // river thins out to its source instead of sawing a slot canyon down to the water level
@@ -448,7 +448,7 @@ TerrainQuery WorldGen::query() const {
 // A region keeps its candidate site only if no neighbouring region's candidate is closer than
 // SITE_MIN_SPACING with a higher priority (pure function of the candidates: no recursion, deterministic).
 bool WorldGen::siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const {
-  const double SITE_MIN_SPACING = 280.0;  // > twice the largest site radius: sites never overlap
+  const double SITE_MIN_SPACING = 230.0;  // > twice the largest site radius: sites never overlap
   if (!rawSiteForRegion(rx, rz, s)) return false;
   uint32_t pr = hash3u((int32_t)rx, (int32_t)rz, seed ^ 0x6A09E667u);
   for (int dz = -1; dz <= 1; dz++)
@@ -531,7 +531,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
       {0.28f, 0.34f, 0.15f},  // marsh: dark olive
       {0.78f, 0.53f, 0.31f},  // desert: dune sand
       {0.40f, 0.44f, 0.29f},  // tundra: grey-green moss and lichen
-      {0.36f, 0.42f, 0.30f},  // snowy highlands: wind-bitten alpine turf (where the snow is blown off)
+      {0.36f, 0.42f, 0.30f},  // mountains: wind-bitten alpine turf (where the snow is blown off)
   };
   static const vec3 PATCH[BI_COUNT] = {
       {0.55f, 0.58f, 0.24f},  // plains: dry yellowish swathes
@@ -542,7 +542,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
       {0.36f, 0.44f, 0.14f},  // marsh: bright wet moss
       {0.72f, 0.47f, 0.30f},  // desert: darker windblown sand
       {0.50f, 0.36f, 0.24f},  // tundra: rusty dwarf shrubs
-      {0.50f, 0.50f, 0.46f},  // snowy highlands: grey gravel
+      {0.50f, 0.50f, 0.46f},  // mountains: grey gravel
   };
   // Rock colour per biome (strata are added on top)
   static const vec3 ROCK[BI_COUNT] = {
@@ -572,7 +572,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   // altitude: height-driven strata turned into dense horizontal stripes on steep faces.
   float sv = nStrata.fbm(x * 0.012, z * 0.012, 3);
   float sw = nStrata.fbm(x * 0.004 + 41.3, z * 0.004 - 17.9, 2);
-  float layered = w[BI_DESERT] + w[BI_SAVANNA] + w[BI_SNOW] * 0.4f + w[BI_CONIFER] * 0.3f + 0.25f;
+  float layered = w[BI_DESERT] + w[BI_SAVANNA] + w[BI_MOUNTAIN] * 0.4f + w[BI_CONIFER] * 0.3f + 0.25f;
   rock = rock * (1.0f + layered * 0.30f * sv);
   rock = lerp(rock, rock * vec3(1.12f, 0.95f, 0.85f), layered * smoothstepf(0.05f, 0.35f, sw) * 0.5f);
 
@@ -589,25 +589,25 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   c = lerp(c, dirt, smoothstepf(0.22f + 0.2f * lush, 0.38f + 0.25f * lush, slope) * (1.0f - w[BI_DESERT] * 0.6f) * (1.0f - 0.6f * lush));
   // dry lands: red rock shows through on gentle slopes too (mesas, plateau rims), never on dunes
   rockK = std::max(rockK, (w[BI_DESERT] + w[BI_SAVANNA] * 0.7f) * smoothstepf(0.12f, 0.30f, slope) * (1.0f - dune));
-  // above the tree line: alpine turf gives way to scree and bare rock (summits of the snowy highlands)
+  // above the tree line: alpine turf gives way to scree and bare rock (summits of the mountains)
   float tl = treeLine(M.temp);
   float alpine = smoothstepf(tl - 40.0f, tl + 50.0f, h + var * 20.0f);
   rockK = std::max(rockK, alpine * (0.45f + 0.55f * smoothstepf(0.08f, 0.26f, slope)));
   rockK = clampf(rockK, 0.0f, 1.0f);
   // scree: pale, grey talus fans on the moderately steep slopes of the high ground
-  float highK = std::max(alpine, w[BI_SNOW]);
+  float highK = std::max(alpine, w[BI_MOUNTAIN]);
   float scree = highK * smoothstepf(0.12f, 0.24f, slope) * (1.0f - smoothstepf(0.40f, 0.55f, slope)) *
                 smoothstepf(-0.1f, 0.3f, nPatch.fbm(x * 0.008 - 5.0, z * 0.008 + 2.0, 2));
   vec3 rockC = lerp(rock * (0.9f + var * 0.25f), vec3(0.58f, 0.57f, 0.54f) * (0.92f + var * 0.15f), scree * 0.7f);
   c = lerp(c, rockC, rockK);
 
-  // snow: the snowy highlands are white all over, except wind-scoured knobs and steep faces; a patchy dusting
+  // snow: the mountains are white all over, except wind-scoured knobs and steep faces; a patchy dusting
   // creeps down just below their edge; the tundra has its snow fields
   float sl = snowLine(M.temp0);
   float sn1 = nSnow.fbm(x * 0.004, z * 0.004, 3), sn2 = nSnow.fbm(x * 0.02 + 3.0, z * 0.02, 2);
-  float snow = smoothstepf(0.15f, 0.55f, w[BI_SNOW] + sn1 * 0.25f);
+  float snow = smoothstepf(0.15f, 0.55f, w[BI_MOUNTAIN] + sn1 * 0.25f);
   snow *= 1.0f - 0.55f * smoothstepf(0.25f, 0.45f, sn2) * smoothstepf(0.06f, 0.20f, slope);  // scoured knobs
-  float dustK = smoothstepf(sl - 55.0f, sl - 5.0f, M.elev + sn1 * 20.0f) * (1.0f - w[BI_SNOW]);
+  float dustK = smoothstepf(sl - 55.0f, sl - 5.0f, M.elev + sn1 * 20.0f) * (1.0f - w[BI_MOUNTAIN]);
   if (dustK > 0.0f) {
     float pn = nSnow.fbm(x * 0.03 + 7.1, z * 0.03 - 3.3, 2);
     snow = std::max(snow, dustK * smoothstepf(0.0f, 0.24f, pn + dustK * 0.12f - 0.12f) * 0.55f);

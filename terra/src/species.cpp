@@ -40,9 +40,9 @@ static const PlaceRule RULES[] = {
   // species                  cell   densities                                                              minAbove maxAbove slope smin smax flags sink
   // signature trees: plains (oak-like broadleaf, ginkgo), forest (araucaria, broadleaf), jungle (giant, palm),
   // taiga (two conifers), savanna (acacia, baobab), marsh (cypress, scale tree), desert (dragon tree, dead tree),
-  // tundra (dwarf birch, snow pine), snowy highlands (snow pine; larch and stone pine on the scoured knobs).
+  // tundra (dwarf birch, snow pine), mountains (snow pine; larch and stone pine on the scoured knobs).
   // The snow pine has snow baked into its mesh, so it is never placed by biome alone: PF_SNOWY restricts it to
-  // snowy ground of the snowy highlands, where the green conifers (PF_GREEN) give way to it (never in the
+  // snowy ground of the mountains, where the green conifers (PF_GREEN) give way to it (never in the
   // tundra or lowland forests). Its densities say how dense a snowy wood is per biome.
   {SP_BROADLEAF_A,              9.0f, {0.045f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f, 4000.0f, 0.32f, 0.75f, 1.35f, PF_FOREST|PF_TREE, 0.20f},
   {plantSpecies(PL_GINKGO),    11.0f, {0.060f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f},    0.7f, 4000.0f, 0.32f, 0.75f, 1.25f, PF_FOREST|PF_TREE, 0.20f},
@@ -113,7 +113,7 @@ static const PlaceRule RULES[] = {
   // highland props: talus on the rocky slopes, cairns on open alpine ground
   {plantSpecies(PL_SCREE),      7.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.030f, 0.150f},    0.5f, 4000.0f, 0.80f, 0.70f, 1.50f, PF_SLOPE|PF_SNOW_OK|PF_ROCKY|PF_SAND_OK, 0.10f},
   {plantSpecies(PL_CAIRN),    140.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.010f, 0.060f},    0.5f, 4000.0f, 0.22f, 0.85f, 1.20f, PF_ALPINE|PF_SNOW_OK|PF_SLOPE, 0.10f},
-  // v4 dressing: the snowy highlands (ice spires, snow-capped rocks, drifts, frosted shrubs, ice ridges on the lakes)
+  // v4 dressing: the mountains (ice spires, snow-capped rocks, drifts, frosted shrubs, ice ridges on the lakes)
   // and the other biomes (mossy stumps, bleached bones, cotton grass, dead snags in the swamps)
   {plantSpecies(PL_ICE_SPIRES),  70.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.120f},    0.5f, 4000.0f, 0.35f, 0.70f, 1.30f, PF_SNOW_OK, 0.30f},
   {plantSpecies(PL_SNOW_ROCK),   12.0f, {0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.180f},    0.3f, 4000.0f, 0.60f, 0.60f, 1.50f, PF_SNOW_OK|PF_SLOPE, 0.25f},

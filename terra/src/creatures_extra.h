@@ -3,7 +3,8 @@
 // Mesh conventions are those of fauna.cpp / SH_CREATURE_VS:
 //   local space +Z forward, +Y up, ground at y = 0 (flyers: centred on y = 0), +X = left side;
 //   parts: 0 body, 1 front-left / left leg, 2 front-right / right leg, 3 back-left, 4 back-right,
-//          5 tail, 6 neck+head (pitch, headDown > 0 lowers it), 7 left wing(s), 8 right wing(s).
+//          5 tail, 6 neck+head (pitch, headDown > 0 lowers it), 7 left wing(s), 8 right wing(s),
+//          9 / 10 left / right rear flipper (beat like 7 / 8, a beat later).
 // Big creatures are built at real-world size (instance scale ~1). The small ones (dragonfly,
 // lizard, frog) are stored at 10x real size and need an instance scale of ~0.1 (see
 // the scaleMin/scaleMax hints), because the creature shader adds a

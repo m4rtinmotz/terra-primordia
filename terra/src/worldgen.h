@@ -19,7 +19,7 @@ static const float WATER_LEVEL = 10.0f;   // global sea / lake / river level
 static const float WORLD_MAX_H = 700.0f;   // upper bound of the terrain height (highest snowy peaks ~350 m)
 
 // Large-scale fields shared by the climate, the biomes and the relief. None of them depends on the biome
-// weights, so the biomes can depend on them (the snowy highlands come from the elevation).
+// weights, so the biomes can depend on them (the mountains come from the elevation).
 struct Macro {
   float cont;      // continentalness: < 0 sea, ~0 coast, > 0 land (inland grows with it)
   float elev;      // macro elevation above the coastal plain (m): regional uplands + highlands
@@ -27,7 +27,7 @@ struct Macro {
   float temp0;     // -1 (polar) .. 1 (tropical), climate before altitude cooling
   float temp;      // after altitude cooling
   float humid;     // -1 (arid) .. 1 (wet)
-  float snow;      // 0..1 weight of the snowy highlands biome
+  float snow;      // 0..1 weight of the mountains biome
 };
 
 // Surface material of a terrain vertex (colour + masks used by the terrain shader and placement).
@@ -36,7 +36,7 @@ struct Surface {
   float rock;    // 0..1 bare rock (cliffs, screes, crags)
   float snow;    // 0..1 snow cover
   float sand;    // 0..1 beach / dune sand
-  float ice;     // 0..1 lake ice (frozen lakes of the snowy highlands)
+  float ice;     // 0..1 lake ice (frozen lakes of the mountains)
 };
 
 struct WorldGen {
@@ -60,9 +60,9 @@ struct WorldGen {
   // handed to biomeWeightsFrom / surface instead of computing them again (they are the costly part).
   float baseHeight(double x, double z, const float* w, float* riverOut, float* iceOut = nullptr, Macro* macroOut = nullptr) const;
 
-  // Macro elevation where the snowy highlands begin, for a climate temperature (before altitude cooling).
+  // Macro elevation where the mountains begin, for a climate temperature (before altitude cooling).
   static float snowLine(float temp0) { return 136.0f + 22.0f * temp0; }
-  // Trees thin out above this terrain height (the bare summits of the snowy highlands).
+  // Trees thin out above this terrain height (the bare summits of the mountains).
   static float treeLine(float temp) { return 262.0f + 20.0f * temp; }
 
   // Structures (rare discoverable sites). Thread-safe, cached, deterministic.

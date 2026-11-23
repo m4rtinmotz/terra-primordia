@@ -36,6 +36,11 @@ uniform float uFarOuter;     // >0: discard fragments farther than this (where t
 uniform float uFarFill;      // 1: distant terrain drawn in the near pass, only where no chunk is loaded yet
 uniform sampler2D uChunkMask;  // 1 texel per chunk around the player: 1 = loaded and drawn by the near pass
 uniform vec3 uMaskInfo;        // xy: position of texel (0,0)'s corner, z: mask size in texels
+uniform sampler2D uStormMap;   // blizzard around the player (storm.h): r strength 0..1, g top of the storm (world y)
+uniform vec4 uStormInfo;       // xy: render-local corner of texel (0,0), z: texel size, w: texels (0 = no storm)
+uniform vec3 uStormCol;        // colour of the driven snow
+uniform float uStormSigma;     // extinction inside the storm (1/m), breathing with the gusts
+uniform float uStormTop;       // highest top of the storm in the map (world y): nothing above
 
 bool chunkDrawn(vec2 p) {
   ivec2 t = ivec2(floor((p - uMaskInfo.xy) / 128.0));
@@ -105,6 +110,44 @@ float hazeAmount(vec3 wp) {
   if (uFogEnd > 0.0) f = max(f, smoothstep(uFogEnd * 0.70, uFogEnd, length(dv.xz)));
   return f;
 }
+#ifdef FRAGMENT
+// Blizzard: the storm map integrated along the ray from the camera (at most 2.5 km), denser samples near the
+// eye (where the storm is seen through), jittered per pixel against banding. Returns the opacity 0..1.
+float stormDensity(vec3 p) {
+  vec2 s = texture(uStormMap, (p.xz - uStormInfo.xy) / (uStormInfo.z * uStormInfo.w)).rg;
+  if (s.r <= 0.0) return 0.0;
+  // drifting billows of snow, a ragged top
+  vec2 q = p.xz + uNoiseOffset;
+  float drift = vnoise(q * 0.011 + vec2(uTime * 0.09, uTime * 0.03));
+  float billow = vnoise(q * 0.031 - vec2(uTime * 0.14, uTime * 0.05));
+  float top = s.g - 60.0 * billow - 30.0 * drift;
+  return s.r * (1.0 - smoothstep(top - 70.0, top, p.y)) * (0.6 + 0.8 * drift);
+}
+float stormAmount(vec3 wp) {
+  if (uStormInfo.w <= 0.0) return 0.0;
+  vec3 dv = wp - uCamPos;
+  float len = length(dv);
+  if (len < 0.01) return 0.0;
+  vec3 d = dv / len;
+  // only the stretch of the ray below the highest storm top
+  float t0 = 0.0, t1 = min(len, 2500.0);
+  if (d.y > 1e-4) t1 = min(t1, max(uStormTop - uCamPos.y, 0.0) / d.y);
+  else if (uCamPos.y > uStormTop) t0 = d.y < -1e-4 ? (uCamPos.y - uStormTop) / -d.y : t1;
+  if (t1 <= t0) return 0.0;
+  float L = t1 - t0;
+  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  const int N = 20;
+  float tau = 0.0;
+  for (int i = 0; i < N; i++) {
+    float a = float(i) / float(N), b = float(i + 1) / float(N);
+    a *= a * L; b *= b * L;
+    tau += stormDensity(uCamPos + d * (t0 + mix(a, b, j))) * (b - a);
+    if (tau * uStormSigma > 6.0) break;
+  }
+  return 1.0 - exp(-tau * uStormSigma);
+}
+#endif
+#ifdef FRAGMENT
 // dense near haze of the biome air (jungle humidity, snowstorm, marsh mist): limits the sight distance
 float nearHaze(vec3 wp) { return 1.0 - exp(-pow(length(wp - uCamPos) * uHaze, 1.7)); }
 vec3 applyFog(vec3 c, vec3 wp) {
@@ -115,8 +158,9 @@ vec3 applyFog(vec3 c, vec3 wp) {
   float mh = exp(-max(wp.y - 9.0, 0.0) * 0.07);
   float m = uMist * mh * (1.0 - exp(-dist * 0.008));
   f = clamp(f + m * (1.0 - f), 0.0, 1.0);
-  return mix(c, fogColorDir(d), f);
+  return mix(mix(c, fogColorDir(d), f), uStormCol, stormAmount(wp));
 }
+#endif
 float sampleCascade(int i, vec3 wp, vec3 n) {
   vec3 p = wp + n * (uCascadeTexel[i] * 1.5);
   vec3 c = (uShadowMats[i] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
@@ -408,6 +452,8 @@ void main() {
   else if (part == 6) R = rotX(iAnim.w + sin(ph * 2.0) * 0.04 * amp);
   else if (part == 7) R = rotZ(sin(ph) * amp);
   else if (part == 8) R = rotZ(-sin(ph) * amp);
+  else if (part == 9) R = rotZ(sin(ph - 2.0) * 0.8 * amp);    // rear flipper pair: same stroke, a beat later
+  else if (part == 10) R = rotZ(-sin(ph - 2.0) * 0.8 * amp);
   vec3 p = aPivot + R * (aPos - aPivot);
   vec3 n = R * aNrm;
   if (part == 0 || part == 5 || part == 6) p.y += abs(sin(ph)) * 0.04 * amp;
@@ -679,8 +725,9 @@ void main() {
     float fade = smoothstep(0.0, 0.25, y);
     col = mix(col, cc, cover * fade * 0.92);
   }
-  // thick near haze (a blizzard) hides the sky too: only the glow of the storm all around
+  // thick near haze hides the sky too; so does a blizzard on the way
   col = mix(col, fogColorDir(d), smoothstep(0.004, 0.04, uHaze));
+  col = mix(col, uStormCol, stormAmount(uCamPos + d * 2500.0));
   oColor = vec4(finalColor(col), 1.0);
 }
 )GLSL";
@@ -755,7 +802,7 @@ void main() {
     if (r2 > 1.0) discard;
     a = smoothstep(1.0, 0.1, r2) * vCol.a;
   }
-  a *= 1.0 - max(hazeAmount(vWPos), nearHaze(vWPos));
+  a *= (1.0 - max(hazeAmount(vWPos), nearHaze(vWPos))) * (1.0 - stormAmount(vWPos));
   vec3 c = finalColor(col);
   oColor = vec4(c * a, a * cover);
 }

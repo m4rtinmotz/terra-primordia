@@ -58,7 +58,7 @@ GPU rendering stays headless: `GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_N
 without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot instead of ~14 s with llvmpipe
 (check with `glxinfo -B`). `shots.sh` sets this automatically when `/dev/dxg` exists (`GPU=0` forces llvmpipe).
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
-  snowy highlands ground/air/frozen lake/dusk, highlands from afar, high flight, sea from high above, deep sea, marsh
+  mountains ground/air/frozen lake/dusk, highlands from afar, high flight, sea from high above, deep sea, marsh
   water, a site, a sea beach, underwater, sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
   Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
@@ -78,19 +78,22 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
 
 ## Code map (`terra/src`)
 - `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, time of day (`computeAtmos`) and per-biome
-  air (`biomeAmbience`: hazes, mists, light, the snowy-highland blizzard), render passes, asset preview.
+  air (`biomeAmbience`: hazes, mists, light, the mountain blizzard), render passes, asset preview.
+- `storm.*` the mountain blizzard as a volume: a map of the storm around the player built on a worker thread,
+  integrated along each view ray in the shaders (`stormAmount`); weather, not static content.
 - `worldgen.*` deterministic world: continents (~4-8 km) and seas, macro elevation (coastal rise, regional uplands,
-  rare highlands to ~350 m; `Macro`), two-scale climate -> 8 climate biomes of ~1-2 km plus BI_SNOW (snowy highlands,
+  rare highlands to ~350 m; `Macro`), two-scale climate -> 8 climate biomes of ~1-2 km plus BI_MOUNTAIN (mountains,
   from the elevation above `snowLine`), per-biome relief, frozen lakes (`lakes`, flat terrain with an ice material),
   lowland rivers, surface materials (ground colour, rock, snow, sand, ice).
   Balance check: `tools/worldstats.cpp` prints land share, heights and biome shares (build line in its header).
 - `chunks.*` 128 m chunks generated on worker threads: terrain, water, vegetation, structures, grass; queries.
+  Collisions (`resolveCollision`): vertical cylinders and boxes with a bottom and a top; low ones are stepped on.
   Distant terrain: three nested far-tile levels (1/4/16 km tiles) out to 48 km, drawn in a separate depth range.
 - `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes
-  (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: snowy highland
+  (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: mountain
   dressing and v4 props; `plants_util.h`: shared builders: faceted rocks, domes, tubes).
-- `structures.*` landmark sites (29 types, one per 520 m region at most, >= 280 m apart; biome preferences in
-  `PREF`); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls, sea life:
+- `structures.*` landmark sites (32 types, one per 420 m region at most, >= 230 m apart; biome preferences in
+  `PREF`; dwellings: walls of box pieces with box colliders, so they can be entered); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls, sea life:
   fish schools, jellyfish, ammonites, turtles, plesiosaurs, leaping ichthyosaur pods). `--peek N` finds one of type N.
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 

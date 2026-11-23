@@ -24,7 +24,7 @@ is to look, listen and keep walking towards the next horizon.
   3. Vegetation: denser canopies with leaf cards and impostors for distant forests, seasonal colour.
   4. Lighting: ambient occlusion, better indirect light, night skies with a real Milky Way.
 - Colour identity per biome must survive every rendering upgrade: golden savanna, red desert, deep jungle green,
-  blue-grey taiga, white snowy highlands with blue ice, olive marshes, pale tundra.
+  blue-grey taiga, white mountains with blue ice, olive marshes, pale tundra.
 
 ## World design principles
 - **Infinite and deterministic.** Static content (terrain, water, vegetation, structures) is a pure function of
@@ -32,11 +32,11 @@ is to look, listen and keep walking towards the next horizon.
   drawn (draw distance, density thinning of non-colliding plants, horizon, shadows).
 - **Every biome has its own landform, not only its own colour.** Relief, vegetation, landmarks, fauna and sound
   are designed together: a savanna is open plains and buttes, acacias, termite mounds and ceratopsian herds; the
-  snowy highlands are craggy peaks, frozen lakes, ice spires, igloo camps, woolly rhinoceroses and ibexes.
+  mountains are craggy peaks, frozen lakes, ice spires, igloo camps, woolly rhinoceroses and ibexes.
 - **Living, not scripted.** Animals are simulated by the engine at runtime around the player (not seeded), with
   herds, schools and flocks that come and go. This is what a future server will own in multiplayer.
 - **Rhythm of a walk.** Landmarks every few hundred metres, rarer sites every kilometre or two, a new biome every
-  kilometre or two (classic biome sizes, not vast regions), a coast or a snowy highland on the horizon often.
+  kilometre or two (classic biome sizes, not vast regions), a coast or a mountain on the horizon often.
 - **Full of life.** Animals everywhere: herds in the open, small life close by (foxes, lizards, frogs,
   butterflies), birds overhead, fish in the water.
 
