@@ -1490,6 +1490,7 @@ int main(int argc, char** argv) {
     float bw[BI_COUNT];
     cm.biome(absX, absZ, bw);
     for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
+    const float contHere = gen.continent(absX, absZ);
     Atmos at = computeAtmos(hours, smoothBiome, worldEnd);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
@@ -1806,7 +1807,7 @@ int main(int argc, char** argv) {
       for (int b = 1; b < BI_COUNT; b++)
         if (bw[b] > bw[dom]) dom = b;
       // out at sea the land biome does not matter: "Open sea" (index BI_COUNT)
-      bool atSea = wl > ground + 6.0f && gen.continent(absX, absZ) < -0.03f;
+      bool atSea = wl > ground + 6.0f && contHere < -0.03f;
       if (atSea) dom = BI_COUNT;
       if (atSea || bw[dom] > 0.6f) {
         if (dom != candBiome) { candBiome = dom; candTime = 0; }
@@ -1879,6 +1880,9 @@ int main(int argc, char** argv) {
         if (waterL(x, z) > groundL(x, z)) nearW = 1;
       }
       as.waterNear = nearW;
+      // the sea coast: from the beach a little way inland and out over the shallows, close to the sea level
+      as.surf = (1.0f - smoothstepf(0.03f, 0.09f, contHere)) * smoothstepf(-0.12f, -0.05f, contHere) *
+                (1.0f - smoothstepf(15.0f, 45.0f, eye.y - WATER_LEVEL)) * (1.0f - 0.8f * smoothBiome[BI_MARSH]);
       as.wind = clampf(wind - 0.4f, 0, 1);
       as.altitude = std::max(groundL(eye.x, eye.z), WATER_LEVEL) - WATER_LEVEL;
       as.aboveGround = eye.y - std::max(groundL(eye.x, eye.z), WATER_LEVEL);

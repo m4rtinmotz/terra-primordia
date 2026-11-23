@@ -12,6 +12,7 @@ struct AudioState {
   float night;            // 0 day .. 1 night
   float underwater;       // 0..1, 1 = head under water
   float waterNear;        // 0..1 closeness of shore / water surface
+  float surf;             // 0..1 closeness of a sea beach (breaking waves, seabirds)
   float wind;             // 0..1
   float altitude;         // m: elevation of the ground under the listener above the sea (exposure of summits)
   float aboveGround;      // m: listener height above that ground (flight: ground life fades away)

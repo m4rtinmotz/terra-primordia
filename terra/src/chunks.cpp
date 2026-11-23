@@ -155,11 +155,19 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       c.biomeAt(i * CELL, j * CELL, w);
       return w[BI_MARSH];
     };
+    // sea coast weight from the continentalness at the chunk corners (lakes and rivers lie inland)
+    float seaC[4];
+    for (int k = 0; k < 4; k++)
+      seaC[k] = 1.0f - smoothstepf(-0.01f, 0.05f, gen.continent(ox + (k & 1) * CHUNK_SIZE, oz + (k >> 1) * CHUNK_SIZE));
+    auto SEA = [&](int i, int j) {
+      float u = (float)i / CHUNK_CELLS, v = (float)j / CHUNK_CELLS;
+      return lerpf(lerpf(seaC[0], seaC[1], u), lerpf(seaC[2], seaC[3], u), v);
+    };
     auto quad = [&](int i0, int j0, int i1, int j1) {
-      WaterVtx v00{i0 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i0, j0), M(i0, j0)};
-      WaterVtx v10{i1 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i1, j0), M(i1, j0)};
-      WaterVtx v01{i0 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i0, j1), M(i0, j1)};
-      WaterVtx v11{i1 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i1, j1), M(i1, j1)};
+      WaterVtx v00{i0 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i0, j0), M(i0, j0), SEA(i0, j0)};
+      WaterVtx v10{i1 * CELL, WATER_LEVEL, j0 * CELL, WATER_LEVEL - H(i1, j0), M(i1, j0), SEA(i1, j0)};
+      WaterVtx v01{i0 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i0, j1), M(i0, j1), SEA(i0, j1)};
+      WaterVtx v11{i1 * CELL, WATER_LEVEL, j1 * CELL, WATER_LEVEL - H(i1, j1), M(i1, j1), SEA(i1, j1)};
       c.water.insert(c.water.end(), {v00, v01, v11, v00, v11, v10});
     };
     for (int bj = 0; bj < CHUNK_CELLS; bj += B)
@@ -620,6 +628,8 @@ void ChunkManager::updateFar(double px, double pz, const float* radius, int maxU
         glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
         glEnableVertexAttribArray(2);
         glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)20);
         t.wcount = (int)d.water.size();
       }
       glBindVertexArray(0);
@@ -887,6 +897,8 @@ void ChunkManager::upload(Chunk& c) {
     glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)12);
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)16);
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(WaterVtx), (void*)20);
     c.wcount = (int)d.water.size();
   }
   glBindVertexArray(0);

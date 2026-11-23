@@ -269,7 +269,7 @@ struct Synth {
   bool snapped = false;
   // smoothed controls
   float bw[BI_COUNT] = {};
-  float night = 0, under = 0, waterNear = 0, wind = 0, alt = 0, high = 0, depth = 0, master = 0;
+  float night = 0, under = 0, waterNear = 0, surf = 0, wind = 0, alt = 0, high = 0, depth = 0, master = 0;
   uint32_t seen[AE_COUNT] = {};
   Voice voices[MAX_VOICES];
 
@@ -290,12 +290,15 @@ struct Synth {
   // water
   float lapPh[2] = {0, 0.5f}, lapRate[2] = {0.5f, 0.6f}, lapAmp[2] = {0.8f, 0.6f};
   SVF lapL, lapR, lapFizzL, lapFizzR;
+  // sea surf: slow sets of waves, each a soft roar as it breaks, then the hiss of the wash running back
+  float surfPh[2] = {0.1f, 0.6f}, surfRate[2] = {0.11f, 0.095f}, surfAmp[2] = {0.9f, 0.7f};
+  SVF surfL, surfR, surfL2, surfR2, washL, washR;
   // underwater
   SVF rumble, rumble2;
   float rumblePh = 0;
   SVF muffL, muffR;
   // schedulers (seconds until next, scaled by layer weight)
-  float tBird = 2, tJungle = 3, tWood = 10, tFrog = 2, tOwl = 12, tHawk = 25, tPlip = 2, tBubble = 1, tRustle = 20;
+  float tBird = 2, tJungle = 3, tWood = 10, tFrog = 2, tOwl = 12, tHawk = 25, tPlip = 2, tBubble = 1, tRustle = 20, tGull = 6;
   // footsteps / swimming
   float stepDist = 0, swimDist = 0, stepSide = 1;
   bool wasSwimming = false;
@@ -324,6 +327,8 @@ struct Synth {
     rumble2.set(120, 0.7f);
     lapL.set(420, 0.6f); lapR.set(460, 0.6f);
     lapFizzL.set(1300, 1.5f); lapFizzR.set(1500, 1.5f);
+    surfL.set(520, 0.6f); surfR.set(560, 0.6f); surfL2.set(900, 0.6f); surfR2.set(950, 0.6f);
+    washL.set(2600, 0.8f); washR.set(2900, 0.8f);
     jungleHiss.set(7200, 2.5f);
     marshHissL.set(5200, 2.f); marshHissR.set(5900, 2.f);
   }
@@ -538,6 +543,19 @@ struct Synth {
       v->nAmp = 0.25f; v->nMode = NM_BP; v->nf0 = f; v->nf1 = f * 0.7f; v->nQ = 3.f;
     }
   }
+  void gull(float pan, float g) {  // seabird: a few falling "kyow" cries, the last ones shorter
+    int n = rng.irange(1, 4);
+    float f = rng.range(1300.f, 1650.f), t = 0;
+    for (int i = 0; i < n; ++i) {
+      float len = i == 0 ? rng.range(0.35f, 0.5f) : rng.range(0.16f, 0.26f);
+      Voice* v = note(t, len, f * 1.12f, f * 0.72f, g * (i == 0 ? 1.f : 0.7f), pan, FS_EASEOUT, 0.15f, 2);
+      if (v) {
+        v->harm = 0.35f; v->vibF = 11.f; v->vibD = 0.015f;
+        v->nAmp = 0.18f; v->nMode = NM_BP; v->nf0 = f * 1.5f; v->nf1 = f; v->nQ = 2.f;
+      }
+      t += len + rng.range(0.06f, 0.16f);
+    }
+  }
   void plip(float pan, float g) {  // small water drop near the shore
     float f = rng.range(700.f, 1500.f);
     note(0, rng.range(0.04f, 0.07f), f, f * 1.6f, g, pan, FS_EASEIN, 0.05f, 3);
@@ -664,7 +682,7 @@ struct Synth {
     float kSlow = smoothK(1.2f, BLK_DT), kMed = smoothK(0.35f, BLK_DT), kFast = smoothK(0.06f, BLK_DT);
     if (!snapped) {
       for (int i = 0; i < BI_COUNT; ++i) bw[i] = s.biome[i];
-      night = s.night; under = s.underwater; waterNear = s.waterNear; wind = s.wind;
+      night = s.night; under = s.underwater; waterNear = s.waterNear; surf = s.surf; wind = s.wind;
       alt = s.altitude; high = s.aboveGround; depth = s.depth;
       snapped = true;
     }
@@ -672,6 +690,7 @@ struct Synth {
     night += (sat01(s.night) - night) * kSlow;
     under += (sat01(s.underwater) - under) * kFast;
     waterNear += (sat01(s.waterNear) - waterNear) * kMed;
+    surf += (sat01(s.surf) - surf) * kSlow;
     wind += (sat01(s.wind) - wind) * kSlow;
     alt += (clampf(s.altitude, 0.f, 3000.f) - alt) * kSlow;
     high += (clampf(s.aboveGround, 0.f, 2000.f) - high) * kSlow;
@@ -768,6 +787,8 @@ struct Synth {
       hawk(rng.range(-0.8f, 0.8f), 0.018f * rng.range(0.5f, 1.f));
     if (sched(tRustle, life * (b[BI_FOREST] + b[BI_JUNGLE] + 0.5f * b[BI_PLAINS] + 0.5f * b[BI_CONIFER]), 20.f, 50.f))
       rustle(rng.range(-0.9f, 0.9f), 0.005f * rng.range(0.4f, 1.f));
+    if (sched(tGull, surf * day * above * (0.3f + 0.7f * life), 7.f, 22.f))
+      gull(rng.range(-0.9f, 0.9f), 0.014f * rng.range(0.4f, 1.f));
     if (sched(tPlip, waterNear * above, 1.f, 4.f)) plip(rng.range(-0.8f, 0.8f), 0.02f * waterNear * rng.range(0.4f, 1.f));
     if (sched(tBubble, under, 0.7f, 2.5f)) bubbles(rng.irange(1, 4), 0.03f * under, BUS_DIRECT);
 
@@ -816,7 +837,8 @@ struct Synth {
     float lCrk = life * 0.004f * (night * (b[BI_PLAINS] + b[BI_FOREST] + b[BI_SAVANNA] + 0.6f * b[BI_MARSH] + 0.3f * b[BI_JUNGLE] +
                                    0.3f * b[BI_CONIFER] + 0.2f * b[BI_DESERT]) +
                           0.3f * day * b[BI_SAVANNA]);
-    float lLap = 0.016f * waterNear * above;
+    float lLap = 0.016f * waterNear * above * (1.f - 0.7f * surf);  // on a sea beach the surf takes over
+    float lSurf = 0.022f * surf * above;
     // under water: no rushing noise, only a very soft, deep hum (the muffled world and bubbles do the rest)
     float lRumble = 0.0025f * under * (0.6f + 0.4f * sat01(depth / 8.f));
 
@@ -824,6 +846,7 @@ struct Synth {
     const float cHowl = bwComp(howlF / 6.f) * 0.5f;
     const float cPine = bwComp(1600.f / 0.7f), cDry = bwComp(1000.f / 0.9f);
     const float cJ = bwComp(7200.f / 2.5f), cM = bwComp(5500.f / 2.f), cLap = bwComp(440.f) * 0.7f, cFz = bwComp(1400.f / 1.5f);
+    const float cSurf = bwComp(540.f) * 0.7f, cWash = bwComp(2700.f / 0.8f);
     const float cRum = bwComp(45.f) * 0.5f, cRum2 = bwComp(120.f / 0.7f) * 0.5f;
     float hpl, hpr;
     panGains(howlPan, 1.f, hpl, hpr);
@@ -848,7 +871,7 @@ struct Synth {
 
     const bool doBuzz = lBuzz > 1e-5f, doCic = lCic > 1e-5f, doCrk = lCrk > 1e-5f, doLap = lLap > 1e-5f;
     const bool doRum = lRumble > 1e-5f, doHowl = lHowl > 1e-5f, doPine = lPine > 1e-5f, doDry = lDry > 1e-5f;
-    const bool doJ = lJHiss > 1e-5f, doM = lMarsh > 1e-5f;
+    const bool doJ = lJHiss > 1e-5f, doM = lMarsh > 1e-5f, doSurf = lSurf > 1e-5f;
 
     for (int i = 0; i < n; ++i) {
       float nl = rng.white(), nr = rng.white();
@@ -908,6 +931,21 @@ struct Synth {
         e0 *= e0 * lapAmp[0]; e1 *= e1 * lapAmp[1];
         L += (lapL.lp(nl) * cLap * e0 + lapFizzL.bp(nr) * cFz * e0 * e0 * 0.35f) * lLap;
         R += (lapR.lp(nr) * cLap * e1 + lapFizzR.bp(nl) * cFz * e1 * e1 * 0.35f) * lLap;
+      }
+      if (doSurf) {
+        float e[2], w[2];
+        for (int c = 0; c < 2; ++c) {
+          surfPh[c] += surfRate[c] * INV_SR;
+          if (surfPh[c] >= 1.f) { surfPh[c] -= 1.f; surfRate[c] = 1.f / rng.range(6.5f, 11.f); surfAmp[c] = rng.range(0.45f, 1.f); }
+          float u = surfPh[c];
+          // the breaker builds up, crashes at u = 0.35 and fades; then the wash runs back up and hisses away
+          float roar = u < 0.35f ? (u / 0.35f) * (u / 0.35f) * (u / 0.35f) : std::exp(-(u - 0.35f) * 6.f);
+          float wash = u < 0.4f ? 0.f : sat01((u - 0.4f) * 10.f) * (1.f - (u - 0.4f) / 0.6f) * (1.f - (u - 0.4f) / 0.6f);
+          e[c] = (0.12f + roar) * surfAmp[c];
+          w[c] = wash * surfAmp[c];
+        }
+        L += (surfL2.lp(surfL.lp(nl)) * cSurf * (e[0] + 0.3f * e[1]) + washL.bp(nr) * cWash * w[0] * 0.25f) * lSurf;
+        R += (surfR2.lp(surfR.lp(nr)) * cSurf * (e[1] + 0.3f * e[0]) + washR.bp(nl) * cWash * w[1] * 0.25f) * lSurf;
       }
       wbL[i] += L; wbR[i] += R;
       if (doRum) {

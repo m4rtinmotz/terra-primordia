@@ -65,6 +65,7 @@ struct Bird {
   vec3 pos, vel;
   float phase = 0, flap = 1, glideTimer = 0, roll = 0;
   int flock = 0;
+  int type = CR_BIRD;  // CR_BIRD or CR_GULL (same flight model)
   float scale = 1, tint = 0.5f;
 };
 struct Flock {
@@ -73,6 +74,7 @@ struct Flock {
   float timer = 0, altitude = 50;
   bool alive = false;
   bool soar = false;          // a few large birds circling high on thermals instead of a flocking group
+  bool sea = false;           // seabirds wheeling low over the coast (circling like 'soar', lower, flapping more)
   float radius = 60, dir = 1;
   Rng rng{1};
 };

@@ -32,6 +32,8 @@ enum CreatureType {
   CR_FOX,        // fox, arctic white or red, trots alone or in pairs (cold lands, forests, plains)
   CR_DEER,       // giant deer (Megaloceros) herds (taiga, plains, forest, tundra)
   CR_BUTTERFLY,  // butterflies fluttering over meadows, savanna and jungle clearings
+  // --- v4.1: coasts
+  CR_GULL,       // white seabird gliding and wheeling in small groups over beaches and coastal waters
   CR_COUNT
 };
 // small schooling fish (CR_FISH, CR_FISH2) and every fish-bodied swimmer (+ CR_BIGFISH)
