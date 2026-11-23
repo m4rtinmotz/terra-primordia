@@ -50,15 +50,15 @@ struct WorldGen {
 
   Macro macro(double x, double z) const;
   // Climate -> smooth biome weights (sum = 1)
-  void climate(double x, double z, float& temp, float& humid) const;
   void biomeWeights(double x, double z, float* w) const;
   void biomeWeightsFrom(const Macro& m, float* w) const;
   float continent(double x, double z) const;   // continentalness only (cheap-ish)
   float rockyCoast(double x, double z) const;  // 0..1 where coasts are rocky (sea cliffs, sea stacks)
 
   // Terrain height without structure effects. w (biome weights) may be null. riverOut: 0..1 river channel /
-  // valley; iceOut: 0..1 frozen lake surface (flat ice).
-  float baseHeight(double x, double z, const float* w, float* riverOut, float* iceOut = nullptr) const;
+  // valley; iceOut: 0..1 frozen lake surface (flat ice); macroOut: the large-scale fields at (x, z), to be
+  // handed to biomeWeightsFrom / surface instead of computing them again (they are the costly part).
+  float baseHeight(double x, double z, const float* w, float* riverOut, float* iceOut = nullptr, Macro* macroOut = nullptr) const;
 
   // Macro elevation where the snowy highlands begin, for a climate temperature (before altitude cooling).
   static float snowLine(float temp0) { return 136.0f + 22.0f * temp0; }
@@ -76,7 +76,8 @@ struct WorldGen {
   float forestMask(double x, double z) const;   // 0..1 local clustering of trees
   float moisture(double x, double z) const;     // 0..1
   float meadow(double x, double z) const;       // 0..1 flowery patches
-  Surface surface(double x, double z, vec3 n, float h, const float* w, float river, float ice = 0.0f) const;
+  Surface surface(double x, double z, vec3 n, float h, const float* w, float river, float ice = 0.0f,
+                  const Macro* m = nullptr) const;  // m: macro(x, z) if already known
   // per-biome grass look (tint multiplier, height scale, density)
   void grassParams(const float* w, vec3& tint, float& heightScale, float& density) const;
 

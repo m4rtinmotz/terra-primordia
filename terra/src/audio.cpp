@@ -1050,10 +1050,7 @@ void shutdown() {
   delete g_offline; g_offline = nullptr;
 }
 
-bool available() { return g_deviceOk; }
-
 void setMasterVolume(float v01) { g_master.store(clampf(v01, 0.f, 1.f), std::memory_order_relaxed); }
-float masterVolume() { return g_master.load(std::memory_order_relaxed); }
 
 void update(const AudioState& s, float dt) {
   (void)dt;

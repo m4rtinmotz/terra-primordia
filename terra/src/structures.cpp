@@ -9,16 +9,6 @@ const char* const STRUCTURE_NAMES[ST_COUNT] = {
   "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Highland tarn", "Igloo camp", "Frozen mammoth",
   "Nesting ground", "Tar pit", "Hot springs", "Beached skeleton", "Petrified forest", "Barrow"};
 
-bool structureIsSettlement(int type) {
-  switch (type) {
-    case ST_CAMP: case ST_FISH_CAMP: case ST_BONE_HUTS: case ST_ROCK_SHELTER: case ST_STILT_HUTS:
-    case ST_CORRAL: case ST_WATCHTOWER: case ST_RUINS: case ST_IGLOOS:
-      return true;
-    default:
-      return false;
-  }
-}
-
 namespace {
 
 // ============================================================== placement (decision path)
@@ -424,7 +414,6 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
     double cx = c.x, cz = c.z;
     float hc = c.hc;
     StructureSite s;
-    s.state = SS_ABANDONED;
     s.type = type;
     s.x = cx;
     s.z = cz;
@@ -521,41 +510,6 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
     return true;
   }
   return false;
-}
-
-void structureBounds(const StructureSite& s, float& halfXZ, float& yMin, float& yMax) {
-  // generous: includes terrain relief within the footprint
-  switch (s.type) {
-    case ST_RUINS: halfXZ = 20.0f; yMin = -8.0f; yMax = 12.0f; break;
-    case ST_STONE_CIRCLE: halfXZ = 14.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_CARCASS: halfXZ = 22.0f; yMin = -8.0f; yMax = 10.0f; break;
-    case ST_CAMP: halfXZ = 12.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_GIANT_TREE: halfXZ = 30.0f; yMin = -8.0f; yMax = 64.0f; break;
-    case ST_CAVE: halfXZ = 16.0f; yMin = -14.0f; yMax = 16.0f; break;
-    case ST_ROCK_ARCH: halfXZ = 24.0f; yMin = -12.0f; yMax = 28.0f; break;
-    case ST_OASIS: halfXZ = s.radius; yMin = -6.0f; yMax = 16.0f; break;
-    case ST_TEMPLE: halfXZ = 24.0f; yMin = -8.0f; yMax = 28.0f; break;
-    case ST_CAIRN: halfXZ = 17.0f; yMin = -8.0f; yMax = 9.0f; break;
-    case ST_SUNKEN_RUINS: halfXZ = 22.0f; yMin = -6.0f; yMax = 11.0f; break;
-    case ST_DOLMEN: halfXZ = 24.0f; yMin = -8.0f; yMax = 9.0f; break;
-    case ST_FISH_CAMP: halfXZ = 34.0f; yMin = -10.0f; yMax = 8.0f; break;
-    case ST_BONE_HUTS: halfXZ = 16.0f; yMin = -6.0f; yMax = 8.0f; break;
-    case ST_ROCK_SHELTER: halfXZ = 16.0f; yMin = -8.0f; yMax = 12.0f; break;
-    case ST_STILT_HUTS: halfXZ = 22.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_SHRINE: halfXZ = 16.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_CORRAL: halfXZ = 18.0f; yMin = -6.0f; yMax = 7.0f; break;
-    case ST_WATCHTOWER: halfXZ = 16.0f; yMin = -6.0f; yMax = 12.0f; break;
-    case ST_IGLOOS: halfXZ = 18.0f; yMin = -6.0f; yMax = 8.0f; break;
-    case ST_FROZEN_MAMMOTH: halfXZ = 10.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_TARN: halfXZ = s.radius; yMin = -12.0f; yMax = 6.0f; break;
-    case ST_NESTS: halfXZ = 16.0f; yMin = -6.0f; yMax = 6.0f; break;
-    case ST_TAR_PIT: halfXZ = 16.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_HOT_SPRINGS: halfXZ = 18.0f; yMin = -6.0f; yMax = 8.0f; break;
-    case ST_BEACHED_SKELETON: halfXZ = 18.0f; yMin = -8.0f; yMax = 6.0f; break;
-    case ST_PETRIFIED_FOREST: halfXZ = 21.0f; yMin = -8.0f; yMax = 8.0f; break;
-    case ST_BARROW: halfXZ = s.radius; yMin = -8.0f; yMax = 12.0f; break;
-    default: halfXZ = s.radius; yMin = -6.0f; yMax = 8.0f; break;
-  }
 }
 
 // ============================================================== geometry
@@ -4510,9 +4464,9 @@ void stoneLog(Builder& b, float x, float z, float yaw, float len, float rad) {
     std::vector<std::vector<vec3>> rings(3, std::vector<vec3>(N));
     for (int k = 0; k < N; k++) {
       float a = k * (TWO_PI_F / N);
-      vec3 rad = up * std::cos(a) + side * std::sin(a);
+      vec3 out = up * std::cos(a) + side * std::sin(a);
       for (int l = 0; l < 3; l++)
-        rings[l][k] = c + d2 * ((l - 1) * 0.5f * sl) + rad * (rr * r.range(0.9f, 1.05f) * (l == 1 ? 1.04f : 1.0f));
+        rings[l][k] = c + d2 * ((l - 1) * 0.5f * sl) + out * (rr * r.range(0.9f, 1.05f) * (l == 1 ? 1.04f : 1.0f));
     }
     vec3 col = petrifiedCol(r);
     b.loft(rings, col, col * 1.08f, vec3(-1), 0.1f, true, true);

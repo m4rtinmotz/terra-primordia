@@ -72,12 +72,6 @@ Macro WorldGen::macro(double x, double z) const {
   return m;
 }
 
-void WorldGen::climate(double x, double z, float& t, float& h) const {
-  Macro m = macro(x, z);
-  t = m.temp;
-  h = m.humid;
-}
-
 void WorldGen::biomeWeightsFrom(const Macro& m, float* w) const {
   float sum = 0;
   float low = 1.0f - smoothstepf(14.0f, 32.0f, m.elev);  // wetlands only in the lowlands
@@ -232,8 +226,9 @@ float WorldGen::lakeLevel(int64_t cellX, int64_t cellZ, double cx, double cz, fl
 //    taiga ridges, savanna plains with low buttes, desert dunes and mesas, wetlands at the water level, tundra
 //    kettle lakes, and on the highlands above the snow line: craggy snowy peaks and frozen lakes;
 //  - rivers in open valleys through the lowlands, carved down to the water level.
-float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut, float* iceOut) const {
+float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut, float* iceOut, Macro* macroOut) const {
   Macro M = macro(x, z);
+  if (macroOut) *macroOut = M;
   float wl[BI_COUNT];
   const float* w = wIn;
   if (!w) { biomeWeightsFrom(M, wl); w = wl; }
@@ -523,7 +518,7 @@ float WorldGen::meadow(double x, double z) const {
   return smoothstepf(0.1f, 0.4f, nMeadow.fbm(x * 0.004, z * 0.004, 3));
 }
 
-Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river, float ice) const {
+Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river, float ice, const Macro* m) const {
   // Ground cover per biome: main colour and a secondary "patch" colour mixed in by noise.
   static const vec3 GROUND[BI_COUNT] = {
       {0.40f, 0.53f, 0.20f},  // plains: fresh green
@@ -558,7 +553,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   float var = nPatch.fbm(x * 0.02, z * 0.02, 2);
   float patchK = smoothstepf(-0.05f, 0.45f, nPatch.fbm(x * 0.006 + 13.0, z * 0.006, 3));
   float fr = forestMask(x, z);
-  Macro M = macro(x, z);
+  const Macro M = m ? *m : macro(x, z);
 
   vec3 c(0), rock(0);
   for (int b = 0; b < BI_COUNT; b++) {

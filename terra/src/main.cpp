@@ -110,7 +110,6 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
 }
 
 // ============================================================== app state
-static double gDbgInst[NSPECIES], gDbgTri[NSPECIES], gDbgSh[NSPECIES], gDbgShTri; // DBGPERF
 struct Options {
   uint32_t seed = 0;
   bool seedSet = false;
@@ -474,7 +473,6 @@ struct WorldRenderer {
           glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)off);
           glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)(off + 16));
           glDrawElementsInstanced(GL_TRIANGLES, speciesMesh[s][lod].count, GL_UNSIGNED_INT, (void*)0, count);
-          if (!shadow) { gDbgInst[s] += count; gDbgTri[s] += (double)count * speciesMesh[s][lod].count / 3; } else { gDbgShTri += (double)count * speciesMesh[s][lod].count / 3; gDbgSh[s] += (double)count * speciesMesh[s][lod].count / 3; } // DBGPERF
         };
         p.v3("uOffset", v.off);
         if (perSub) {
@@ -1910,7 +1908,6 @@ int main(int argc, char** argv) {
         for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
-      { std::vector<int> o; for (int s = 0; s < NSPECIES; s++) o.push_back(s); std::sort(o.begin(), o.end(), [](int a, int b) { return gDbgTri[a] > gDbgTri[b]; }); double tt = 0; for (int s = 0; s < NSPECIES; s++) tt += gDbgTri[s]; logf("DBGPERF total main tris/frame %.0fk shadow %.0fk\n", tt / opt.frames / 1000, gDbgShTri / opt.frames / 1000); for (int i = 0; i < 12; i++) logf("DBGPERF %s inst %.0f tris %.0fk shadow %.0fk\n", speciesDef(o[i]).name, gDbgInst[o[i]] / opt.frames, gDbgTri[o[i]] / opt.frames / 1000, gDbgSh[o[i]] / opt.frames / 1000); } // DBGPERF
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d\n",
            particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],

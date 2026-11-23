@@ -74,6 +74,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
   // heights with a 1-vertex border for normals
   const int HB = CV + 2;
   std::vector<float> hh((size_t)HB * HB), riv((size_t)HB * HB), iceA((size_t)HB * HB);
+  std::vector<Macro> mac((size_t)HB * HB);
   for (int j = 0; j < HB; j++)
     for (int i = 0; i < HB; i++) {
       float lx = (i - 1) * CELL, lz = (j - 1) * CELL;
@@ -81,7 +82,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       c.biomeAt(lx, lz, w);
       double ax = ox + lx, az = oz + lz;
       float r = 0, ic = 0;
-      float h = gen.baseHeight(ax, az, w, &r, &ic);
+      float h = gen.baseHeight(ax, az, w, &r, &ic, &mac[(size_t)j * HB + i]);
       if (!c.sites.empty()) h = WorldGen::applySites(c.sites, ax, az, h);
       hh[(size_t)j * HB + i] = h;
       riv[(size_t)j * HB + i] = r;
@@ -107,7 +108,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       nrm[j * CV + i] = n;
       float w[BI_COUNT];
       c.biomeAt(i * CELL, j * CELL, w);
-      Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k], iceA[k]);
+      Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k], iceA[k], &mac[k]);
       uint8_t* cp = &c.col[(j * CV + i) * 3];
       cp[0] = (uint8_t)(clampf(sf.col.x, 0, 1) * 255);
       cp[1] = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
@@ -455,8 +456,12 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
   const float step = size / FAR_N;
   const int HB = FAR_V + 2;
   std::vector<float> hh((size_t)HB * HB), iceA((size_t)HB * HB);
+  std::vector<Macro> mac((size_t)HB * HB);
   for (int j = 0; j < HB; j++)
-    for (int i = 0; i < HB; i++) hh[(size_t)j * HB + i] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr, &iceA[(size_t)j * HB + i]);
+    for (int i = 0; i < HB; i++) {
+      size_t k = (size_t)j * HB + i;
+      hh[k] = gen.baseHeight(t.ox + (i - 1) * step, t.oz + (j - 1) * step, nullptr, nullptr, &iceA[k], &mac[k]);
+    }
   t.minH = 1e9f; t.maxH = -1e9f;
   t.verts.resize(FAR_V * FAR_V + 4 * FAR_V);
   std::vector<float> marsh((size_t)FAR_V * FAR_V);
@@ -468,9 +473,9 @@ std::shared_ptr<FarTileCPU> generateFarTile(const WorldGen& gen, int level, int6
       vec3 n = normalize(vec3(hh[k - 1] - hh[k + 1], 2 * step, hh[k - HB] - hh[k + HB]));
       double ax = t.ox + i * step, az = t.oz + j * step;
       float w[BI_COUNT];
-      gen.biomeWeights(ax, az, w);
+      gen.biomeWeightsFrom(mac[k], w);
       marsh[(size_t)j * FAR_V + i] = w[BI_MARSH];
-      Surface sf = gen.surface(ax, az, n, h, w, 0.0f, iceA[k]);
+      Surface sf = gen.surface(ax, az, n, h, w, 0.0f, iceA[k], &mac[k]);
       TerrainVtx v;
       // slightly lower, more so for coarser levels: finer data wins wherever two of them overlap
       v.x = i * step; v.y = h - 1.5f - 3.0f * (float)level; v.z = j * step;
@@ -693,11 +698,6 @@ void ChunkManager::workerLoop() {
       running--;
     }
   }
-}
-
-int ChunkManager::pending() const {
-  std::lock_guard<std::mutex> lk(mtx);
-  return (int)jobs.size() + running.load();
 }
 
 static float chunkDist(int64_t cx, int64_t cz, double px, double pz) {
@@ -1048,27 +1048,6 @@ void ChunkManager::resolveCollision(double& x, double& z, float radius) const {
         x = d.ox + lx;
         z = d.oz + lz;
       }
-}
-
-float ChunkManager::clearance(double x, double z, float maxR) const {
-  float best = maxR;
-  int64_t pcx = (int64_t)std::floor(x / CHUNK_SIZE), pcz = (int64_t)std::floor(z / CHUNK_SIZE);
-  for (int64_t dz = -1; dz <= 1; dz++)
-    for (int64_t dx = -1; dx <= 1; dx++) {
-      const Chunk* c = find(pcx + dx, pcz + dz);
-      if (!c || !c->cpu) continue;
-      const ChunkCPU& d = *c->cpu;
-      float lx = (float)(x - d.ox), lz = (float)(z - d.oz);
-      auto test = [&](const Collider& col) {
-        if (col.rank >= 0 && col.rank >= vegDensity) return;
-        float dd = std::sqrt((lx - col.x) * (lx - col.x) + (lz - col.z) * (lz - col.z)) - col.r;
-        best = std::min(best, dd);
-      };
-      for (const Collider& col : d.scolliders) test(col);
-      for (int b = 0; b < NSUBC; b++)
-        for (const Collider& col : d.colliders[b]) test(col);
-    }
-  return best;
 }
 
 const StructureSite* ChunkManager::nearestSite(double x, double z, float maxDist) const {

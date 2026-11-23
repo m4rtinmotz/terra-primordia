@@ -51,13 +51,6 @@ enum StructureType {
   ST_COUNT
 };
 
-// Hook for later (roguelike / multiplayer): a human site could be lived in again. The static world only
-// ever generates SS_ABANDONED; another state would come from runtime or server data layered on top of the
-// site (keyed by its region), never from world generation. No gameplay uses it yet.
-enum SiteState { SS_ABANDONED, SS_ACTIVE, SS_HOSTILE };
-// True for types built by people that could host such a state (camps, huts, shelters, towers...).
-bool structureIsSettlement(int type);
-
 // Display names (UTF-8), shown as a discovery message.
 extern const char* const STRUCTURE_NAMES[ST_COUNT];
 
@@ -71,7 +64,6 @@ struct StructureSite {
   uint32_t seed;
   float waterY;     // local water disc (ponds, oases)
   float waterR;     // waterR = 0 if none
-  uint8_t state;    // SiteState; always SS_ABANDONED from world generation (see the hook above)
 };
 
 static const double STRUCT_REGION = 520.0;  // world is divided into square regions; at most one site per region
@@ -102,5 +94,3 @@ struct StructSpawn { int creature; float x, z; int count; }; // site-local, rota
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out,
                     std::vector<StructCollider>& colliders, std::vector<StructSpawn>& spawns);
 
-// Conservative local bounding box of the built mesh (site-local) for culling: half-size in x/z and y range.
-void structureBounds(const StructureSite& s, float& halfXZ, float& yMin, float& yMax);

@@ -149,7 +149,6 @@ class ChunkManager {
   void shutdown();
   // main thread: request / upload / evict. Returns number of chunks uploaded this call.
   int update(double px, double pz, float loadRadius, float grassRadius, int maxUploads);
-  int pending() const;
   bool ready(double x, double z, float radius) const;  // all chunks within radius uploaded
 
   const Chunk* find(int64_t cx, int64_t cz) const;
@@ -159,7 +158,6 @@ class ChunkManager {
   float waterLevelAt(double x, double z) const;
   float material(double x, double z, int k) const;  // surface mask (0 rock, 1 snow, 2 sand), 0 if not loaded   // surface y of the water body at (x,z), or -1e9 if none
   void resolveCollision(double& x, double& z, float radius) const;
-  float clearance(double x, double z, float maxR) const;
   const StructureSite* nearestSite(double x, double z, float maxDist) const;
 
   void applyDensity(Chunk& c, float density);

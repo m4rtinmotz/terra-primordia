@@ -542,10 +542,6 @@ CMesh buildLizard(uint32_t seed) { return buildWith(CR_LIZARD, seed, buildLizard
 CMesh buildMammoth(uint32_t seed) { return buildWith(CR_MAMMOTH, seed, buildMammothB); }
 CMesh buildFrog(uint32_t seed) { return buildWith(CR_FROG, seed, buildFrogB, SMALL_UNIT); }
 
-float creatureMeshUnitExtra(int type) {
-  return (type == CR_DRAGONFLY || type == CR_LIZARD || type == CR_FROG) ? 1.0f / SMALL_UNIT : 1.0f;
-}
-
 CMesh buildCreatureExtra(int type, uint32_t seed) {
   switch (type) {
     case CR_RUNNER: return buildRunner(seed);
@@ -572,7 +568,4 @@ const CreatureHint CREATURE_HINTS_EXTRA[CREATURE_HINTS_EXTRA_COUNT] = {
 };
 // clang-format on
 
-const CreatureHint* creatureHintExtra(int type) {
-  if (type < CR_RUNNER || type > CR_FROG) return nullptr;
-  return &CREATURE_HINTS_EXTRA[type - CR_RUNNER];
-}
+

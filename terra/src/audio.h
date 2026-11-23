@@ -33,9 +33,7 @@ namespace audio {
 // functions stay safe to call).
 bool init();
 void shutdown();
-bool available();                 // true between a successful init() and shutdown()
 void setMasterVolume(float v01);  // 0..1, smoothed on the audio thread (~60 ms)
-float masterVolume();
 // Main thread, once per frame: publish the listener state (lock-free).
 void update(const AudioState& s, float dt);
 // One-shot sound. Thread-safe (atomic counter), may be called any time.
