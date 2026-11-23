@@ -841,49 +841,34 @@ void main() {
 [[maybe_unused]] static const char* SH_POST_FS = R"GLSL(
 in vec2 vUv;
 out vec4 oColor;
-uniform sampler2D uScene;
-uniform float uUnderwater;   // 0..1 (eases in after a dive, out after surfacing)
-uniform float uSurfaced;     // 1: the eye is above the water (what is left of the tint drains down the screen)
-uniform float uWet;          // 0..1 water running off the eyes after surfacing: drops sliding down
-uniform float uDepthBelow;   // metres below the surface
+uniform sampler2D uScene;       // the scene seen in the air
+uniform sampler2D uSceneUnder;  // the scene seen under water (the same texture when only one side is drawn)
+uniform vec3 uWaterLine;        // height of the near-plane point above the water: x + y * ndc.x + z * ndc.y
+uniform float uDepthBelow;      // metres below the surface
 uniform float uTime;
-uniform float uMenuDim;      // 0..1 darkening when the pause menu is open
-float h21(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
+uniform float uMenuDim;         // 0..1 darkening when the pause menu is open
 void main() {
-  vec2 uv = vUv;
-  float uw = uUnderwater;
-  if (uSurfaced > 0.5) {  // the line of the water film slides from the top of the screen to the bottom
-    float line = 1.2 * (1.0 - uUnderwater) - 0.1;
-    uw = smoothstep(line - 0.1, line + 0.1, 1.0 - vUv.y) * min(uUnderwater * 2.0, 1.0);
-  }
-  if (uw > 0.0) uv += uw * 0.0035 * vec2(sin(uv.y * 24.0 + uTime * 1.7), cos(uv.x * 19.0 + uTime * 1.3));
-  if (uWet > 0.0) {  // drops on the eyes: small lenses sliding down at their own pace, fewer as they drain
-    vec2 ts = vec2(textureSize(uScene, 0));
-    vec2 p = vec2(vUv.x * ts.x / ts.y, vUv.y) * 7.0;
-    float colm = floor(p.x);
-    p.y += uTime * (0.25 + 0.9 * h21(vec2(colm, 3.7))) + h21(vec2(colm, 9.1)) * 7.0;
-    vec2 c = floor(p), f = fract(p) - 0.5;
-    float h = h21(c);
-    vec2 dd = f - (vec2(h21(c + 3.1), h21(c + 7.7)) - 0.5) * 0.5;
-    dd.y *= 0.8;
-    float r = 0.10 + 0.16 * h;
-    float k = smoothstep(r, r * 0.5, length(dd)) * step(1.0 - uWet * 0.85, h);
-    uv -= dd * k * 0.12 + uWet * uWet * 0.003 * vec2(sin(vUv.y * 31.0 + uTime * 2.3), 0.0);
-  }
-  vec3 c = texture(uScene, uv).rgb;
-  if (uw > 0.0) {
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  vec2 ndc = vUv * 2.0 - 1.0;
+  // which side of the waterline this pixel looks from (a gentle ripple runs along the line)
+  float h = uWaterLine.x + uWaterLine.y * ndc.x + uWaterLine.z * ndc.y + 0.0007 * sin(ndc.x * 7.0 + uTime * 2.1);
+  float aa = max(fwidth(h), 1e-5);
+  // (the near plane is ~0.1 m tall: a fraction of a mm up covers the sliver where the air view's water surface
+  // is cut by it)
+  float under = 1.0 - smoothstep(-aa, aa, h - 0.0004);
+  vec3 c = texture(uScene, vUv).rgb;
+  if (under > 0.0) {
+    vec2 uv = vUv + 0.0035 * vec2(sin(vUv.y * 24.0 + uTime * 1.7), cos(vUv.x * 19.0 + uTime * 1.3));
+    vec3 w = texture(uSceneUnder, uv).rgb;
+    float lum = dot(w, vec3(0.299, 0.587, 0.114));
     vec3 tint = mix(vec3(0.20, 0.55, 0.55), vec3(0.08, 0.28, 0.36), clamp(uDepthBelow / 12.0, 0.0, 1.0));
     tint = mix(tint, vec3(0.04, 0.14, 0.34), smoothstep(12.0, 80.0, uDepthBelow));  // deep blue further down
-    vec3 uwc = mix(c * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
+    vec3 uw = mix(w * vec3(0.55, 0.85, 0.9), tint * (0.4 + lum), 0.35);
     float vig = smoothstep(1.25, 0.35, length(vUv - 0.5) * 1.6);
-    uwc *= mix(0.55, 1.0, vig);
-    c = mix(c, uwc, uw);
+    uw *= mix(0.55, 1.0, vig);
+    c = mix(c, uw, under);
   }
+  // the meniscus: a thin bright line where the surface meets the lens
+  c += vec3(0.10, 0.13, 0.13) * exp(-abs(h - 0.0004) / (aa * 2.5)) * step(abs(uWaterLine.x), 0.5);
   c *= 1.0 - 0.45 * uMenuDim;
   oColor = vec4(c, 1.0);
 }

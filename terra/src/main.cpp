@@ -1234,7 +1234,7 @@ int main(int argc, char** argv) {
   particles.init();
   Shadows shadows;
   shadows.create(S.shadowQuality);
-  SceneTargets scene;
+  SceneTargets scene, sceneOther;  // sceneOther: the other side of the water surface while the eye crosses it
   GLuint emptyVao;
   glGenVertexArrays(1, &emptyVao);
 
@@ -1252,6 +1252,7 @@ int main(int argc, char** argv) {
   for (Program* p : allProgs) { p->use(); p->i1("uShadowMap", 0); p->i1("uChunkMask", 3); p->i1("uStormMap", 4); }
   pPost.use();
   pPost.i1("uScene", 2);
+  pPost.i1("uSceneUnder", 3);
   if (opt.modelKind >= 0) {
     runModelPreview(opt, pVeg, pCre);
     // one-shot tool: skip the GL teardown (it can stall on some software drivers)
@@ -1397,7 +1398,6 @@ int main(int argc, char** argv) {
   std::unordered_set<uint64_t> seenSites;
   float helpTimer = testMode ? 0.0f : 14.0f;
   bool wasUnder = false, wasOnGround = true;
-  float waterT = 0, wetT = 0;  // 0..1 blend of the underwater look; water running off the eyes after surfacing
   float lastVelY = 0;
   int lastFlee = 0;
   float fleeCooldown = 0;
@@ -1454,7 +1454,7 @@ int main(int argc, char** argv) {
       if (changed) {
         if (changed & CH_SHADOWS) shadows.create(S.shadowQuality);
         if (changed & CH_VEG) cm.vegDensity = S.vegDensity;
-        if (changed & CH_MSAA) scene.destroy();
+        if (changed & CH_MSAA) { scene.destroy(); sceneOther.destroy(); }
         if (changed & CH_VSYNC) glfwSwapInterval(S.vsync ? 1 : 0);
         if ((changed & CH_VOLUME) && audioOk) audio::setMasterVolume(S.volume);
         if (changed & CH_FULLSCREEN) setFullscreen(S.fullscreen);
@@ -1645,48 +1645,38 @@ int main(int argc, char** argv) {
     vec3 eye = pl.pos + vec3(0, 1.7f + std::sin(pl.bob * 2.0f) * 0.045f * pl.bobAmt, 0);
     if (pl.swimming && pl.pos.y > wl - 1.6f) eye.y += std::sin((float)simTime * 1.6f) * 0.05f;
     float eyeWater = waterL(eye.x, eye.z);
-    {  // never let the camera's near plane (0.1 m) cut the water surface: that split the screen into a dry
-       // seabed below a line and the surface above it. Keep the eye clearly above or below the waterline.
-      const float band = 0.16f;
-      float dW = eye.y - eyeWater;
-      if (std::fabs(dW) < band) eye.y = eyeWater + (dW >= 0.0f ? band : -band);
-    }
-    bool underwater = eye.y < eyeWater - 0.02f;
+    // The eye moves freely through the water surface. Close to it the camera's near plane cuts the surface, so
+    // the scene is drawn twice (in the air and under water) and joined along the waterline on screen.
+    bool underwater = eye.y < eyeWater;
     float depthBelow = underwater ? eyeWater - eye.y : 0.0f;
     if (underwater != wasUnder && !paused) {
       if (audioOk) audio::event(underwater ? AE_DIVE : AE_SURFACE);
       if (underwater) particles.burstBubbles(eye + vec3(0, -0.3f, 0), 24);
-      if (underwater) waterT = std::max(waterT, 0.35f);  // the murk closes in over half a second
-      else wetT = 1.0f;                                  // and drains off the eyes after surfacing
       wasUnder = underwater;
     }
-    if (testMode) { waterT = underwater ? 1.0f : 0.0f; wetT = 0.0f; }  // shots show the settled look
-    else if (!paused) {
-      waterT = underwater ? waterT + (1.0f - waterT) * std::min(1.0f, dt * 4.0f) : std::max(waterT - dt * 2.5f, 0.0f);
-      wetT = underwater ? 0.0f : std::max(wetT - dt / 1.8f, 0.0f);
-    }
     storm.update(gen, absX, absZ, false);
-    Ambience amb;
-    if (!underwater)
-      amb = biomeAmbience(at, wx, smoothBiome, eye.y - std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL),
-                          storm.at(originX + eye.x, originZ + eye.z, eye.y), hours, (float)simTime);
+    Ambience amb = biomeAmbience(at, wx, smoothBiome, eye.y - std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL),
+                                 storm.at(originX + eye.x, originZ + eye.z, eye.y), hours, (float)simTime);
     float stormInfo[4];
     storm.info(originX, originZ, stormInfo);
     float stormBox[4];
     storm.box(originX, originZ, stormBox);
-    if (underwater) stormInfo[3] = 0;
-    if (underwater) {  // murky water: short teal fog, no sky glow (closing in from the air's as waterT grows)
+    const float stormOff[4] = {0, 0, 0, 0};
+    Atmos atUnder = at;  // murky water: short teal fog, no sky glow
+    {
       float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
       // darker and bluer with depth, never fully black (the abyss stays readable)
       vec3 murk = lerp(vec3(0.025f, 0.10f, 0.11f), vec3(0.012f, 0.05f, 0.11f), smoothstepf(6.0f, 60.0f, depthBelow));
-      float k = waterT * waterT * (3.0f - 2.0f * waterT);
-      at.fogCol = lerp(at.fogCol, murk * bright * (0.12f + 0.88f * std::exp(-depthBelow * 0.05f)), k);
-      at.fogDensity = lerpf(at.fogDensity, 1.0f / lerpf(32.0f, 24.0f, smoothstepf(4.0f, 40.0f, depthBelow)), k);
-      at.fogHeight = 0.0f;  // plain distance murk (no height falloff)
-      at.mist *= 1.0f - k;
-      at.haze *= 1.0f - k;
-      at.sunGlow = at.sunGlow * (1.0f - k);
+      atUnder.fogCol = murk * bright * (0.12f + 0.88f * std::exp(-depthBelow * 0.05f));
+      atUnder.fogDensity = 1.0f / lerpf(32.0f, 24.0f, smoothstepf(4.0f, 40.0f, depthBelow));  // clearer near the surface
+      atUnder.fogHeight = 0.0f;  // plain distance murk (no height falloff)
+      atUnder.mist = 0;
+      atUnder.haze = 0;
+      atUnder.sunGlow = vec3(0);
     }
+    // what the scene pass being drawn sees (setCommon)
+    const Atmos* curAt = underwater ? &atUnder : &at;
+    bool curUnder = underwater;
 
     vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
     float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
@@ -1694,7 +1684,13 @@ int main(int argc, char** argv) {
     // Two projections (see the main pass): near for the loaded world, far for the distant tiles and the sky.
     float nearFar = std::sqrt((S.viewDistance + 260.0f) * (S.viewDistance + 260.0f) +
                               std::max(3000.0f, eye.y + 400.0f) * std::max(3000.0f, eye.y + 400.0f));
-    mat4 proj = perspective(fov, aspect, 0.1f, nearFar);
+    const float nearZ = 0.1f;
+    mat4 proj = perspective(fov, aspect, nearZ, nearFar);
+    // the near plane (a small rectangle in front of the eye) straddles the water surface: draw both sides
+    vec3 rightV = normalize(cross(look, vec3(0, 1, 0))), upV = cross(rightV, look);
+    const float nearH = nearZ * std::tan(fov * 0.5f);
+    const float lineC = eye.y + look.y * nearZ - eyeWater, lineX = rightV.y * nearH * aspect, lineY = upV.y * nearH;
+    const bool crossing = std::fabs(lineC) < std::fabs(lineX) + std::fabs(lineY) + 0.002f;
     mat4 view = lookAt(eye, eye + look, vec3(0, 1, 0));
     mat4 vp = proj * view;
     Frustum fr;
@@ -1711,14 +1707,12 @@ int main(int argc, char** argv) {
     // shadows: the light direction moves in tiny discrete steps so shadow edges do not crawl
     float hq = std::floor(hours / 0.002f) * 0.002f;
     Atmos atQ = computeAtmos(hq, smoothBiome, worldEnd);
-    float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y) * (underwater ? 0.6f : 1.0f);
+    float shadowW = at.shadowStrength * smoothstepf(-0.03f, 0.08f, at.lightDir.y);
     bool shadowOn = shadows.n > 0 && shadowW > 0.01f;
     float shadowReachExtra = 60.0f;
     if (shadowOn) {
       vec3 L = atQ.lightDir;
       if (L.y < 0.06f) L = normalize(vec3(L.x, 0, L.z) * std::sqrt(1.0f - 0.06f * 0.06f) / std::max(1e-4f, std::sqrt(L.x * L.x + L.z * L.z)) + vec3(0, 0.06f, 0));
-      vec3 rightV = normalize(cross(look, vec3(0, 1, 0)));
-      vec3 upV = cross(rightV, look);
       // fit cascades with a constant FOV (the sprint FOV animation must not resize them)
       shadows.compute(eye, look, rightV, upV, (S.fov + 6.0f) * PI / 180.0f, aspect, L, S.shadowDistance);
       shadowReachExtra = std::min(300.0f, 40.0f / std::max(L.y, 0.06f));  // long shadows at low sun
@@ -1752,6 +1746,7 @@ int main(int argc, char** argv) {
     float rainFall = wx.rain * (1.0f - cold) * (1.0f - smoothstepf(400.0f, 800.0f, eye.y - WATER_LEVEL));
     auto setCommon = [&](Program& p, const mat4& viewProj) {
       p.use();
+      const Atmos& at = *curAt;
       p.m4("uViewProj", viewProj);
       p.v3("uCamPos", eye);
       p.f1("uTime", (float)simTime);
@@ -1774,7 +1769,7 @@ int main(int argc, char** argv) {
       p.v2("uNoiseOffset", noiseOffX, noiseOffZ);
       p.i1("uCascadeCount", shadowOn ? shadows.n : 0);
       p.i1("uPcf", shadows.pcf);
-      p.f1("uShadowOn", shadowOn ? shadowW : 0.0f);
+      p.f1("uShadowOn", shadowOn ? shadowW * (curUnder ? 0.6f : 1.0f) : 0.0f);
       p.f1("uShadowFar", S.shadowDistance);
       if (shadows.n) {
         glUniformMatrix4fv(p.loc("uShadowMats[0]"), shadows.n, GL_FALSE, shadows.mats[0].m);
@@ -1782,14 +1777,14 @@ int main(int argc, char** argv) {
         p.v4("uCascadeTexel", shadows.texelW);
         p.v4("uCascadeBias", shadows.bias);
       }
-      p.f1("uUnderwater", underwater ? 1.0f : 0.0f);
+      p.f1("uUnderwater", curUnder ? 1.0f : 0.0f);
       p.f1("uWaterY", eyeWater);
       p.f1("uWet", wx.wet * (1.0f - cold));
       p.f1("uFarCut", 0.0f);
       p.f1("uFarOuter", 0.0f);
       p.f1("uFarFill", 0.0f);
       p.v3("uMaskInfo", vec3(maskInfo[0], maskInfo[1], maskInfo[2]));
-      p.v4("uStormInfo", stormInfo);
+      p.v4("uStormInfo", curUnder ? stormOff : stormInfo);
       p.v3("uStormCol", amb.stormCol);
       p.f1("uStormSigma", amb.sigma);
       p.f1("uStormTop", storm.top);
@@ -1839,9 +1834,6 @@ int main(int argc, char** argv) {
       particles.update(dt, eye, pe, groundL, waterL);
     }
 
-    // vegetation hidden by the near haze is skipped (inside the jungle this is most of it: short sight lines)
-    wr.fogCull = at.haze > 1e-4f ? 3.2f / at.haze : 1e9f;
-
     // ---------------------------------------------------- shadow cascades
     if (shadowOn) {
       glBindFramebuffer(GL_FRAMEBUFFER, shadows.fbo);
@@ -1873,99 +1865,108 @@ int main(int argc, char** argv) {
       glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
-    // ---------------------------------------------------- main pass into the scene target
-    if (scene.w != fbw || scene.h != fbh || scene.fbo == 0) scene.create(fbw, fbh, S.msaa);
-    glBindFramebuffer(GL_FRAMEBUFFER, scene.drawFbo());
-    glViewport(0, 0, fbw, fbh);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_CULL_FACE);
-    shadows.bindForSampling(0);
-
-    // Two depth ranges: the loaded world is drawn first with a near projection into [0, 0.5], then the far tiles
-    // and the sky with their own projection into [0.5, 1]. Far fragments always lie beyond the loaded chunks
-    // horizontally, so they can never hide them; this keeps depth precision for both.
-    glDepthRange(0.0, 0.5);
-    // near pass: the loaded world
-    setCommon(pTerrain, vp);
-    wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
-    if (S.horizonDistance > 0) wr.drawFarFill(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, false);
-    setCommon(pVeg, vp);
-    pVeg.f1("uWind", wind);
-    wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
-    wr.drawStructures(pVeg, vis, fr, eye, S.viewDistance);
-    wr.drawGrass(pVeg, vis, fr, eye, S.grassDistance);
-    setCommon(pCre, vp);
-    for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
-
-    // far pass: distant terrain, sky, distant sea, behind everything already drawn (early depth test: the far
-    // world hidden by the near one costs nothing)
-    glDepthRange(0.5, 1.0);
-    if (S.horizonDistance > 0) {
-      setCommon(pTerrain, vpFar);
-      wr.drawFarAll(pTerrain, cm, frFar, eye, originX, originZ, S.viewDistance, false);
-    }
-    {  // sky
-      mat4 viewRot = view;
-      viewRot.at(0, 3) = viewRot.at(1, 3) = viewRot.at(2, 3) = 0;
-      setCommon(pSky, vpFar);
-      pSky.m4("uInvViewRot", inverse(proj * viewRot));  // only the direction matters (better conditioned)
-      pSky.v3("uMoonDir", at.moonDir);
-      pSky.v3("uSunGlow", at.sunGlow);  // the air beyond a ridge is sunlit
-      pSky.f1("uCloudCover", 0.12f + 0.9f * wx.cloud + 0.3f * wx.rain);  // rain: a closed grey sky
-      pSky.f1("uRain", wx.rain);
-      glDepthFunc(GL_LEQUAL);
-      glDepthMask(GL_FALSE);
-      glBindVertexArray(emptyVao);
-      glDrawArrays(GL_TRIANGLES, 0, 3);
+    // ---------------------------------------------------- main pass into a scene target
+    auto drawScene = [&](SceneTargets& tgt, bool under) {
+      curAt = under ? &atUnder : &at;
+      curUnder = under;
+      if (tgt.w != fbw || tgt.h != fbh || tgt.fbo == 0) tgt.create(fbw, fbh, S.msaa);
+      glBindFramebuffer(GL_FRAMEBUFFER, tgt.drawFbo());
+      // vegetation hidden by the near haze is skipped (inside the jungle this is most of it: short sight lines)
+      wr.fogCull = curAt->haze > 1e-4f ? 3.2f / curAt->haze : 1e9f;
+      glViewport(0, 0, fbw, fbh);
+      glEnable(GL_DEPTH_TEST);
       glDepthFunc(GL_LESS);
       glDepthMask(GL_TRUE);
-    }
-    if (S.horizonDistance > 0) {
+      glClearColor(0, 0, 0, 1);
+      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+      glDisable(GL_CULL_FACE);
+      shadows.bindForSampling(0);
+
+      // Two depth ranges: the loaded world is drawn first with a near projection into [0, 0.5], then the far tiles
+      // and the sky with their own projection into [0.5, 1]. Far fragments always lie beyond the loaded chunks
+      // horizontally, so they can never hide them; this keeps depth precision for both.
+      glDepthRange(0.0, 0.5);
+      // near pass: the loaded world
+      setCommon(pTerrain, vp);
+      wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+      if (S.horizonDistance > 0) wr.drawFarFill(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, false);
+      setCommon(pVeg, vp);
+      pVeg.f1("uWind", wind);
+      wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
+      wr.drawStructures(pVeg, vis, fr, eye, S.viewDistance);
+      wr.drawGrass(pVeg, vis, fr, eye, S.grassDistance);
+      setCommon(pCre, vp);
+      for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
+
+      // far pass: distant terrain, sky, distant sea, behind everything already drawn (early depth test: the far
+      // world hidden by the near one costs nothing)
+      glDepthRange(0.5, 1.0);
+      if (S.horizonDistance > 0) {
+        setCommon(pTerrain, vpFar);
+        wr.drawFarAll(pTerrain, cm, frFar, eye, originX, originZ, S.viewDistance, false);
+      }
+      {  // sky
+        mat4 viewRot = view;
+        viewRot.at(0, 3) = viewRot.at(1, 3) = viewRot.at(2, 3) = 0;
+        setCommon(pSky, vpFar);
+        pSky.m4("uInvViewRot", inverse(proj * viewRot));  // only the direction matters (better conditioned)
+        pSky.v3("uMoonDir", at.moonDir);
+        pSky.v3("uSunGlow", at.sunGlow);  // the air beyond a ridge is sunlit
+        pSky.f1("uCloudCover", 0.12f + 0.9f * wx.cloud + 0.3f * wx.rain);  // rain: a closed grey sky
+        pSky.f1("uRain", wx.rain);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(emptyVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+      }
+      if (S.horizonDistance > 0) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        setCommon(pWater, vpFar);
+        wr.drawFarAll(pWater, cm, frFar, eye, originX, originZ, S.viewDistance, true);
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+      }
+      glDepthRange(0.0, 0.5);
+
       glEnable(GL_BLEND);
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-      glDepthMask(GL_FALSE);
-      setCommon(pWater, vpFar);
-      wr.drawFarAll(pWater, cm, frFar, eye, originX, originZ, S.viewDistance, true);
+      glDepthMask(GL_FALSE);  // water and particles do not write depth
+      setCommon(pWater, vp);
+      wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
+      if (S.horizonDistance > 0) wr.drawFarFill(pWater, cm, fr, eye, originX, originZ, S.viewDistance, true);
+      if (particles.active) {
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied: glows add, leaves and specks cover
+        glEnable(GL_PROGRAM_POINT_SIZE);
+        setCommon(pPart, vp);
+        pPart.f1("uViewportH", (float)fbh);
+        glBindVertexArray(particles.vao);
+        glDrawArrays(GL_POINTS, 0, particles.active);
+        glDisable(GL_PROGRAM_POINT_SIZE);
+      }
       glDisable(GL_BLEND);
       glDepthMask(GL_TRUE);
-    }
-    glDepthRange(0.0, 0.5);
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);  // water and particles do not write depth
-    setCommon(pWater, vp);
-    wr.drawWater(pWater, vis, fr, S.viewDistance + 64.0f);
-    if (S.horizonDistance > 0) wr.drawFarFill(pWater, cm, fr, eye, originX, originZ, S.viewDistance, true);
-    if (particles.active) {
-      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied: glows add, leaves and specks cover
-      glEnable(GL_PROGRAM_POINT_SIZE);
-      setCommon(pPart, vp);
-      pPart.f1("uViewportH", (float)fbh);
-      glBindVertexArray(particles.vao);
-      glDrawArrays(GL_POINTS, 0, particles.active);
-      glDisable(GL_PROGRAM_POINT_SIZE);
-    }
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glDepthRange(0.0, 1.0);
+      glDepthRange(0.0, 1.0);
+      tgt.resolve();
+    };
+    drawScene(scene, underwater);
+    if (crossing) drawScene(sceneOther, !underwater);  // the other side of the waterline
 
     // ---------------------------------------------------- post-process to the window, then UI
-    scene.resolve();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fbw, fbh);
     glDisable(GL_DEPTH_TEST);
     pPost.use();
     glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, scene.colorTex);
+    glBindTexture(GL_TEXTURE_2D, (crossing && underwater ? sceneOther : scene).colorTex);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, (crossing && !underwater ? sceneOther : scene).colorTex);
     glActiveTexture(GL_TEXTURE0);
-    pPost.f1("uUnderwater", waterT);
-    pPost.f1("uSurfaced", underwater ? 0.0f : 1.0f);
-    pPost.f1("uWet", wetT);
+    // where the water plane crosses the screen: height of the near-plane point above the water, linear in NDC
+    pPost.v3("uWaterLine", crossing ? vec3(lineC, lineX, lineY) : vec3(underwater ? -1.0f : 1.0f, 0.0f, 0.0f));
     pPost.f1("uDepthBelow", depthBelow);
     pPost.f1("uTime", (float)simTime);
     pPost.f1("uMenuDim", paused ? 1.0f : 0.0f);
