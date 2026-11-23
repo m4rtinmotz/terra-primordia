@@ -140,8 +140,10 @@ float WorldGen::domes(double x, double z, float cell, uint32_t salt, float fill,
 
 // Sea cliffs: on rocky coasts the land rises straight from the sea (never in wetlands). The term stays on
 // inland, where it is just part of the coastal plain's height.
+float WorldGen::rockyCoast(double x, double z) const { return smoothstepf(0.10f, 0.32f, nCoast.fbm(x * 0.0011, z * 0.0011, 3)); }
+
 float WorldGen::cliffs(double x, double z, float cont, float marsh) const {
-  float cliffK = smoothstepf(0.10f, 0.32f, nCoast.fbm(x * 0.0011, z * 0.0011, 3)) * (1.0f - marsh);
+  float cliffK = rockyCoast(x, z) * (1.0f - marsh);
   float cliffH = 8.0f + 10.0f * smoothstepf(-0.3f, 0.4f, nCoast.fbm(x * 0.004 + 5.3, z * 0.004, 2));
   return cliffK * cliffH * smoothstepf(0.006f, 0.022f, cont);
 }
@@ -449,7 +451,7 @@ TerrainQuery WorldGen::query() const {
 // A region keeps its candidate site only if no neighbouring region's candidate is closer than
 // SITE_MIN_SPACING with a higher priority (pure function of the candidates: no recursion, deterministic).
 bool WorldGen::siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const {
-  const double SITE_MIN_SPACING = 500.0;
+  const double SITE_MIN_SPACING = 280.0;  // > twice the largest site radius: sites never overlap
   if (!rawSiteForRegion(rx, rz, s)) return false;
   uint32_t pr = hash3u((int32_t)rx, (int32_t)rz, seed ^ 0x6A09E667u);
   for (int dz = -1; dz <= 1; dz++)
@@ -473,8 +475,8 @@ bool WorldGen::rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const 
     if (it != siteCache.end()) { s = it->second.second; return it->second.first; }
   }
   StructureSite tmp{};
-  // keep structures rare: only ~2/3 of the regions are even considered
-  bool ok = (hash3u((int32_t)rx, (int32_t)rz, seed * 77u + 5u) % 100u) < 62u &&
+  // a few regions stay empty on purpose (open country between the sites)
+  bool ok = (hash3u((int32_t)rx, (int32_t)rz, seed * 77u + 5u) % 100u) < 90u &&
             structureForRegion(rx, rz, seed, query(), tmp);
   std::lock_guard<std::mutex> lk(siteMutex);
   if (siteCache.size() > 20000) siteCache.clear();

@@ -54,6 +54,7 @@ struct WorldGen {
   void biomeWeights(double x, double z, float* w) const;
   void biomeWeightsFrom(const Macro& m, float* w) const;
   float continent(double x, double z) const;   // continentalness only (cheap-ish)
+  float rockyCoast(double x, double z) const;  // 0..1 where coasts are rocky (sea cliffs, sea stacks)
 
   // Terrain height without structure effects. w (biome weights) may be null. riverOut: 0..1 river channel /
   // valley; iceOut: 0..1 frozen lake surface (flat ice).

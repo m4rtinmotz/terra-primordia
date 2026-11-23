@@ -307,6 +307,8 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         if (R.flags & PF_SEA_COAST) {
           float ct = gen.continent(ax, az);
           if (ct > 0.0f || ct < -0.04f) continue;
+          dens *= smoothstepf(0.15f, 0.6f, gen.rockyCoast(ax, az));  // sea stacks stand off the rocky coasts
+          if (dens <= 0.0005f) continue;
         }
         if (R.flags & PF_SLOPE) dens *= clampf(0.4f + 2.5f * (slope - 0.12f), 0.3f, 2.0f);
         if (R.flags & PF_REEF) dens *= 0.35f + 1.6f * mRock;  // sea floor life gathers on the rocky reefs
