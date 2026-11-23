@@ -48,6 +48,9 @@ struct Animal {
   vec3 anchor;      // home point (dragonflies, frogs); offset inside the school (fish)
   bool swim = false;  // moves in open water (fish, plesiosaurs, swimming turtles)
   float dive = 0;     // plesiosaur: >0 while diving
+                      // ichthyosaur: seconds until the next leap
+  float leapV = 0;    // ichthyosaur: vertical speed while airborne
+  bool airborne = false;
   Rng rng{1};
 };
 
@@ -105,6 +108,7 @@ struct Fauna {
   float accum = 0;
   float nightLevel = 0;  // 0 day .. 1 night (fewer birds aloft at night)
   int fleeEvents = 0;   // incremented when something starts fleeing (for audio)
+  std::vector<vec3> splashes;  // where something broke the water surface (leaps), consumed by the caller
 
   void init(const ChunkManager* c, uint32_t worldSeed);
   // dt: real frame time; simulation runs at a fixed 30 Hz step

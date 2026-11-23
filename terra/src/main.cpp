@@ -113,7 +113,7 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
 // Each biome has its own air, applied on top of the time of day (not under water):
 //  - jungle: a humid green-grey haze under the canopy, soft green light (fades above the canopy);
 //  - snowy highlands: a blizzard that never stops: ~15-35 m of sight breathing with the gusts, a white-out
-//    sky, flat shadowless light, driven snow (fades out above ~70-200 m in flight: the storm is a low layer);
+//    sky, flat shadowless light, driven snow (fades out above ~50-160 m in flight: the storm is a low layer);
 //  - marsh: low mist over the water and a grey-green haze; taiga: blue-grey, misty mornings;
 //  - tundra: pale, cold and flat light; desert: harsh, warm light in a dusty ochre haze;
 //  - savanna: golden light and a warm hazy horizon; forest: a slightly mellow, green-gold light.
@@ -142,7 +142,8 @@ static Ambience biomeAmbience(Atmos& a, const float* sb, float aboveGround, floa
   addHaze(sb[BI_CONIFER] * low, 0.0024f * (1.0f + 1.0f * morning), vec3(0.84f, 0.92f, 1.04f));
   addHaze(sb[BI_TUNDRA] * low, 0.0016f, vec3(0.95f, 0.98f, 1.05f));
   // low mist lying on the wetlands (height mist near the water level: also seen from the air)
-  a.mist += sb[BI_MARSH] * (0.5f + 0.4f * morning) + sb[BI_CONIFER] * 0.2f * morning;
+  a.mist += (sb[BI_MARSH] * (0.5f + 0.4f * morning) + sb[BI_CONIFER] * 0.2f * morning) *
+            (1.0f - 0.5f * smoothstepf(60.0f, 500.0f, aboveGround));
   // jungle interior
   float jung = smoothstepf(0.25f, 0.85f, sb[BI_JUNGLE]) * (1.0f - smoothstepf(25.0f, 70.0f, aboveGround));
   addHaze(jung, 0.0075f, vec3(0.70f, 0.92f, 0.64f) * 0.8f, 0.75f);
@@ -161,7 +162,7 @@ static Ambience biomeAmbience(Atmos& a, const float* sb, float aboveGround, floa
   a.lightCol = a.lightCol * lerp(vec3(1.0f), vec3(0.92f, 0.96f, 1.06f), sb[BI_TUNDRA] * 0.6f);
   a.shadowStrength *= 1.0f - 0.25f * sb[BI_TUNDRA];
   // blizzard over the snowy highlands
-  float bl = smoothstepf(0.3f, 0.75f, sb[BI_SNOW]) * (1.0f - smoothstepf(70.0f, 200.0f, aboveGround));
+  float bl = smoothstepf(0.3f, 0.75f, sb[BI_SNOW]) * (1.0f - smoothstepf(50.0f, 160.0f, aboveGround));
   am.storm = bl;
   am.gust = clampf(0.5f + 0.32f * std::sin(t * 0.29f) + 0.18f * std::sin(t * 0.71f + 2.0f) + 0.1f * std::sin(t * 1.9f), 0.0f, 1.0f);
   if (bl > 0.001f) {
@@ -1301,7 +1302,9 @@ int main(int argc, char** argv) {
   fauna.init(&cm, opt.seed);
   fauna.playerPos = pl.pos;
   if (opt.peek >= 0 && opt.peek < CR_COUNT) {
-    for (int i = 0; i < 60; i++) fauna.update(1.0f / 30.0f, pl.pos, vec3(1, 0, 0), 0.0f);
+    // a few seconds of simulation (a spawn every half second), until one of that type shows up
+    for (int i = 0; i < 900 && fauna.inst[opt.peek].empty(); i++) fauna.update(1.0f / 30.0f, pl.pos, vec3(1, 0, 0), 0.0f);
+    for (int i = 0; i < 30; i++) fauna.update(1.0f / 30.0f, pl.pos, vec3(1, 0, 0), 0.0f);
     float best = 1e9f;
     vec3 tgt = pl.pos;
     for (const auto& c : fauna.inst[opt.peek]) {
@@ -1311,11 +1314,16 @@ int main(int argc, char** argv) {
     if (best < 1e8f) {
       const CreatureParams& P = creatureParams(opt.peek);
       float dist = P.flying ? 4.0f : std::max(5.0f, P.flee + 3.0f);
-      if (opt.peek == CR_SAUROPOD || opt.peek == CR_MAMMOTH) dist = 40.0f;
+      if (opt.peek == CR_SAUROPOD || opt.peek == CR_MAMMOTH || opt.peek == CR_ICHTHYO) dist = opt.peek == CR_ICHTHYO ? 25.0f : 40.0f;
       if (opt.peek == CR_BIRD || opt.peek == CR_PTERO) dist = 0;
       vec3 dir = normalize(vec3(pl.pos.x - tgt.x, 0, pl.pos.z - tgt.z));
       if (opt.peek == CR_RAPTOR) { pl.pos = tgt + dir * 9.0f - vec3(0, 1.7f, 0); pl.fly = true; }  // meet it in the air
-      else if (dist > 0) { pl.pos = tgt + dir * dist; pl.pos.y = groundL(pl.pos.x, pl.pos.z); }
+      else if (dist > 0) {
+        pl.pos = tgt + dir * dist;
+        pl.pos.y = groundL(pl.pos.x, pl.pos.z);
+        if (tgt.y < waterL(tgt.x, tgt.z) - 0.5f) pl.pos.y = std::max(pl.pos.y, tgt.y - 1.5f);  // swim at its level
+        if (pl.fly) pl.pos.y = std::max(groundL(pl.pos.x, pl.pos.z), WATER_LEVEL) + opt.flyHeight;  // --fly H: from above
+      }
       vec3 to = tgt + vec3(0, 0.4f, 0) - (pl.pos + vec3(0, 1.7f, 0));
       pl.yaw = std::atan2(to.z, to.x);
       pl.pitch = std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
@@ -1564,6 +1572,9 @@ int main(int argc, char** argv) {
     Atmos at = computeAtmos(hours, smoothBiome, worldEnd);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
+    for (const vec3& sp : fauna.splashes)
+      if (length(sp - pl.pos) < 26.0f) particles.burstSpray(sp, 28);
+    fauna.splashes.clear();
 
     vec3 eye = pl.pos + vec3(0, 1.7f + std::sin(pl.bob * 2.0f) * 0.045f * pl.bobAmt, 0);
     if (pl.swimming && pl.pos.y > wl - 1.6f) eye.y += std::sin((float)simTime * 1.6f) * 0.05f;

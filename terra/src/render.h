@@ -107,6 +107,7 @@ struct Particles {
   int drawn[PR_COUNT] = {};  // particles drawn last update, per role (logged with test screenshots)
   void init();
   void burstBubbles(vec3 at, int count);
+  void burstSpray(vec3 at, int count);  // splash on the water surface (an animal leaping)
   void shift(float dx, float dz);
   static vec3 leafColor(int pal, float v);  // linear albedo
   // groundAt(x,z) / waterAt(x,z): local-frame queries

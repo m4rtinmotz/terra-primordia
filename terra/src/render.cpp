@@ -359,6 +359,17 @@ void Particles::burstBubbles(vec3 at, int count) {
     p.age = 1.0f;
   }
 }
+void Particles::burstSpray(vec3 at, int count) {
+  for (auto& p : ps) {
+    if (p.role != PR_SPRAY || p.life > 0) continue;
+    if (count-- <= 0) break;
+    p.p = at + vec3(rng.range(-0.8f, 0.8f), 0.05f, rng.range(-0.8f, 0.8f));
+    p.v = vec3(rng.range(-1.2f, 1.2f), rng.range(1.5f, 4.0f), rng.range(-1.2f, 1.2f));
+    p.life = rng.range(0.8f, 1.5f);
+    p.age = 1.0f;
+  }
+  sprayAt.y = at.y;  // the drops die back at this surface
+}
 void Particles::shift(float dx, float dz) {
   vec3 d(dx, 0, dz);
   for (auto& p : ps) p.p -= d;

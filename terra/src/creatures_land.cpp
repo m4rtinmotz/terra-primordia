@@ -684,6 +684,9 @@ CMesh buildCreatureNew(int type, uint32_t seed) {
     case CR_FOX: return buildFox(seed);
     case CR_DEER: return buildDeer(seed);
     case CR_BUTTERFLY: return buildButterfly(seed);
+    case CR_ICHTHYO: return buildIchthyo(seed);
+    case CR_JELLY: return buildJelly(seed);
+    case CR_AMMONITE: return buildAmmonite(seed);
     default: return CMesh();
   }
 }

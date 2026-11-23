@@ -829,9 +829,9 @@ struct Synth {
     const float windAmt = (0.6f + 0.6f * wind) * (1.f - 0.35f * night * (1.f - storm));  // the air calms at night
     const float gEnv = 0.015f + 0.985f * gust * (0.85f + 0.15f * flutter);
     float lWind = 0.03f * (0.05f + exposure) * windAmt * gEnv;
-    float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt * (1.f + 2.5f * storm);
-    // blizzard: a fuller gale and the fine hiss of driven snow (it fades with the storm in high flight)
-    lWind *= 1.f + 1.2f * storm;
+    float lHowl = 0.0016f * sat01((exposure - 0.45f) * 1.8f) * gust * gust * windAmt * (1.f + 1.5f * storm);
+    // blizzard: the gale (full exposure, no lulls) and the fine hiss of driven snow (fades with the storm in flight)
+    lWind *= 1.f - 0.3f * storm;
     float lSnow = 0.0035f * storm * (0.35f + 0.65f * gust) * windAmt;
     // in flight the wind bed is that of the ground below, softer the higher (no rush of air in the ears)
     lWind *= 0.5f + 0.5f * life;

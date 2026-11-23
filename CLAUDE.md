@@ -72,11 +72,13 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
   mesh from two angles next to a 1.8 m red reference pole and logs its vertex count and bounds.
 - llvmpipe (fallback) is CPU heavy: run at most 4-5 renders in parallel.
 - Sound: `g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl -lm`
-  prints RMS levels (total / low band / high band) per listening context; verify sound changes with it.
+  prints RMS levels (total / low band / high band) per listening context; verify sound changes with it. Reference
+  (v4.2): most contexts -27..-40 dB, the blizzard the loudest at about -24 dB.
 - Changing the playtest content of a biome (plants, sites, animals): update `docs/BIOMES.md` in the same commit.
 
 ## Code map (`terra/src`)
-- `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, render passes, notes, asset preview.
+- `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, time of day (`computeAtmos`) and per-biome
+  air (`biomeAmbience`: hazes, mists, light, the snowy-highland blizzard), render passes, asset preview.
 - `worldgen.*` deterministic world: continents (~4-8 km) and seas, macro elevation (coastal rise, regional uplands,
   rare highlands to ~350 m; `Macro`), two-scale climate -> 8 climate biomes of ~1-2 km plus BI_SNOW (snowy highlands,
   from the elevation above `snowLine`), per-biome relief, frozen lakes (`lakes`, flat terrain with an ice material),
@@ -88,7 +90,8 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
   (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: snowy highland
   dressing and v4 props; `plants_util.h`: shared builders: faceted rocks, domes, tubes).
 - `structures.*` landmark sites (29 types, one per 520 m region at most, >= 280 m apart; biome preferences in
-  `PREF`); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls).
+  `PREF`); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls, sea life:
+  fish schools, jellyfish, ammonites, turtles, plesiosaurs, leaping ichthyosaur pods). `--peek N` finds one of type N.
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 
 ## Key rules
