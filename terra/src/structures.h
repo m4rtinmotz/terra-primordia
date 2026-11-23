@@ -88,13 +88,11 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
 // (they stay SITE_MIN_SPACING apart, see WorldGen::siteForRegion).
 float structureTerrain(const StructureSite& s, double x, double z, float baseH);
 
-// site-local (relative to site x,z, y to s.y), rotation baked; a cylinder (hx = 0) or a box, see Collider (chunks.h)
-struct StructCollider { float x, z, r, y0, y1, hx, hz, ca, sa; };
 struct StructSpawn { int creature; float x, z; int count; }; // site-local, rotation baked
 
 // Builds the static mesh (site-local: x,z relative to (s.x, s.z), y relative to s.y, rotation s.rot baked),
-// solid colliders and suggested creature spawns. Deterministic. Output vectors are appended to.
+// and suggested creature spawns. Deterministic. Output vectors are appended to. Its rigid triangles (vertices
+// with flex 0) are solid: the collision mesh of the site (collision.h).
 // Triangle count <= ~6000 (a ruined manor ~9000).
-void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out,
-                    std::vector<StructCollider>& colliders, std::vector<StructSpawn>& spawns);
+void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out, std::vector<StructSpawn>& spawns);
 

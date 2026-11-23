@@ -2,6 +2,27 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
+#include <mutex>
+
+// Rigid species (no sway, at least half a metre tall: rocks, logs, mounds, hoodoos, ice...) collide with their
+// own mesh; built once per world seed (the meshes depend on it), shared by the workers.
+const std::vector<std::shared_ptr<CollisionMesh>>& speciesCollision(uint32_t seed) {
+  static std::mutex mtx;
+  static std::vector<std::shared_ptr<CollisionMesh>> meshes;
+  static uint32_t builtFor = 0;
+  std::lock_guard<std::mutex> lock(mtx);
+  if (meshes.empty() || builtFor != seed) {
+    meshes.assign(NSPECIES, nullptr);
+    for (int sp = 0; sp < NSPECIES; sp++) {
+      const SpeciesDef& d = speciesDef(sp);
+      if (d.sway > 0.0f || d.boundHeight < 0.5f) continue;
+      auto cm = buildCollisionMesh(buildSpeciesMesh(sp, 0, seed), 1.0f);
+      if (!cm->empty()) meshes[sp] = std::move(cm);
+    }
+    builtFor = seed;
+  }
+  return meshes;
+}
 
 uint32_t hash64(int64_t x, int64_t z, uint32_t salt) {
   uint64_t h = (uint64_t)x * 0x9E3779B97F4A7C15ull ^ ((uint64_t)z + 0x632BE59BD9B4E019ull) * 0xC2B2AE3D27D4EB4Full;
@@ -193,9 +214,8 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     if (s.x < ox || s.x >= ox + CHUNK_SIZE || s.z < oz || s.z >= oz + CHUNK_SIZE) continue;
     StructPiece piece;
     piece.site = s;
-    std::vector<StructCollider> cols;
     std::vector<StructSpawn> sp;
-    buildStructure(s, q, piece.mesh, cols, sp);
+    buildStructure(s, q, piece.mesh, sp);
     float dx = (float)(s.x - ox), dz = (float)(s.z - oz);
     float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
     for (Vtx& v : piece.mesh.v) {
@@ -204,9 +224,11 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       for (int k = 0; k < 3; k++) { mn[k] = std::min(mn[k], p[k]); mx[k] = std::max(mx[k], p[k]); }
     }
     for (int k = 0; k < 3; k++) { piece.mn[k] = mn[k]; piece.mx[k] = mx[k]; }
-    if (!piece.mesh.idx.empty()) c.structs.push_back(std::move(piece));
-    for (const StructCollider& sc : cols)
-      c.scolliders.push_back({sc.x + dx, sc.z + dz, sc.r, sc.y0 + s.y, sc.y1 + s.y, sc.hx, sc.hz, sc.ca, sc.sa, 1u});  // every site piece can be stood on
+    if (!piece.mesh.idx.empty()) {
+      auto col = buildCollisionMesh(piece.mesh, 2.0f);
+      if (!col->empty()) c.siteCol.push_back(std::move(col));
+      c.structs.push_back(std::move(piece));
+    }
     for (const StructSpawn& ss : sp) {
       if (ss.count <= 0) continue;
       c.siteSpawns.push_back({ss.creature, ss.x + dx, ss.z + dz, ss.count});
@@ -262,6 +284,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
   // vegetation
   int nRules = 0;
   const PlaceRule* rules = placeRules(nRules);
+  const auto& solid = speciesCollision(gen.seed);
   std::vector<VegInstance> per[NSPECIES][NSUBC];
   std::vector<float> perRank[NSPECIES][NSUBC];
   for (int ri = 0; ri < nRules; ri++) {
@@ -361,9 +384,14 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         float rank = r.uniform();
         perRank[sp][sj * SUB + si].push_back(rank);
         // colliders never depend on the density setting (the world must be identical for everyone)
-        if (def.collideRadius > 0) {
+        const float rot = per[sp][sj * SUB + si].back().rot;
+        if (const CollisionMesh* cm = solid[sp].get()) {  // rigid prop: its own mesh
+          float reach = cm->reach * s;
+          c.props[sj * SUB + si].push_back({lx, y, lz, s, std::cos(rot), std::sin(rot), reach, y + cm->mn.y * s, y + cm->mx.y * s, sp});
+          c.propReach = std::max(c.propReach, reach);
+        } else if (def.collideRadius > 0) {  // tree: its trunk
           float cr = def.collideRadius * s, ch = def.boundHeight * s;
-          c.colliders[sj * SUB + si].push_back({lx, lz, cr, y - 0.5f, y + ch, 0, 0, 1, 0, colliderTop(cr, ch)});
+          c.colliders[sj * SUB + si].push_back({lx, lz, cr, y - 0.5f, y + ch, colliderTop(cr, ch)});
         }
       }
   }
@@ -655,6 +683,7 @@ void ChunkManager::updateFar(double px, double pz, const float* radius, int maxU
 
 // ------------------------------------------------------------------ manager
 void ChunkManager::init(const WorldGen* g, int threads) {
+  propMeshes = speciesCollision(g->seed);
   gen = g;
   quit = false;
   for (int t = 0; t < std::max(1, threads); t++) workers.emplace_back([this]() { workerLoop(); });
@@ -1024,66 +1053,73 @@ float ChunkManager::material(double x, double z, int k) const {
   return c->cpu->matAt((float)(x - c->cpu->ox), (float)(z - c->cpu->oz), k);
 }
 
-float ChunkManager::resolveCollision(double& x, double& z, float feetY, float height, float radius) const {
-  const float STEP = 0.45f;          // a volume whose top is this close above the feet is stepped onto
-  const float margin = radius + 3.0f;  // largest vegetation collider radius is ~2.5 m
+Contact ChunkManager::resolveCollision(double& x, double& z, float feetY, float height, float radius, float fellFrom) const {
+  const float STEP = 0.45f;  // what lies this close above the feet is stepped onto
+  const float reach = STEP + std::max(fellFrom - feetY, 0.0f);  // a fast fall must not pass through a surface
   int64_t pcx = (int64_t)std::floor(x / CHUNK_SIZE), pcz = (int64_t)std::floor(z / CHUNK_SIZE);
-  float support = -1e9f;
-  // offset from the volume to the body (outside: towards the closest surface point); returns the penetration
-  auto contact = [&](const Collider& col, float lx, float lz, float& ox, float& oz) {
-    float dx = lx - col.x, dz = lz - col.z;
-    if (col.hx <= 0) {
-      float d = std::sqrt(dx * dx + dz * dz);
-      if (d < 1e-4f) { ox = 1; oz = 0; return col.r + radius; }
-      ox = dx / d; oz = dz / d;
-      return col.r + radius - d;
-    }
-    float u = dx * col.ca + dz * col.sa, v = -dx * col.sa + dz * col.ca;
-    float cu = clampf(u, -col.hx, col.hx), cv = clampf(v, -col.hz, col.hz);
-    float eu = u - cu, ev = v - cv, pen, nu, nv;
-    if (eu == 0 && ev == 0) {  // centre inside: leave by the nearest face
-      float fu = col.hx - std::fabs(u), fv = col.hz - std::fabs(v);
-      if (fu < fv) { nu = u < 0 ? -1.f : 1.f; nv = 0; pen = fu + radius; }
-      else { nu = 0; nv = v < 0 ? -1.f : 1.f; pen = fv + radius; }
-    } else {
-      float d = std::sqrt(eu * eu + ev * ev);
-      nu = eu / d; nv = ev / d; pen = radius - d;
-    }
-    ox = nu * col.ca - nv * col.sa; oz = nu * col.sa + nv * col.ca;
-    return pen;
-  };
-  auto visit = [&](auto&& fn) {
+  Contact out;
+  // the body pushed out sideways three times over (corners), contacts gathered on the last pass
+  for (int iter = 0; iter < 3; iter++) {
+    bool last = iter == 2;
     for (int64_t dz = -1; dz <= 1; dz++)
       for (int64_t dx = -1; dx <= 1; dx++) {
-        const Chunk* c = find(pcx + dx, pcz + dz);
-        if (!c || !c->cpu) continue;
-        const ChunkCPU& d = *c->cpu;
+        const Chunk* ch = find(pcx + dx, pcz + dz);
+        if (!ch || !ch->cpu) continue;
+        const ChunkCPU& d = *ch->cpu;
         float lx = (float)(x - d.ox), lz = (float)(z - d.oz);
-        for (const Collider& col : d.scolliders) fn(col, lx, lz);
+        float margin = radius + std::max(3.0f, d.propReach);
         if (lx > -margin && lz > -margin && lx < CHUNK_SIZE + margin && lz < CHUNK_SIZE + margin)
           for (int b = 0; b < NSUBC; b++) {
             float sx0 = (b % SUB) * SUB_SIZE, sz0 = (b / SUB) * SUB_SIZE;
             if (lx < sx0 - margin || lx > sx0 + SUB_SIZE + margin || lz < sz0 - margin || lz > sz0 + SUB_SIZE + margin) continue;
-            for (const Collider& col : d.colliders[b]) fn(col, lx, lz);
+            for (const Collider& col : d.colliders[b]) {  // trunks
+              float ex = lx - col.x, ez = lz - col.z, rr = col.r + radius, d2 = ex * ex + ez * ez;
+              if (d2 >= rr * rr) continue;
+              if (col.top && col.y1 <= feetY + reach) {  // a low stump: stood on
+                if (last && d2 < (col.r + radius * 0.5f) * (col.r + radius * 0.5f)) out.support = std::max(out.support, col.y1);
+                continue;
+              }
+              if (col.y1 <= feetY + STEP || col.y0 >= feetY + height) continue;
+              float dd = std::sqrt(d2);
+              if (dd < 1e-4f) { ex = 1; ez = 0; dd = 1; }
+              lx = col.x + ex / dd * rr;
+              lz = col.z + ez / dd * rr;
+            }
+            for (const PropCollider& p : d.props[b]) {  // rocks, logs, mounds: their mesh, in its own frame
+              float ex = lx - p.x, ez = lz - p.z, rr = p.r + radius;
+              if (ex * ex + ez * ez >= rr * rr || feetY + height < p.y0 || feetY - 1.0f > p.y1) continue;
+              const CollisionMesh* cm = propMeshes[p.species].get();
+              if (!cm) continue;
+              float inv = 1.0f / p.scale;
+              Body body{vec3((p.c * ex + p.s * ez) * inv, (feetY - p.y) * inv, (-p.s * ex + p.c * ez) * inv), height * inv,
+                        radius * inv, STEP * inv, reach * inv};
+              Contact c;
+              collideMesh(*cm, body, c);
+              float bx = body.feet.x * p.scale, bz = body.feet.z * p.scale;
+              lx = p.x + p.c * bx - p.s * bz;
+              lz = p.z + p.s * bx + p.c * bz;
+              if (last) {
+                out.support = std::max(out.support, c.support > -1e8f ? p.y + c.support * p.scale : -1e9f);
+                out.ceiling = std::min(out.ceiling, c.ceiling < 1e8f ? p.y + c.ceiling * p.scale : 1e9f);
+              }
+            }
           }
+        for (const auto& cm : d.siteCol) {  // sites, in chunk-local coordinates
+          Body body{vec3(lx, feetY, lz), height, radius, STEP, reach};
+          Contact c;
+          collideMesh(*cm, body, c);
+          lx = body.feet.x;
+          lz = body.feet.z;
+          if (last) {
+            out.support = std::max(out.support, c.support);
+            out.ceiling = std::min(out.ceiling, c.ceiling);
+          }
+        }
         x = d.ox + lx;
         z = d.oz + lz;
       }
-  };
-  for (int iter = 0; iter < 3; iter++)
-    visit([&](const Collider& col, float& lx, float& lz) {
-      if (col.y1 <= feetY + STEP || col.y0 >= feetY + height) return;
-      float dx = lx - col.x, dz = lz - col.z, rr = col.r + radius;
-      if (dx * dx + dz * dz >= rr * rr) return;
-      float ox, oz, pen = contact(col, lx, lz, ox, oz);
-      if (pen > 0) { lx += ox * pen; lz += oz * pen; }
-    });
-  visit([&](const Collider& col, float& lx, float& lz) {
-    if (!col.top || col.y1 > feetY + STEP || col.y1 <= support) return;
-    float ox, oz;
-    if (contact(col, lx, lz, ox, oz) > radius * 0.5f) support = col.y1;  // standing well over it
-  });
-  return support;
+  }
+  return out;
 }
 
 const StructureSite* ChunkManager::nearestSite(double x, double z, float maxDist) const {

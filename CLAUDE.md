@@ -64,7 +64,8 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
 - Single shot: `DISPLAY=:99 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
   --screenshot out.bmp` (+ `--pos X Z`, `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--dive`, `--time H`,
-  `--preset 0..3`, `--peek CREATURE_TYPE`, `--frozen` nearest frozen lake). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
+  `--preset 0..3`, `--peek CREATURE_TYPE`, `--frozen` nearest frozen lake, `--walk S J` walks forward S seconds
+  (J=1 jumping; S>=100 stands S-100 s; with `--fly` drops from there) and logs the body: collision tests). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
 - `--map out.bmp [SIZE_M]` top-down overview (`--maph`: coloured by height, best to judge relief); `--sitestats R`
   site counts/spacing/cost; `--sitetype N` / `--siten N` go to a site; `--worldhash` prints a hash of the static world (determinism check:
   must be identical across runs and between builds that do not intend to change the world).
@@ -87,13 +88,16 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
   lowland rivers, surface materials (ground colour, rock, snow, sand, ice).
   Balance check: `tools/worldstats.cpp` prints land share, heights and biome shares (build line in its header).
 - `chunks.*` 128 m chunks generated on worker threads: terrain, water, vegetation, structures, grass; queries.
-  Collisions (`resolveCollision`): vertical cylinders and boxes with a bottom and a top; low ones are stepped on.
+  Collisions (`resolveCollision`): tree trunks are cylinders; rigid props (rocks, logs, mounds...) and sites
+  collide with their own meshes (`collision.*`).
   Distant terrain: three nested far-tile levels (1/4/16 km tiles) out to 48 km, drawn in a separate depth range.
+- `collision.*` collision against real geometry: rigid triangles (flex 0: foliage excluded) in a 2D grid; the body
+  is an upright cylinder pushed out of steep faces, carried by walkable ones (<= ~50 deg), stopped by ceilings.
 - `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes
   (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: mountain
   dressing and v4 props; `plants_util.h`: shared builders: faceted rocks, domes, tubes).
 - `structures.*` landmark sites (32 types, one per 420 m region at most, >= 230 m apart; biome preferences in
-  `PREF`; dwellings: walls of box pieces with box colliders, so they can be entered); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls, sea life:
+  `PREF`; every rigid triangle of a site is solid, so doorways and stairs work as built); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls, sea life:
   fish schools, jellyfish, ammonites, turtles, plesiosaurs, leaping ichthyosaur pods). `--peek N` finds one of type N.
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 

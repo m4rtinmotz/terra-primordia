@@ -161,7 +161,16 @@ more sites (huts, houses, manors), colliders spanning the whole height of the wo
   - Animals interpolated between the 30 Hz simulation steps (smooth on high-refresh screens).
   - Every site piece can be stood on (thin walls and tall stones made the player slide off sideways).
   - Ruined manor: the tower door moved off the forecourt wall that blocked it.
-  - World changed on purpose (pond/tarn basins, arch shape, manor door): new `--worldhash` 9c51f53b5b3d2c3c.
+  - World changed on purpose (pond/tarn basins, arch shape, manor door).
+- **Playtest of wip-v4.4 (2026-11-23)**: all fine but the collisions (a house that could not be entered, rocks and
+  the arch without collision or pushing the player aside, rocks inside the arch). Done:
+  - New collision model (`collision.*`): sites collide with all their rigid triangles (the ~100 hand-placed
+    cylinders and boxes are gone), rigid props with their own mesh per species, trees with a trunk cylinder; the
+    body stands on anything walkable, slides off steep faces, bumps its head on ceilings; fast falls cannot pass
+    through a surface. Checked with `--walk`: every hut, house and manor entered by its door and blocked by its
+    walls; standing on the arch, the manor lookout, rocks and logs.
+  - Stone arch: buttresses and the side fin no longer cut into the flared legs, fallen blocks kept clear of them.
+  - `--worldhash` 133c6b93b4c1cee1.
 - Next: playtest `wip-v4.4`, then release it as v4.4.0 (hygiene pass, version bump, merge, packages).
 - The long-term idea list was cleared on request (2026-11-23): the user says what to build next.
 - To watch in the next playtest: the storm wall seen from outside and from the air (too uniform? too bright at

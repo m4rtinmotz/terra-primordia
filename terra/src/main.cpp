@@ -227,6 +227,9 @@ struct Options {
   bool frozen = false;  // --frozen: start on the nearest frozen lake
   int siteType = -1;  // --sitetype N: like --site but only that structure type (searches farther)
   int siteNth = 0;    // --siten K: pick the K-th nearest matching site instead of the nearest
+  float walk = 0;          // --walk S J: test mode walks forward for S seconds (J=1: jumping; S>=100: stands
+                           // for S-100 s; with --fly: dropped from there), logging the body
+  bool walkJump = false;
   float siteView = 0;  // --siteview D: viewing distance from the site centre (m)
   int preset = -1;
   int peek = -1;
@@ -441,6 +444,7 @@ static Options parseArgs(int argc, char** argv) {
     else if (a == "--sitetype") { o.site = true; o.siteType = (int)next(0); }
     else if (a == "--siten") o.siteNth = (int)next(0);
     else if (a == "--siteview") o.siteView = (float)next(0);
+    else if (a == "--walk") { o.walk = (float)next(5); o.walkJump = next(0) > 0.5; }
     else if (a == "--dive") { o.dive = true; if (i + 1 < argc && std::isdigit((unsigned char)argv[i + 1][0])) o.diveDepth = (float)next(2.8); }
     else if (a == "--menu") o.menu = true;
     else if (a == "--preset") o.preset = (int)next(2);
@@ -847,7 +851,11 @@ static uint64_t worldHash(const WorldGen& g, double x, double z) {
       mix(c->veg.data(), c->veg.size() * sizeof(VegInstance));
       mix(c->water.data(), c->water.size() * sizeof(WaterVtx));
       for (const StructPiece& p : c->structs) mix(p.mesh.v.data(), p.mesh.v.size() * sizeof(Vtx));
-      for (int b = 0; b < NSUBC; b++) mix(c->colliders[b].data(), c->colliders[b].size() * sizeof(Collider));
+      for (int b = 0; b < NSUBC; b++) {
+        mix(c->colliders[b].data(), c->colliders[b].size() * sizeof(Collider));
+        mix(c->props[b].data(), c->props[b].size() * sizeof(PropCollider));
+      }
+      for (const auto& m : c->siteCol) mix(m->v.data(), m->v.size() * sizeof(vec3));
     }
   return hsh;
 }
@@ -892,10 +900,9 @@ static void siteStats(const WorldGen& g, double x, double z, int R) {
       if (!ex) ex = &s;
       if (k++ >= 8) continue;
       MeshData m;
-      std::vector<StructCollider> c;
       std::vector<StructSpawn> sp;
       auto t0 = std::chrono::steady_clock::now();
-      buildStructure(s, q, m, c, sp);
+      buildStructure(s, q, m, sp);
       ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       tris += m.idx.size() / 3;
       verts += m.v.size();
@@ -1481,6 +1488,14 @@ int main(int argc, char** argv) {
       bool kF = ctl && (down(GLFW_KEY_W) || down(GLFW_KEY_UP)), kB = ctl && (down(GLFW_KEY_S) || down(GLFW_KEY_DOWN));
       bool kR = ctl && (down(GLFW_KEY_D) || down(GLFW_KEY_RIGHT)), kL = ctl && (down(GLFW_KEY_A) || down(GLFW_KEY_LEFT));
       bool kUp = ctl && down(GLFW_KEY_SPACE), kDown = ctl && (down(GLFW_KEY_C) || down(GLFW_KEY_LEFT_CONTROL));
+      if (testMode && opt.walk > 0 && frame >= 20 && frame < 20 + (int)(std::fmod(opt.walk, 100.0f) * 30.0f)) {  // scripted walk (collision tests)
+        kF = opt.walk < 100.0f;  // S >= 100: stand still (drop tests from --fly)
+        kUp = opt.walkJump;
+        pl.fly = false;          // from --fly: drop onto what is below
+        if (frame % 6 == 0)
+          logf("walk %.1fs: %.2f %.2f %.2f ground %.2f%s\n", (frame - 20) / 30.0f, originX + pl.pos.x, (double)pl.pos.y,
+               originZ + pl.pos.z, (double)groundL(pl.pos.x, pl.pos.z), pl.onGround ? " on" : "");
+      }
       bool run = runKey;
       if (pl.fly) {
         vec3 w3 = look * ((kF ? 1.f : 0.f) - (kB ? 1.f : 0.f)) + right * ((kR ? 1.f : 0.f) - (kL ? 1.f : 0.f));
@@ -1515,9 +1530,9 @@ int main(int argc, char** argv) {
           float maxFeet = wl - 1.45f;  // head just above the surface
           if (pl.pos.y > maxFeet) { pl.pos.y = maxFeet; pl.vel.y = std::min(pl.vel.y, 0.0f); }
           double ax = originX + pl.pos.x, az = originZ + pl.pos.z;
-          float support = cm.resolveCollision(ax, az, pl.pos.y, 1.2f, 0.35f);
+          Contact ct = cm.resolveCollision(ax, az, pl.pos.y, 1.2f, 0.35f);
           pl.pos.x = (float)(ax - originX); pl.pos.z = (float)(az - originZ);
-          ground = std::max(groundL(pl.pos.x, pl.pos.z), support);
+          ground = std::max(groundL(pl.pos.x, pl.pos.z), ct.support);
           if (pl.pos.y < ground) { pl.pos.y = ground; pl.vel.y = std::max(pl.vel.y, 0.0f); }
           pl.onGround = false;
         } else {
@@ -1545,9 +1560,13 @@ int main(int argc, char** argv) {
           pl.vel.y -= 20.0f * dt;
           pl.pos.y += pl.vel.y * dt;
           double ax = originX + pl.pos.x, az = originZ + pl.pos.z;
-          float support = cm.resolveCollision(ax, az, pl.pos.y, 1.75f, 0.35f);
+          Contact ct = cm.resolveCollision(ax, az, pl.pos.y, 1.75f, 0.35f, pl.pos.y - pl.vel.y * dt);
           pl.pos.x = (float)(ax - originX); pl.pos.z = (float)(az - originZ);
-          ground = std::max(groundL(pl.pos.x, pl.pos.z), support);
+          ground = std::max(groundL(pl.pos.x, pl.pos.z), ct.support);
+          if (pl.pos.y + 1.75f > ct.ceiling && ct.ceiling - 1.75f >= ground) {  // head against a ceiling or overhang
+            pl.pos.y = ct.ceiling - 1.75f;
+            pl.vel.y = std::min(pl.vel.y, 0.0f);
+          }
           if (pl.pos.y <= ground) {
             if (!wasOnGround && lastVelY < -7.0f && audioOk) audio::event(wl > ground + 0.3f ? AE_SPLASH : AE_LAND);
             pl.pos.y = ground;
@@ -2021,7 +2040,7 @@ int main(int argc, char** argv) {
     if (testMode && S.horizonDistance > 0 && frame < std::max(opt.frames, 1) + 600)
       for (auto& tiles : cm.farTiles)
         for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
-    if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
+    if (testMode && frame >= std::max(opt.frames, 20 + (int)(std::fmod(opt.walk, 100.0f) * 30.0f)) && farReady) {
       glFinish();
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d drift %d\n",
