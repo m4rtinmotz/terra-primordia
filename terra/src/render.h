@@ -232,6 +232,7 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
         case PR_RAIN:
           p.p = cam + vec3(r.x, rng.range(-3.0f, 14.0f), r.z);
           p.v = e.wind * 0.6f + vec3(0, -rng.range(7.0f, 9.5f), 0);
+          p.dir.y = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));  // where it lands (falls nearly straight)
           p.life = 4.0f;
           break;
         default: continue;
@@ -350,8 +351,7 @@ void Particles::update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W w
         break;
       }
       case PR_RAIN: {
-        float g = std::max(groundAt(p.p.x, p.p.z), waterAt(p.p.x, p.p.z));
-        if (p.p.y < g) p.life = -1;
+        if (p.p.y < p.dir.y) p.life = -1;
         a = 0.4f;
         size = 0.011f;
         c = e.skyAmb * 1.5f + e.lightCol * 0.2f + vec3(0.02f);

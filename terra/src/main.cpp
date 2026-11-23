@@ -1691,9 +1691,7 @@ int main(int argc, char** argv) {
     vec3 look(std::cos(pl.yaw) * std::cos(pl.pitch), std::sin(pl.pitch), std::sin(pl.yaw) * std::cos(pl.pitch));
     float fov = (S.fov + 6.0f * pl.fovBoost) * PI / 180.0f;
     float aspect = (float)fbw / (float)fbh;
-    // Two depth ranges: the far tiles (and the sky) are drawn first with their own projection, then the depth
-    // buffer is cleared and the loaded world is drawn with a near projection. Far fragments always lie beyond
-    // the loaded chunks horizontally, so they can never hide them; this keeps depth precision for both.
+    // Two projections (see the main pass): near for the loaded world, far for the distant tiles and the sky.
     float nearFar = std::sqrt((S.viewDistance + 260.0f) * (S.viewDistance + 260.0f) +
                               std::max(3000.0f, eye.y + 400.0f) * std::max(3000.0f, eye.y + 400.0f));
     mat4 proj = perspective(fov, aspect, 0.1f, nearFar);
@@ -1887,7 +1885,25 @@ int main(int argc, char** argv) {
     glDisable(GL_CULL_FACE);
     shadows.bindForSampling(0);
 
-    // far pass: distant terrain, sky, distant sea
+    // Two depth ranges: the loaded world is drawn first with a near projection into [0, 0.5], then the far tiles
+    // and the sky with their own projection into [0.5, 1]. Far fragments always lie beyond the loaded chunks
+    // horizontally, so they can never hide them; this keeps depth precision for both.
+    glDepthRange(0.0, 0.5);
+    // near pass: the loaded world
+    setCommon(pTerrain, vp);
+    wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
+    if (S.horizonDistance > 0) wr.drawFarFill(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, false);
+    setCommon(pVeg, vp);
+    pVeg.f1("uWind", wind);
+    wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
+    wr.drawStructures(pVeg, vis, fr, eye, S.viewDistance);
+    wr.drawGrass(pVeg, vis, fr, eye, S.grassDistance);
+    setCommon(pCre, vp);
+    for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
+
+    // far pass: distant terrain, sky, distant sea, behind everything already drawn (early depth test: the far
+    // world hidden by the near one costs nothing)
+    glDepthRange(0.5, 1.0);
     if (S.horizonDistance > 0) {
       setCommon(pTerrain, vpFar);
       wr.drawFarAll(pTerrain, cm, frFar, eye, originX, originZ, S.viewDistance, false);
@@ -1917,19 +1933,7 @@ int main(int argc, char** argv) {
       glDisable(GL_BLEND);
       glDepthMask(GL_TRUE);
     }
-    glClear(GL_DEPTH_BUFFER_BIT);
-
-    // near pass: the loaded world
-    setCommon(pTerrain, vp);
-    wr.drawTerrain(pTerrain, vis, fr, eye, S.viewDistance + 64.0f, 0);
-    if (S.horizonDistance > 0) wr.drawFarFill(pTerrain, cm, fr, eye, originX, originZ, S.viewDistance, false);
-    setCommon(pVeg, vp);
-    pVeg.f1("uWind", wind);
-    wr.drawVegetation(pVeg, vis, fr, eye, S.viewDistance, -1, 0, 0);
-    wr.drawStructures(pVeg, vis, fr, eye, S.viewDistance);
-    wr.drawGrass(pVeg, vis, fr, eye, S.grassDistance);
-    setCommon(pCre, vp);
-    for (int t = 0; t < CR_COUNT; t++) creGpu[t].draw();
+    glDepthRange(0.0, 0.5);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1948,6 +1952,7 @@ int main(int argc, char** argv) {
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    glDepthRange(0.0, 1.0);
 
     // ---------------------------------------------------- post-process to the window, then UI
     scene.resolve();

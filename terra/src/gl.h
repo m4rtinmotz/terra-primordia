@@ -131,6 +131,7 @@ typedef std::ptrdiff_t GLintptr;
   X(void, glCullFace, (GLenum)) \
   X(void, glDepthFunc, (GLenum)) \
   X(void, glDepthMask, (GLboolean)) \
+  X(void, glDepthRange, (double, double)) \
   X(void, glColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
   X(void, glBlendFunc, (GLenum, GLenum)) \
   X(void, glPolygonOffset, (GLfloat, GLfloat)) \

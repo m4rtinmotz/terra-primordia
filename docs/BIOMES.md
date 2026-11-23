@@ -1,10 +1,8 @@
-# Biomes: what each one has
+# Biomes
 
-Reference for keeping the biomes distinct and coherent. Each biome has its own relief, ground colour,
-**two signature trees**, a small understory, one or two landmark props, a few characteristic sites and its
-animals. Shared everywhere: rocks, and on the shores reeds, horsetails and lily pads (lakes, rivers) or beach
-grass, driftwood and beached skeletons (sea beaches). Update this file whenever a biome gains or loses
-something (sources: `species.cpp` RULES, `structures.cpp` PREF, `fauna.cpp` landTable).
+Each biome has its own relief, ground colour, two signature trees, a small understory, landmark props, sites and
+animals. Shared everywhere: rocks; reeds, horsetails and lily pads on lakes and rivers; beach grass, driftwood and
+beached skeletons on sea beaches. Sources: `species.cpp` RULES, `structures.cpp` PREF, `fauna.cpp` landTable.
 
 | Biome | Relief and ground | Trees | Understory and props | Sites | Animals |
 |---|---|---|---|---|---|
@@ -18,23 +16,23 @@ something (sources: `species.cpp` RULES, `structures.cpp` PREF, `fauna.cpp` land
 | **Tundra** | cold flat plains, kettle lakes | dwarf birch | dwarf shrubs, cotton grass, frosted shrubs, alpine flowers, lichen boulders, erratics, cairns, bones | bone huts, stone circle, camp, old hut (log cabin), abandoned house, cairns, igloo camp, hot springs, giant carcass, tar pit, barrow | mammoths, woolly rhinos, hoppers, ibex, giant deer, fox |
 | **Mountains** | craggy snowy peaks, frozen lakes (above the snow line) | snow-laden pine, stone pine, larch | ice spires, snow-capped rocks, snowdrifts, frosted shrubs, ice ridges on the lakes, scree, cairns, alpine flowers | igloo camp, frozen mammoth, cairns, cave, stone arch, hot springs | ibex, woolly rhinos, mammoths, fox, hoppers |
 
-Highland tarns (small lakes in gentle hollows of the uplands, any biome below the snow): an irregular shore with
-boulders and sedges; reeds and cattails in the shallows, lily pads, horsetails and (in damp woods) ferns in
-temperate lands; cotton grass where it is cold. Watering holes: reeds, lily pads, a fallen log, horsetails.
+Tarns (gentle hollows of the uplands): irregular shores, boulders, sedges; reeds, cattails, lily pads,
+horsetails and ferns where temperate, cotton grass where cold. Watering holes: reeds, lily pads, a log, horsetails.
 
-Coasts (any biome): sea beaches with beach grass, driftwood and palms (warm biomes), breaking waves, sea
-stacks only off rocky coasts, crabs, sea turtles, gulls; fishing camps and beached skeletons on the shore.
-Under the sea: seaweed, kelp (cool), corals and sea fans (warm), sponges, reef fish, big fish, turtles,
-plesiosaurs, jellyfish swarms, ammonites; ichthyosaur pods cruising at the surface and leaping out of the water.
+Coasts: beach grass, driftwood, palms (warm biomes), breaking waves, sea stacks off rocky coasts, crabs, turtles,
+gulls, fishing camps. Sea: seaweed, kelp (cool), corals and sea fans (warm), sponges, reef and big fish, turtles,
+plesiosaurs, jellyfish, ammonites, leaping ichthyosaur pods.
 
-Air and light (`biomeAmbience` in `main.cpp`), each biome with a haze of its own colour and depth: plains crisp
-blue air; forest a green-gold haze and mellow light; jungle a humid green haze under the canopy; taiga blue-grey,
-misty mornings; savanna a golden haze and light; marsh a grey-green haze and low mist over the water; desert harsh
-warm sun in a dense beige dust; tundra pale lavender air, cold flat light. Mountains: a blizzard that never stops,
-a volume in the world (`storm.*`): ~40-90 m of sight inside, a white wall of driven snow seen from outside, a
-layer ~150 m thick over the ground (flying above it leaves it below), a gale with no lulls.
+Air (`biomeAmbience`, `main.cpp`): plains crisp blue; forest green-gold; jungle humid green haze under the canopy;
+taiga blue-grey, misty mornings; savanna golden; marsh grey-green mist over the water; desert beige dust and harsh
+sun; tundra pale lavender, flat light. Mountains: a storm always blowing (`storm.*`), thickening over ~80 m from the
+edge; ~150-250 m of sight on an average day, ~60-110 m at worst; a white wall seen from outside, a layer ~150 m
+thick seen from the air.
 
-Particles: fireflies (forest, jungle, marsh at night), pollen (plains, meadows), seeds (plains, savanna),
-dust (savanna, desert), midges (marsh, jungle), falling leaves (forests), falling snow (cold tundra, snowy
-ground), wind-driven snow streaks (blizzard). Sound beds: pines (taiga), dry wind (desert, savanna), insects (jungle buzz, savanna cicadas), marsh
-frogs, birdsong by biome, surf and gulls on sea beaches, gale and snow hiss in the blizzard.
+Weather (`weather.*`, everywhere): clouds, overcast, rain (snow where cold), wind. Deserts stay dry, jungles and
+marshes rain most.
+
+Particles: fireflies (forest, jungle, marsh at night), pollen and seeds (plains, savanna), dust (savanna, desert),
+midges (marsh, jungle), falling leaves (forests), snow (cold places), driven snow (mountain storm), rain.
+Sound: pines (taiga), dry wind (desert, savanna), insects (jungle, savanna), marsh frogs, birdsong, surf and gulls,
+gale and snow hiss in the storm, rain.

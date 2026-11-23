@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 # The game version lives here; package.sh reads it to name the release archives.
-project(TerraPrimordia VERSION 4.3.0 LANGUAGES CXX C)
+project(TerraPrimordia VERSION 4.4.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
