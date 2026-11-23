@@ -314,7 +314,7 @@ static void findStart(const WorldGen& g, double& sx, double& sz) {
     if (m.cont < 0.12f) continue;  // inland, away from the sea
     float w[BI_COUNT];
     g.biomeWeightsFrom(m, w);
-    if (w[BI_MARSH] + w[BI_DESERT] + w[BI_SNOW] > 0.5f) continue;
+    if (w[BI_PLAINS] + w[BI_FOREST] < 0.6f) continue;  // a mild, open start (plains or temperate forest)
     float h = g.heightSlow(x, z);
     if (h < WATER_LEVEL + 1.5f || h > WATER_LEVEL + 120.0f) continue;
     float hx = g.heightSlow(x + 4, z), hz = g.heightSlow(x, z + 4);

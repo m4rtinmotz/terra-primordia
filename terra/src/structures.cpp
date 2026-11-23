@@ -6,12 +6,12 @@
 const char* const STRUCTURE_NAMES[ST_COUNT] = {
   "Ruins", "Stone circle", "Giant carcass", "Abandoned camp", "Giant tree", "Cave", "Watering hole",
   "Stone arch", "Oasis", "Overgrown temple", "Cairns", "Sunken ruins", "Dolmen", "Fishing camp", "Bone huts",
-  "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Alpine tarn"};
+  "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Highland tarn", "Igloo camp", "Frozen mammoth"};
 
 bool structureIsSettlement(int type) {
   switch (type) {
     case ST_CAMP: case ST_FISH_CAMP: case ST_BONE_HUTS: case ST_ROCK_SHELTER: case ST_STILT_HUTS:
-    case ST_CORRAL: case ST_WATCHTOWER: case ST_RUINS:
+    case ST_CORRAL: case ST_WATCHTOWER: case ST_RUINS: case ST_IGLOOS:
       return true;
     default:
       return false;
@@ -43,25 +43,28 @@ const float PREF[ST_COUNT][BI_COUNT] = {
   {0.25f, 0.00f, 0.00f, 0.10f, 0.90f, 0.25f, 1.00f, 0.80f, 0.15f},  // carcass
   {0.40f, 0.60f, 0.00f, 1.00f, 0.25f, 0.00f, 0.00f, 0.70f, 0.30f},  // camp
   {0.10f, 1.00f, 1.10f, 0.45f, 0.00f, 0.55f, 0.00f, 0.00f, 0.00f},  // giant tree
-  {0.00f, 0.45f, 0.75f, 0.70f, 0.45f, 0.00f, 0.60f, 0.25f, 1.10f},  // cave (needs a slope)
-  {0.70f, 0.70f, 0.45f, 0.60f, 0.00f, 0.80f, 0.00f, 0.60f, 0.80f},  // pond / alpine tarn
-  {0.00f, 0.00f, 0.00f, 0.00f, 0.80f, 0.00f, 1.20f, 0.15f, 0.80f},  // rock arch (+ rocky coasts)
+  {0.00f, 0.45f, 0.75f, 0.70f, 0.45f, 0.00f, 0.60f, 0.25f, 0.80f},  // cave (needs a slope)
+  {0.70f, 0.70f, 0.45f, 0.60f, 0.00f, 0.80f, 0.00f, 0.60f, 0.00f},  // pond / watering hole
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.80f, 0.00f, 1.20f, 0.15f, 0.30f},  // rock arch (+ rocky coasts)
   {0.00f, 0.00f, 0.00f, 0.00f, 0.55f, 0.00f, 1.50f, 0.00f, 0.00f},  // oasis
   {0.00f, 0.10f, 1.60f, 0.00f, 0.00f, 0.15f, 0.00f, 0.00f, 0.00f},  // temple
   {0.00f, 0.00f, 0.00f, 0.90f, 0.00f, 0.00f, 0.00f, 0.90f, 1.30f},  // cairns
   {0.00f, 0.00f, 0.30f, 0.00f, 0.00f, 1.80f, 0.00f, 0.00f, 0.00f},  // sunken ruins (+ coastal lagoons)
   {1.00f, 0.85f, 0.00f, 0.20f, 0.00f, 0.00f, 0.00f, 0.15f, 0.00f},  // dolmen
-  {0.70f, 0.80f, 0.70f, 1.00f, 0.60f, 0.50f, 0.50f, 0.80f, 0.20f},  // fishing camp (shores only)
+  {0.70f, 0.80f, 0.70f, 1.00f, 0.60f, 0.50f, 0.50f, 0.80f, 0.00f},  // fishing camp (shores only)
   {0.00f, 0.00f, 0.00f, 0.50f, 0.00f, 0.00f, 0.00f, 1.40f, 0.30f},  // bone huts
-  {0.00f, 0.00f, 0.00f, 0.00f, 0.95f, 0.00f, 1.00f, 0.10f, 0.70f},  // painted rock shelter
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.95f, 0.00f, 1.00f, 0.10f, 0.30f},  // painted rock shelter
   {0.00f, 0.00f, 0.40f, 0.00f, 0.00f, 1.50f, 0.00f, 0.00f, 0.00f},  // stilt huts (shallow water)
   {0.00f, 0.20f, 1.40f, 0.00f, 0.10f, 0.20f, 0.00f, 0.00f, 0.00f},  // jungle shrine
-  {1.00f, 0.10f, 0.00f, 0.10f, 0.90f, 0.00f, 0.30f, 0.30f, 0.40f},  // stone corral
-  {0.15f, 0.65f, 0.00f, 1.10f, 0.00f, 0.00f, 0.00f, 0.40f, 0.30f},  // watchtower
+  {1.00f, 0.10f, 0.00f, 0.10f, 0.90f, 0.00f, 0.30f, 0.30f, 0.00f},  // stone corral
+  {0.15f, 0.65f, 0.00f, 1.10f, 0.00f, 0.00f, 0.00f, 0.40f, 0.00f},  // watchtower
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // highland tarn (placed by its own rule)
+  {0.00f, 0.00f, 0.00f, 0.15f, 0.00f, 0.00f, 0.00f, 0.60f, 2.20f},  // igloo camp
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.30f, 1.40f},  // frozen mammoth
 };
 
 const float P_SITE = 0.66f;  // chance a region hosts a site (with worldgen's 62 % gate and spacing rule: ~37 %)
-const int NCAND = 8;         // candidate points tried per region (flat ground is rare in hills and mountains)
+const int NCAND = 8;         // candidate points tried per region (flat ground is rare in hills and highlands)
 
 float baseHeight(const TerrainQuery& q, double x, double z) { return q.height(q.ctx, x, z); }
 
@@ -101,13 +104,16 @@ float typeRadius(int t) {
     case ST_TARN: return 85.0f;  // refined from the lake size at placement
     case ST_CORRAL: return 21.0f;
     case ST_WATCHTOWER: return 19.0f;
+    case ST_IGLOOS: return 20.0f;
+    case ST_FROZEN_MAMMOTH: return 16.0f;
     default: return 20.0f;
   }
 }
 
 bool isFlattened(int t) {
   return t == ST_RUINS || t == ST_STONE_CIRCLE || t == ST_CAMP || t == ST_CAIRN || t == ST_DOLMEN || t == ST_FISH_CAMP ||
-         t == ST_BONE_HUTS || t == ST_ROCK_SHELTER || t == ST_SHRINE || t == ST_CORRAL || t == ST_WATCHTOWER;
+         t == ST_BONE_HUTS || t == ST_ROCK_SHELTER || t == ST_SHRINE || t == ST_CORRAL || t == ST_WATCHTOWER ||
+         t == ST_IGLOOS || t == ST_FROZEN_MAMMOTH;
 }
 
 // yaw snapped to one of 16 directions (temple terrain needs an exact, libm-free rotation)
@@ -174,7 +180,9 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
     case ST_ROCK_SHELTER:
     case ST_SHRINE:
     case ST_CORRAL:
-    case ST_WATCHTOWER: {
+    case ST_WATCHTOWER:
+    case ST_IGLOOS:
+    case ST_FROZEN_MAMMOTH: {
       // full flattening of the core towards s.y, smooth (C1) blend out to the radius
       float g = 1.0f - smoothstepf(R * 0.42f, R, d);
       return lerpf(baseH, s.y, g);
@@ -224,6 +232,7 @@ struct Cand {
   float hc, gx, gz, g2;
   float r15min, r15max, r32min, r32max;
   float w[BI_COUNT];
+  float ice;
 };
 
 void probe(const TerrainQuery& q, Cand& c) {
@@ -245,10 +254,13 @@ void probe(const TerrainQuery& q, Cand& c) {
   }
   for (int b = 0; b < BI_COUNT; b++) c.w[b] = 0.0f;
   if (q.biome) q.biome(q.ctx, c.x, c.z, c.w);
+  // frozen lakes: only in the snowy highlands, so the (costly) check is skipped elsewhere
+  c.ice = (q.ice && c.w[BI_SNOW] > 0.3f) ? q.ice(q.ctx, c.x, c.z) : 0.0f;
 }
 
 // Suitability score of a type at a candidate (0 = not allowed there).
 float suitability(int t, const Cand& c, float wl) {
+  if (c.ice > 0.02f) return 0.0f;  // nothing is built on the lake ice
   float sc = 0.0f;
   for (int b = 0; b < BI_COUNT; b++) sc += c.w[b] * PREF[t][b];
   float relief = c.r15max - c.r15min;
@@ -288,6 +300,10 @@ float suitability(int t, const Cand& c, float wl) {
       return land && c.g2 < 0.12f * 0.12f && relief < 3.5f && c.r15min > wl + 1.6f ? sc : 0.0f;
     case ST_CAVE:  // half weight: steep ground is everywhere in the big ranges
       return c.hc > wl + 2.0f && c.g2 > 0.22f * 0.22f && c.g2 < 0.60f * 0.60f && relief > 4.0f ? sc * 0.5f : 0.0f;
+    case ST_IGLOOS:
+    case ST_FROZEN_MAMMOTH:
+      if (c.w[BI_SNOW] + 0.5f * c.w[BI_TUNDRA] < 0.4f || c.r32min < wl + 3.0f) return 0.0f;  // not on beaches
+      return land && c.g2 < 0.20f * 0.20f && relief < 5.0f ? sc : 0.0f;
     case ST_TARN:  // high, gentle hollows of the highlands, below the snow (the snowy ones are frozen lakes)
       if (c.w[BI_SNOW] > 0.3f || c.hc < wl + 90.0f) return 0.0f;
       return c.g2 < 0.14f * 0.14f && relief < 10.0f ? sc + 1.2f : 0.0f;
@@ -478,6 +494,8 @@ void structureBounds(const StructureSite& s, float& halfXZ, float& yMin, float& 
     case ST_SHRINE: halfXZ = 16.0f; yMin = -6.0f; yMax = 10.0f; break;
     case ST_CORRAL: halfXZ = 18.0f; yMin = -6.0f; yMax = 7.0f; break;
     case ST_WATCHTOWER: halfXZ = 16.0f; yMin = -6.0f; yMax = 12.0f; break;
+    case ST_IGLOOS: halfXZ = 18.0f; yMin = -6.0f; yMax = 8.0f; break;
+    case ST_FROZEN_MAMMOTH: halfXZ = 10.0f; yMin = -6.0f; yMax = 10.0f; break;
     case ST_TARN: halfXZ = s.radius; yMin = -12.0f; yMax = 6.0f; break;
     default: halfXZ = s.radius; yMin = -6.0f; yMax = 8.0f; break;
   }
@@ -3893,6 +3911,216 @@ void buildWatchtower(Builder& b) {
   b.spawn(CR_HOPPER, -5.0f, 5.0f, 2);
 }
 
+// ================================================================= IGLOO CAMP (snowy highlands)
+const vec3 C_SNOWBLOCK(0.86f, 0.89f, 0.94f);
+
+// Dome of snow blocks laid in rings, with a low entrance tunnel (local direction 'door'). A collapsed igloo
+// keeps only its lower rings and a heap of fallen blocks inside.
+void igloo(Builder& b, float cx, float cz, float R, float door, bool collapsed) {
+  Rng& r = b.r;
+  float g = b.gmin(cx, cz, R) - 0.15f;
+  const int RINGS = 6;
+  int segs = 14;
+  int keep = collapsed ? r.irange(2, 3) : RINGS;
+  vec3 c(cx, g, cz);
+  auto P = [&](int k, int i) {
+    float el = (float)k / RINGS * (PI * 0.5f) * 0.96f;
+    float a = door + (i + (k & 1) * 0.5f) / segs * TWO_PI_F;  // staggered joints between the rings
+    float rr = R * std::cos(el);
+    return c + vec3(std::cos(a) * rr, R * 0.92f * std::sin(el), std::sin(a) * rr);
+  };
+  for (int k = 0; k < keep; k++) {
+    int n = k == RINGS - 1 ? 1 : segs;
+    for (int i = 0; i < n; i++) {
+      float a = door + (i + 0.5f + (k & 1) * 0.5f) / segs * TWO_PI_F;
+      if (k == 0 && std::fabs(std::remainder(a - door, TWO_PI_F)) < 0.32f) continue;  // the tunnel opens here
+      vec3 col = jit(r, C_SNOWBLOCK, 0.035f);
+      if (k == RINGS - 1) {  // cap: closes the dome
+        vec3 top = c + vec3(0, R * 0.92f, 0);
+        for (int j = 0; j < segs; j++) b.tri(P(k, j), P(k, (j + 1) % segs), top, c, jit(r, C_SNOWBLOCK, 0.03f), 0, 0, 0);
+        continue;
+      }
+      // each block slightly inset at its edges: the joints read as fine grooves
+      vec3 a0 = P(k, i), a1 = P(k, (i + 1) % segs), b0 = P(k + 1, i), b1 = P(k + 1, (i + 1) % segs);
+      if (k + 1 == RINGS - 1) { b0 = P(k + 1, i); b1 = P(k + 1, (i + 1) % segs); }
+      vec3 m0 = (a0 + a1 + b0 + b1) * 0.25f;
+      auto in = [&](vec3 p) { return lerp(p, m0, 0.06f); };
+      b.tri(in(a0), in(a1), in(b1), c, col, 0, 0, 0);
+      b.tri(in(a0), in(b1), in(b0), c, col * 0.985f, 0, 0, 0);
+      vec3 groove = col * 0.78f;
+      b.tri(a0, a1, in(a1), c, groove, 0, 0, 0);
+      b.tri(a0, in(a1), in(a0), c, groove, 0, 0, 0);
+      b.tri(a0, in(b0), b0, c, groove, 0, 0, 0);
+      b.tri(a0, in(a0), in(b0), c, groove, 0, 0, 0);
+    }
+  }
+  vec3 f(std::cos(door), 0, std::sin(door)), sd(-f.z, 0, f.x);
+  if (!collapsed) {
+    // entrance tunnel: a half barrel of blocks, dark opening at its end
+    float L = R * 0.75f, tr = R * 0.42f;
+    const int TS = 6;
+    for (int s = 0; s < 3; s++) {
+      float u0 = R * 0.85f + L * s / 3.0f, u1 = R * 0.85f + L * (s + 1) / 3.0f;
+      for (int i = 0; i < TS; i++) {
+        float a0 = PI * i / TS, a1 = PI * (i + 1) / TS;
+        auto Q = [&](float u, float a) {
+          vec3 p = vec3(cx, 0, cz) + f * u + sd * (std::cos(a) * tr);
+          p.y = b.ground(p.x, p.z) - 0.1f + std::sin(a) * tr * 1.15f;
+          return p;
+        };
+        vec3 ctr = vec3(cx, g, cz) + f * ((u0 + u1) * 0.5f);
+        vec3 col = jit(r, C_SNOWBLOCK, 0.035f);
+        b.tri(Q(u0, a0), Q(u1, a0), Q(u1, a1), ctr, col, 0, 0, 0);
+        b.tri(Q(u0, a0), Q(u1, a1), Q(u0, a1), ctr, col * 0.98f, 0, 0, 0);
+      }
+    }
+    // the dark mouth
+    vec3 mo = vec3(cx, 0, cz) + f * (R * 0.85f + L - 0.02f);
+    float gy = b.ground(mo.x, mo.z) - 0.05f;
+    const int MS = 7;
+    vec3 mc(mo.x, gy, mo.z);
+    for (int i = 0; i < MS; i++) {
+      float a0 = PI * i / MS, a1 = PI * (i + 1) / MS;
+      vec3 p0 = mo + sd * (std::cos(a0) * tr * 0.8f), p1 = mo + sd * (std::cos(a1) * tr * 0.8f);
+      p0.y = gy + std::sin(a0) * tr * 0.95f;
+      p1.y = gy + std::sin(a1) * tr * 0.95f;
+      b.tri(mc, p0, p1, mc - f, vec3(0.08f, 0.09f, 0.11f), 0, 0, 0);
+    }
+    b.collider(cx + f.x * (R + L * 0.5f), cz + f.z * (R + L * 0.5f), tr * 0.9f);
+  } else {
+    // fallen blocks inside and around
+    for (int i = 0; i < 9; i++) {
+      float a = r.range(0, TWO_PI_F), d = r.range(0.0f, R * 1.3f);
+      float x = cx + std::cos(a) * d, z = cz + std::sin(a) * d;
+      float bx = r.range(0.35f, 0.5f), by = r.range(0.18f, 0.25f), bz = r.range(0.25f, 0.35f);
+      float yaw = r.range(0, TWO_PI_F);
+      vec3 ax(std::cos(yaw), 0, std::sin(yaw)), az(-ax.z, 0, ax.x);
+      vec3 ay = normalize(vec3(r.range(-0.3f, 0.3f), 1.0f, r.range(-0.3f, 0.3f)));
+      b.box(vec3(x, b.ground(x, z) + by * 0.6f, z), ax, ay, az, vec3(bx, by, bz), 0.08f, C_SNOWBLOCK);
+    }
+  }
+  b.collider(cx, cz, R * 0.95f);
+}
+
+// low sled: two curved runners, cross slats, a bundle of hides
+void sled(Builder& b, float x, float z, float yaw) {
+  Rng& r = b.r;
+  vec3 f(std::cos(yaw), 0, std::sin(yaw)), sd(-f.z, 0, f.x);
+  vec3 wood = jit(r, C_WOOD, 0.08f) * 0.8f;
+  for (int k = -1; k <= 1; k += 2) {
+    std::vector<vec3> path;
+    for (int i = 0; i <= 4; i++) {
+      float u = -1.2f + 2.4f * i / 4.0f;
+      vec3 p = vec3(x, 0, z) + f * u + sd * (0.38f * k);
+      p.y = b.ground(p.x, p.z) + 0.06f + (i == 4 ? 0.28f : 0.0f) + (i == 3 ? 0.05f : 0.0f);
+      path.push_back(p);
+    }
+    b.tube(path, {0.04f, 0.04f, 0.04f, 0.04f, 0.035f}, 4, wood, wood, 0, 0, true, true);
+  }
+  for (int i = 0; i < 5; i++) {
+    float u = -1.0f + 1.9f * i / 4.0f;
+    vec3 p = vec3(x, 0, z) + f * u;
+    float y = b.ground(p.x, p.z) + 0.16f;
+    b.box(vec3(p.x, y, p.z), sd, vec3(0, 1, 0), f, vec3(0.45f, 0.02f, 0.06f), 0.0f, wood * r.range(0.9f, 1.1f));
+  }
+  vec3 bp = vec3(x, 0, z) - f * 0.3f;
+  b.blob(vec3(bp.x, b.ground(bp.x, bp.z) + 0.38f, bp.z), f, vec3(0, 1, 0), sd, vec3(0.55f, 0.22f, 0.32f), 1,
+         jit(r, C_HIDE, 0.06f), 0.05f, 0.12f, true);
+  b.collider(x, z, 0.8f);
+}
+
+void buildIglooCamp(Builder& b) {
+  Rng& r = b.r;
+  int n = r.irange(2, 3);
+  int collapsedIdx = r.uniform() < 0.45f ? r.irange(0, n - 1) : -1;
+  float a0 = r.range(0, TWO_PI_F);
+  float hx = 0.0f, hz = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float a = a0 + i * (TWO_PI_F / n) + r.range(-0.25f, 0.25f);
+    float d = r.range(6.0f, 7.5f);
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    // doors face the shared hearth in the middle
+    igloo(b, x, z, r.range(2.0f, 2.6f), a + PI + r.range(-0.3f, 0.3f), i == collapsedIdx);
+  }
+  hearth(b, hx, hz, 0.9f);
+  // windbreak: a curved wall of snow blocks on the windward side
+  float wa = a0 + PI / n;
+  for (int i = 0; i < 9; i++) {
+    float a = wa - 0.6f + 1.2f * i / 8.0f, d = 11.0f;
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    vec3 tng(-std::sin(a), 0, std::cos(a));
+    for (int lvl = 0; lvl < 2; lvl++) {
+      if (lvl == 1 && r.uniform() < 0.3f) continue;
+      float y = b.ground(x, z) + 0.2f + lvl * 0.38f;
+      b.box(vec3(x, y, z), tng, vec3(0, 1, 0), vec3(std::cos(a), 0, std::sin(a)), vec3(0.62f, 0.19f, 0.25f), 0.05f,
+            jit(r, C_SNOWBLOCK, 0.03f));
+    }
+    b.collider(x, z, 0.6f);
+  }
+  {
+    float a = wa + PI + r.range(-0.4f, 0.4f), d = r.range(3.0f, 4.0f);
+    sled(b, std::cos(a) * d, std::sin(a) * d, a + PI * 0.5f);
+  }
+  {
+    float a = wa + PI * 0.6f, d = 9.5f;
+    fishRack(b, std::cos(a) * d, std::sin(a) * d, a, r.uniform() < 0.3f);
+  }
+  // spears stuck in the snow, a skull with tusks
+  for (int i = 0; i < 2; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(2.0f, 3.0f);
+    vec3 p = b.onGround(std::cos(a) * d, std::sin(a) * d, -0.3f);
+    vec3 tip = p + vec3(r.range(-0.3f, 0.3f), 2.1f, r.range(-0.3f, 0.3f));
+    b.tube({p, tip}, {0.03f, 0.02f}, 4, C_WOOD * 0.7f, C_WOOD * 0.8f, 0, 0, true);
+  }
+  {
+    float a = r.range(0, TWO_PI_F), d = r.range(12.0f, 14.0f);
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    mammothSkull(b, vec3(x, b.ground(x, z) - 0.2f, z), r.range(0, TWO_PI_F), r.range(0.8f, 1.0f), true);
+    b.collider(x, z, 0.8f);
+  }
+  b.spawn(CR_HOPPER, 12.0f, -8.0f, 2);
+}
+
+// ================================================================= FROZEN MAMMOTH (snowy highlands)
+// A mammoth caught in an old ice mound: head, tusks and trunk break out of a heap of blue ice blocks,
+// a hairy flank shows through a crack.
+void buildFrozenMammoth(Builder& b) {
+  Rng& r = b.r;
+  const vec3 ICE(0.55f, 0.72f, 0.82f), ICE_W(0.80f, 0.87f, 0.92f), FUR(0.36f, 0.24f, 0.15f);
+  // the ice mound: big tumbled blocks
+  for (int i = 0; i < 16; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(0.0f, 5.5f);
+    float x = std::cos(a) * d - 1.0f, z = std::sin(a) * d * 0.8f;
+    float sz = r.range(1.4f, 2.6f) * (1.0f - d / 9.0f);
+    float yaw = r.range(0, TWO_PI_F);
+    vec3 ax(std::cos(yaw), 0, std::sin(yaw)), az(-ax.z, 0, ax.x);
+    vec3 ay = normalize(vec3(r.range(-0.4f, 0.4f), 1.0f, r.range(-0.4f, 0.4f)));
+    float y = b.ground(x, z) + sz * r.range(0.2f, 1.0f) * (1.0f - d / 8.0f) * 1.6f;
+    b.box(vec3(x, y, z), ax, ay, az, vec3(sz, sz * r.range(0.5f, 0.9f), sz * r.range(0.6f, 1.0f)), 0.12f,
+          lerp(ICE, ICE_W, r.uniform() * 0.6f), vec3(-1), 0.04f);
+  }
+  // the head emerging at the front (+x)
+  float g = b.ground(3.2f, 0.0f);
+  vec3 head(3.6f, g + 2.6f, 0.0f);
+  b.blob(head, vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(1.1f, 1.25f, 0.95f), 1, FUR, 0.06f, 0.08f, true);
+  b.blob(head + vec3(-0.4f, 0.9f, 0), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.7f, 0.55f, 0.6f), 1, FUR * 0.9f,
+         0.06f, 0.08f, true);  // the domed crown
+  // trunk hanging down and curling at the tip
+  b.tube({head + vec3(0.9f, -0.3f, 0), head + vec3(1.3f, -1.2f, 0.1f), head + vec3(1.35f, -2.1f, 0.15f), head + vec3(1.6f, -2.45f, 0.2f)},
+         {0.32f, 0.24f, 0.16f, 0.1f}, 6, FUR * 0.95f, FUR * 0.8f, 0, 0, false, true);
+  for (int k = -1; k <= 1; k += 2) {
+    tusk(b, head + vec3(0.8f, -0.6f, 0.45f * k), vec3(0.9f, -0.5f, 0.35f * k), 3.4f, 0.55f, 0.13f);
+    // a small dark eye
+    b.blob(head + vec3(0.75f, 0.15f, 0.62f * k), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.08f, 0.06f, 0.06f), 0,
+           vec3(0.06f, 0.05f, 0.05f), 0.0f, 0.0f, false);
+  }
+  // hairy flank through a crack, and the back line breaking the ice
+  b.blob(vec3(0.3f, g + 2.4f, 0.4f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(2.6f, 1.6f, 1.5f), 1, FUR * 0.85f, 0.08f,
+         0.1f, true);
+  b.collider(0.0f, 0.0f, 4.2f);
+  b.collider(4.0f, 0.0f, 1.4f);
+}
+
 }  // namespace
 
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out, std::vector<StructCollider>& colliders,
@@ -3921,6 +4149,8 @@ void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out
     case ST_SHRINE: buildShrine(b); break;
     case ST_CORRAL: buildCorral(b); break;
     case ST_WATCHTOWER: buildWatchtower(b); break;
+    case ST_IGLOOS: buildIglooCamp(b); break;
+    case ST_FROZEN_MAMMOTH: buildFrozenMammoth(b); break;
     default: break;
   }
   b.finish(start, colliders, spawns);

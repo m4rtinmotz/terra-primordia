@@ -8,8 +8,9 @@ Developer notes (never shipped to players). See also CLAUDE.md.
                     on-screen notes, render passes, developer tools (--map, --model...)
   render.*          GLSL programs, cascaded shadows, MSAA target + post-processing, particles
   shaders.h         all GLSL shaders
-  worldgen.*        deterministic infinite world: continents and oceans, climate -> 9 biomes,
-                    per-biome relief, rivers, snow line, surface materials
+  worldgen.*        deterministic infinite world: continents and seas, macro elevation (uplands,
+                    highlands), climate -> 9 biomes (snowy highlands by altitude), per-biome relief,
+                    frozen lakes, rivers, surface materials
   chunks.*          128 m chunks generated on worker threads (terrain, water, vegetation,
                     structures, grass) plus the distant terrain ring; world queries
   species.*         vegetation catalogue and placement rules per biome

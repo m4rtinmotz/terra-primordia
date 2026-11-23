@@ -278,13 +278,14 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         if ((R.flags & PF_SHORE) && !nearWater(lx, lz)) continue;
         // surface: snow, bare rock and sand exclude most plants
         float mRock = c.matAt(lx, lz, 0), mSnow = c.matAt(lx, lz, 1), mSand = c.matAt(lx, lz, 2);
-        if (c.matAt(lx, lz, 3) > 0.05f) continue;  // nothing grows on lake ice
+        float mIce = c.matAt(lx, lz, 3);
+        if ((R.flags & PF_ON_ICE) ? mIce < 0.7f : mIce > 0.05f) continue;  // only ice ridges on the lake ice
         if (above > 0) {
           if (mSnow > 0.45f && !(R.flags & PF_SNOW_OK)) continue;
           if (mRock > 0.65f && !(R.flags & PF_SLOPE)) continue;
           if (mSand > 0.4f && !(R.flags & (PF_SAND_OK | PF_BEACH))) dens *= 0.1f;
         }
-        // snow-laden trees only in the snowy zone of the mountains: on snowy ground close to the tree line (never in
+        // snow-laden trees only in the snowy highlands: on snowy ground in their tree zone (never in
         // the tundra or in lowland forests, whatever their snow patches); green conifers yield to them there.
         if (R.flags & (PF_SNOWY | PF_GREEN)) {
           float tl = WorldGen::treeLine(c.temp);

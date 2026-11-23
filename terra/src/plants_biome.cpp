@@ -51,6 +51,16 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
   {"canopy_tree",    700.f, 70.f,   true,  0.45f, 7.5f,  27.0f, 0.15f, 0.45f},
   {"vine_tree",      330.f, 70.f,   true,  0.20f, 3.6f,  10.0f, 0.25f, 0.50f},
   {"heliconia",      150.f, 50.f,   false, 0.0f,  1.2f,  2.4f,  0.30f, 0.55f},
+  // v4 dressing
+  {"ice_spires",     1000.f, 220.f, true,  1.2f,  3.2f,  9.0f,  0.0f,  0.60f},
+  {"snow_rock",      500.f, 120.f,  true,  0.9f,  1.8f,  1.4f,  0.0f,  0.0f},
+  {"snowdrift",      500.f, 120.f,  true,  0.0f,  6.0f,  1.3f,  0.0f,  0.10f},
+  {"frost_shrub",    120.f, 45.f,   false, 0.0f,  0.6f,  0.9f,  0.10f, 0.20f},
+  {"ice_blocks",     600.f, 140.f,  true,  0.0f,  4.0f,  1.6f,  0.0f,  0.50f},
+  {"mossy_stump",    220.f, 70.f,   true,  0.45f, 0.9f,  1.2f,  0.0f,  0.10f},
+  {"bones",          300.f, 90.f,   true,  0.0f,  2.4f,  1.2f,  0.0f,  0.10f},
+  {"cotton_grass",   110.f, 45.f,   false, 0.0f,  0.5f,  0.65f, 0.35f, 0.50f},
+  {"snag",           650.f, 150.f,  true,  0.25f, 2.2f,  8.5f,  0.0f,  0.0f},
 };
 
 namespace {
@@ -1108,6 +1118,15 @@ void buildPlant(int plantId, int detail, uint32_t seed, MeshData& out) {
     case PL_CANOPY_TREE: buildCanopyTree(out, r, detail); break;
     case PL_VINE_TREE: buildVineTree(out, r, detail); break;
     case PL_HELICONIA: buildHeliconia(out, r, detail); break;
+    case PL_ICE_SPIRES: buildIceSpires(out, r, detail); break;
+    case PL_SNOW_ROCK: buildSnowRock(out, r, detail); break;
+    case PL_SNOWDRIFT: buildSnowdrift(out, r, detail); break;
+    case PL_FROST_SHRUB: buildFrostShrub(out, r, detail); break;
+    case PL_ICE_BLOCKS: buildIceBlocks(out, r, detail); break;
+    case PL_MOSSY_STUMP: buildMossyStump(out, r, detail); break;
+    case PL_BONES: buildBones(out, r, detail); break;
+    case PL_COTTON_GRASS: buildCottonGrass(out, r, detail); break;
+    case PL_SNAG: buildSnag(out, r, detail); break;
     default: break;
   }
 }

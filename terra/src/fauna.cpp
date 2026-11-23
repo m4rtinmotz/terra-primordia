@@ -294,6 +294,11 @@ std::vector<CreatureParams> buildParams() {
   P[CR_SAILBACK] = {0.5f, 2.8f, 6.0f, 5.0f, 1.2f, 0.4f, 0.45f, 1, 2, 0.85f, 1.15f, 12.f, false, 0};
   P[CR_IBEX] = {1.2f, 6.5f, 16.f, 7.0f, 3.5f, 0.5f, 0.8f, 3, 7, 0.9f, 1.1f, 25.f, false, 0};
   P[CR_DUCKBILL] = {1.1f, 4.5f, 14.f, 2.2f, 0.9f, 0.2f, 0.38f, 3, 6, 0.9f, 1.15f, 28.f, false, 0};
+  // v4 ice-age mammals and butterflies
+  P[CR_RHINO] = {0.9f, 4.0f, 13.f, 2.2f, 0.7f, 0.3f, 0.40f, 1, 3, 0.9f, 1.1f, 30.f, false, 0};
+  P[CR_FOX] = {1.4f, 7.5f, 18.f, 9.0f, 4.0f, 0.3f, 0.60f, 1, 2, 0.9f, 1.1f, 30.f, false, 0};
+  P[CR_DEER] = {1.2f, 8.0f, 24.f, 2.6f, 1.2f, 0.3f, 0.45f, 3, 7, 0.9f, 1.1f, 35.f, false, 0};
+  P[CR_BUTTERFLY] = {1.2f, 3.0f, 2.5f, 0.0f, 5.0f, 0.0f, 1.0f, 2, 5, 0.09f, 0.12f, 8.f, true, 1.0f};
   int n = (int)(sizeof(CREATURE_HINTS_EXTRA) / sizeof(CREATURE_HINTS_EXTRA[0]));
   for (int i = 0; i < n; i++) {
     const CreatureHint& h = CREATURE_HINTS_EXTRA[i];
@@ -306,22 +311,22 @@ std::vector<CreatureParams> buildParams() {
   return P;
 }
 bool shoreType(int t) { return t == CR_CRAB || t == CR_TURTLE; }
-bool snowOk(int t) { return t == CR_MAMMOTH || t == CR_IBEX || t == CR_HOPPER; }
+bool snowOk(int t) { return t == CR_MAMMOTH || t == CR_IBEX || t == CR_HOPPER || t == CR_RHINO || t == CR_FOX || t == CR_DEER; }
 float minSwimDepth(int t) { return t == CR_PLESIO ? 6.0f : (t == CR_BIGFISH ? 4.0f : (schoolFish(t) ? 1.6f : 1.4f)); }
 
 struct SpawnRow { int type; float w; };
 // Land creature mix per biome (relative weights). Sea and shore animals are chosen separately.
 void landTable(int biome, std::vector<SpawnRow>& out) {
   switch (biome) {
-    case BI_PLAINS: out = {{CR_PROTO, 0.25f}, {CR_CERATOPS, 0.25f}, {CR_RUNNER, 0.2f}, {CR_HOPPER, 0.2f}, {CR_COMPY, 0.1f}}; break;
-    case BI_FOREST: out = {{CR_COMPY, 0.25f}, {CR_DUCKBILL, 0.22f}, {CR_STEGO, 0.2f}, {CR_HOPPER, 0.2f}, {CR_SAUROPOD, 0.13f}}; break;
-    case BI_JUNGLE: out = {{CR_COMPY, 0.3f}, {CR_DUCKBILL, 0.25f}, {CR_LIZARD, 0.15f}, {CR_FROG, 0.15f}, {CR_HOPPER, 0.15f}}; break;
-    case BI_CONIFER: out = {{CR_STEGO, 0.3f}, {CR_HOPPER, 0.3f}, {CR_COMPY, 0.2f}, {CR_MAMMOTH, 0.2f}}; break;
-    case BI_SAVANNA: out = {{CR_CERATOPS, 0.3f}, {CR_RUNNER, 0.25f}, {CR_SAUROPOD, 0.2f}, {CR_LIZARD, 0.15f}, {CR_PROTO, 0.1f}}; break;
-    case BI_MARSH: out = {{CR_CROC, 0.25f}, {CR_DUCKBILL, 0.25f}, {CR_FROG, 0.25f}, {CR_DRAGONFLY, 0.25f}}; break;
+    case BI_PLAINS: out = {{CR_PROTO, 0.2f}, {CR_CERATOPS, 0.2f}, {CR_RUNNER, 0.15f}, {CR_HOPPER, 0.15f}, {CR_COMPY, 0.1f}, {CR_DEER, 0.1f}, {CR_BUTTERFLY, 0.2f}, {CR_FOX, 0.05f}}; break;
+    case BI_FOREST: out = {{CR_COMPY, 0.2f}, {CR_DUCKBILL, 0.2f}, {CR_STEGO, 0.15f}, {CR_HOPPER, 0.15f}, {CR_SAUROPOD, 0.1f}, {CR_DEER, 0.1f}, {CR_FOX, 0.08f}, {CR_BUTTERFLY, 0.1f}}; break;
+    case BI_JUNGLE: out = {{CR_COMPY, 0.25f}, {CR_DUCKBILL, 0.2f}, {CR_LIZARD, 0.15f}, {CR_FROG, 0.15f}, {CR_HOPPER, 0.1f}, {CR_BUTTERFLY, 0.2f}}; break;
+    case BI_CONIFER: out = {{CR_STEGO, 0.2f}, {CR_HOPPER, 0.2f}, {CR_COMPY, 0.1f}, {CR_MAMMOTH, 0.15f}, {CR_DEER, 0.2f}, {CR_FOX, 0.12f}, {CR_RHINO, 0.06f}}; break;
+    case BI_SAVANNA: out = {{CR_CERATOPS, 0.25f}, {CR_RUNNER, 0.2f}, {CR_SAUROPOD, 0.15f}, {CR_LIZARD, 0.15f}, {CR_PROTO, 0.1f}, {CR_BUTTERFLY, 0.15f}}; break;
+    case BI_MARSH: out = {{CR_CROC, 0.2f}, {CR_DUCKBILL, 0.2f}, {CR_FROG, 0.2f}, {CR_DRAGONFLY, 0.25f}, {CR_BUTTERFLY, 0.1f}}; break;
     case BI_DESERT: out = {{CR_LIZARD, 0.45f}, {CR_SAILBACK, 0.35f}, {CR_RUNNER, 0.2f}}; break;
-    case BI_TUNDRA: out = {{CR_MAMMOTH, 0.55f}, {CR_HOPPER, 0.3f}, {CR_IBEX, 0.15f}}; break;
-    default: out = {{CR_IBEX, 0.7f}, {CR_HOPPER, 0.3f}}; break;  // mountains
+    case BI_TUNDRA: out = {{CR_MAMMOTH, 0.35f}, {CR_HOPPER, 0.2f}, {CR_IBEX, 0.1f}, {CR_RHINO, 0.15f}, {CR_FOX, 0.12f}, {CR_DEER, 0.1f}}; break;
+    default: out = {{CR_IBEX, 0.35f}, {CR_RHINO, 0.2f}, {CR_MAMMOTH, 0.15f}, {CR_FOX, 0.2f}, {CR_HOPPER, 0.1f}}; break;  // snowy highlands
   }
 }
 uint64_t runtimeSeed() {
@@ -330,7 +335,7 @@ uint64_t runtimeSeed() {
 
 bool grazer(int t) {
   return t == CR_PROTO || t == CR_SAUROPOD || t == CR_HOPPER || t == CR_STEGO || t == CR_MAMMOTH || t == CR_RUNNER ||
-         t == CR_CERATOPS || t == CR_IBEX || t == CR_DUCKBILL || t == CR_TURTLE;
+         t == CR_CERATOPS || t == CR_IBEX || t == CR_DUCKBILL || t == CR_TURTLE || t == CR_RHINO || t == CR_DEER;
 }
 bool giant(int t) { return t == CR_SAUROPOD || t == CR_MAMMOTH; }
 }  // namespace
@@ -495,7 +500,7 @@ void Fauna::populate() {
       if (depth > 8.0f && cont < -0.02f) rows.push_back({CR_PLESIO, 0.6f});
       swim = true;
     } else {
-      if (landHerds >= 8) continue;
+      if (landHerds >= 12) continue;
       float sand = cm->material(ax, az, 2);
       bool shore = depth < 0.3f && g < WATER_LEVEL + 3.0f && sand > 0.4f && cm->gen->continent(ax, az) < 0.1f;
       if (shore) {
@@ -507,7 +512,8 @@ void Fauna::populate() {
         for (int b = 0; b < BI_COUNT; b++) {
           if (w[b] < 0.02f) continue;
           landTable(b, tab);
-          for (auto& t : tab) rows.push_back({t.type, t.w * w[b]});
+          for (auto& t : tab)
+            if (!(t.type == CR_BUTTERFLY && nightLevel > 0.5f)) rows.push_back({t.type, t.w * w[b]});
         }
       }
     }
@@ -532,7 +538,8 @@ void Fauna::populate() {
 // so walking around one keeps meeting something, without herds of big animals everywhere.
 namespace {
 bool smallLife(int t) {
-  return t == CR_COMPY || t == CR_LIZARD || t == CR_FROG || t == CR_DRAGONFLY || t == CR_CRAB || t == CR_HOPPER;
+  return t == CR_COMPY || t == CR_LIZARD || t == CR_FROG || t == CR_DRAGONFLY || t == CR_CRAB || t == CR_HOPPER ||
+         t == CR_FOX || t == CR_BUTTERFLY;
 }
 }  // namespace
 void Fauna::populateSmall() {
@@ -542,8 +549,8 @@ void Fauna::populateSmall() {
     float dx = h.center.x - playerPos.x, dz = h.center.z - playerPos.z;
     if (dx * dx + dz * dz < 170.0f * 170.0f) small++;
   }
-  if (small >= 3) return;
-  float a = rt.range(0, 2 * PI), d = rt.range(45.0f, 150.0f);
+  if (small >= 6) return;
+  float a = rt.range(0, 2 * PI), d = rt.range(35.0f, 150.0f);
   float x = playerPos.x + std::cos(a) * d, z = playerPos.z + std::sin(a) * d;
   if (d < 90.0f && inView(x, z, 1e9f)) return;
   double ax = originX + x, az = originZ + z;
@@ -557,7 +564,8 @@ void Fauna::populateSmall() {
   for (int b = 0; b < BI_COUNT; b++) {
     if (w[b] < 0.02f) continue;
     landTable(b, tab);
-    for (auto& t : tab) if (smallLife(t.type)) rows.push_back({t.type, t.w * w[b]});
+    for (auto& t : tab)
+      if (smallLife(t.type) && !(t.type == CR_BUTTERFLY && nightLevel > 0.5f)) rows.push_back({t.type, t.w * w[b]});
   }
   float tot = 0;
   for (auto& r : rows) tot += r.w;
@@ -852,13 +860,13 @@ void Fauna::updateFlyer(Animal& a, float dt) {
     a.yaw = wrapAngle(a.yaw + clampf(wrapAngle(want - a.yaw), -p.turn * dt, p.turn * dt));
   }
   a.speed = length(vel);
-  a.phase += dt * 70.0f;
+  a.phase += dt * (a.type == CR_BUTTERFLY ? 13.0f : 70.0f);  // lazy wing beats / a dragonfly's buzz
   a.pitch = 0;
 }
 
 // ------------------------------------------------------------------ birds and pterosaurs (one flock / ptero per 1 km region, deterministic)
 // Bird flocks and soaring pterosaurs are spawned at runtime around the player (several flocks by day,
-// pterosaurs favour coasts and mountains) and forgotten when far away.
+// pterosaurs favour coasts and highlands) and forgotten when far away.
 void Fauna::manageFlocks() {
   double px = originX + playerPos.x, pz = originZ + playerPos.z;
   bool removed = false;
@@ -919,7 +927,7 @@ void Fauna::manageFlocks() {
       birds.push_back(b);
     }
   }
-  // pterosaurs: more of them over coasts and mountains
+  // pterosaurs: more of them over coasts and the snowy highlands
   float w[BI_COUNT];
   cm->biome(px, pz, w);
   float cont = cm->gen->continent(px, pz);

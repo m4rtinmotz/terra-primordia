@@ -26,33 +26,33 @@ A full day lasts 20 minutes.
 
 THE WORLD
 ---------
-The world has no edge, and it is vast: a biome can take an hour to cross on
-foot. Continents and seas, beaches and sea cliffs, coastal lowlands rising to
-inland uplands and plateaus, rolling plains, forested hills and ridges, a
-layered jungle of giant emergent trees over steep tower-karst hills, rugged
-taiga, savanna tablelands cut by canyons, desert seas of great dunes with mesas
-and buttes, marshlands, tundra dotted with kettle lakes, and the deep sea with
-its shelf, canyons and abyss.
+The world has no edge. Biomes are a mile or so across, so a walk of a few
+minutes always brings something new: continents and seas, beaches and sea
+cliffs, coastal lowlands rising to inland uplands, gently rolling plains,
+forested hills, a layered jungle of giant emergent trees over steep tower-karst
+hills, taiga ridges, open savanna with low buttes, desert dunes with mesas,
+marshlands with dead snags, tundra with kettle lakes and cotton grass, and the
+deep sea with its shelf, canyons and abyss.
 
-Mountain ranges run for tens of kilometres and are 20-30 km wide: you climb for
-a long time through foothills and forested valleys, up glacial valleys and
-passes, past alpine lakes, scree and cairns, to glaciers and snowy summits
-nearly 3 km high, where snow falls and birds of prey circle on the thermals.
-Their peaks show on the horizon from tens of kilometres away.
+Here and there the land climbs to rare highlands. Their tops are the snowy
+highlands: craggy white peaks, wind-sculpted drifts, blue ice spires and frozen
+lakes with cracked, glossy ice, where snow falls and birds of prey circle.
 
 Landmarks break the walk now and then: sea stacks, termite mounds, granite
-kopjes, hoodoos, erratic boulders, and rarer sites in many styles: ruins and
-stone circles, dolmens, an overgrown jungle temple, caves, natural arches,
-oases, alpine tarns, and long-abandoned camps (bone huts, stilt huts, a painted
-rock shelter, a fishing camp, a fallen watchtower...).
+kopjes, hoodoos, erratic boulders, bleached skeletons, and rarer sites in many
+styles: ruins and stone circles, dolmens, an overgrown jungle temple, caves,
+natural arches, oases, highland tarns, igloo camps, a mammoth caught in the
+ice, and long-abandoned camps (bone huts, stilt huts, a painted rock shelter,
+a fishing camp, a fallen watchtower...).
 
 Animals: small dinosaurs, herds of herbivores (ceratopsians, hadrosaurs,
-stegosaurs, sauropods, mammoths), runners, ibexes on the mountain slopes,
-sail-backed reptiles basking in the desert, crocodiles and frogs in the
-marshes, crabs and sea turtles on the beaches, fish schools and plesiosaurs
-in the sea, bird flocks, soaring pterosaurs and birds of prey. Shy animals
-flee if you get too close. Animals come and go: they are not part of the
-fixed landscape. Leaves fall, fireflies glow at dusk, pollen and dust drift.
+stegosaurs, sauropods), ice-age mammals (mammoths, woolly rhinoceroses, giant
+deer, foxes, ibexes), runners, sail-backed reptiles basking in the desert,
+crocodiles and frogs in the marshes, butterflies over the meadows, crabs and
+sea turtles on the beaches, fish schools and plesiosaurs in the sea, bird
+flocks, soaring pterosaurs and birds of prey. Shy animals flee if you get too
+close. Animals come and go: they are not part of the fixed landscape. Leaves
+fall, fireflies glow at dusk, pollen and dust drift.
 
 SETTINGS
 --------

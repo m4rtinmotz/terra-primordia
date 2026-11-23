@@ -141,11 +141,12 @@ float WorldGen::domes(double x, double z, float cell, uint32_t salt, float fill,
 // Frozen lake basins of the snowy highlands: irregular round basins (~40-110 m) on a 260 m lattice.
 // Returns 0 outside, rising to 1 in the middle of a lake, and the lake centre (its ice level is taken there,
 // so the ice is perfectly flat).
-float WorldGen::lakes(double x, double z, double& cx, double& cz) const {
+float WorldGen::lakes(double x, double z, double& cx, double& cz, float& wide) const {
   const double cell = 260.0;
   double fx = x / cell, fz = z / cell;
   int64_t ix = (int64_t)std::floor(fx), iz = (int64_t)std::floor(fz);
   float best = 0;
+  wide = 0;
   cx = x; cz = z;
   for (int dz = -1; dz <= 1; dz++)
     for (int dx = -1; dx <= 1; dx++) {
@@ -159,6 +160,8 @@ float WorldGen::lakes(double x, double z, double& cx, double& cz) const {
       // lobed outline: the radius wobbles with the direction (cheap, no trig)
       float d = std::sqrt(ddx * ddx + ddz * ddz);
       float wob = 1.0f + 0.22f * nPatch.noise(x * 0.025 + (double)(hs & 255), z * 0.025);
+      float tw = d / (rad * wob * 3.4f);  // wide shelter: the peaks keep away from the lake
+      if (tw < 1.0f) wide = std::max(wide, 1.0f - tw * tw);
       float t = d / (rad * wob * 1.9f);  // 1.9: the basin rim reaches out beyond the ice
       if (t >= 1.0f) continue;
       float v = 1.0f - t * t;
@@ -280,8 +283,9 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         float knolls = 4.0f + hills * 5.0f + rolling * 6.0f;
         // frozen lakes: basins on the gentle ground between the peaks, the ice perfectly flat
         double lx, lz;
-        float lk = lakes(px, pz, lx, lz) * (1.0f - massif * 0.8f);
-        float terrain = knolls + peaks * (1.0f - smoothstepf(0.05f, 0.55f, lk));
+        float wide;
+        float lk = lakes(px, pz, lx, lz, wide) * (1.0f - massif * 0.8f);
+        float terrain = knolls + peaks * (1.0f - smoothstepf(0.0f, 0.75f, wide * (1.0f - massif * 0.8f)));
         ha = base + inland * (terrain + M.elev);
         if (lk > 0.0f) {
           Macro mc = macro(lx, lz);
@@ -389,6 +393,11 @@ TerrainQuery WorldGen::query() const {
   q.ctx = (void*)this;
   q.height = [](void* c, double x, double z) { return ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr); };
   q.biome = [](void* c, double x, double z, float* w) { ((const WorldGen*)c)->biomeWeights(x, z, w); };
+  q.ice = [](void* c, double x, double z) {
+    float ice = 0;
+    ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr, &ice);
+    return ice;
+  };
   q.waterLevel = WATER_LEVEL;
   return q;
 }
@@ -577,7 +586,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   }
 
   // woods: the ground under the canopy is dark and slightly bluish, so forests read as dark masses at any
-  // distance, also beyond the tree draw distance and on the distant tiles (mountain slopes are wooded below
+  // distance, also beyond the tree draw distance and on the distant tiles (highland slopes are wooded below
   // the tree line)
   float woods = (w[BI_FOREST] + w[BI_JUNGLE] + w[BI_CONIFER] + 0.4f * w[BI_MARSH]) * (0.3f + 0.7f * fr) * (1.0f - rockK) *
                 (1.0f - snow) * (h > WATER_LEVEL + 0.5f ? 1.0f : 0.0f);

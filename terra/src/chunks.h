@@ -75,7 +75,7 @@ struct GrassCPU {
 };
 
 // Distant terrain (horizon): coarse tiles drawn beyond the loaded chunks, in nested levels: 1 km tiles
-// (32 m cells), then 4 km (128 m) and 16 km (512 m) tiles, so mountains show tens of km away. Pure rendering
+// (32 m cells), then 4 km (128 m) and 16 km (512 m) tiles, so highlands and coasts show far away. Pure rendering
 // aid: built from the same deterministic base height and surface as the chunks, without vegetation.
 static const int FAR_LEVELS = 3;
 static const float FAR_TILE = 1024.0f;           // level 0 tile side; level L tiles are FAR_TILE * 4^L

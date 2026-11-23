@@ -274,7 +274,7 @@ void main() {
     // clear black ice and white frosted / snow-dusted patches
     float clear = smoothstep(0.55, 0.75, pn(wq + vec2(70.0, 13.0), 160.0));
     vec3 iceAlb = vCol * (0.96 + 0.08 * big) * mix(1.0, 0.55, clear);
-    iceAlb = mix(iceAlb, toLinear(vec3(0.82, 0.88, 0.93)), clamp(crack, 0.0, 1.0) * 0.6);
+    iceAlb = mix(iceAlb, toLinear(vec3(0.82, 0.88, 0.93)), clamp(crack, 0.0, 1.0) * 0.38);
     alb = mix(alb, iceAlb, ice);
     n = normalize(mix(n, vec3(0.0, 1.0, 0.0), ice));
   }

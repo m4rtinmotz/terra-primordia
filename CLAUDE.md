@@ -24,7 +24,8 @@ terra/CMakeLists.txt project + VERSION (single source of the game version)
 terra/build.sh       builds deps + release binaries      terra/package.sh   release archives
 terra/cmake/         mingw-toolchain.cmake (the only copy)
 terra/packaging/     player README template + per-platform "running the game" sections
-terra/tools/         dev tools: shots.sh (visual regression screenshots), audiolevels.cpp (offline sound levels)
+terra/tools/         dev tools: shots.sh (visual regression screenshots), audiolevels.cpp (offline sound levels),
+                     worldstats.cpp (biome shares and relief statistics)
 terra/src/           all sources (flat), terra/src/thirdparty/ (miniaudio.h, stb_easy_font.h: single headers)
 deps/                git-ignored, created by build.sh: glfw-src (clone of GLFW 3.4, not vendored),
                      glfw-build-{win,linux}, glfw-{win,linux} (static installs)
@@ -56,13 +57,13 @@ GPU rendering stays headless: `GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_N
 without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot instead of ~14 s with llvmpipe
 (check with `glxinfo -B`). `shots.sh` sets this automatically when `/dev/dxg` exists (`GPU=0` forces llvmpipe).
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
-  mountain valley/slope/summit/inside/far/flight/dusk, sea from high above, deep sea, marsh water, a site, underwater,
-  sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
+  snowy highlands ground/air/frozen lake/dusk, highlands from afar, high flight, sea from high above, deep sea, marsh
+  water, a site, underwater, sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
   Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
 - Single shot: `DISPLAY=:99 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
   --screenshot out.bmp` (+ `--pos X Z`, `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--dive`, `--time H`,
-  `--preset 0..3`, `--peek CREATURE_TYPE`). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
+  `--preset 0..3`, `--peek CREATURE_TYPE`, `--frozen` nearest frozen lake). Always wrap runs in `timeout`; `convert out.bmp out.png` to view.
 - `--map out.bmp [SIZE_M]` top-down overview (`--maph`: coloured by height, best to judge relief); `--sitestats R`
   site counts/spacing/cost; `--sitetype N` / `--siten N` go to a site; `--worldhash` prints a hash of the static world (determinism check:
   must be identical across runs and between builds that do not intend to change the world).
@@ -74,13 +75,16 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
 
 ## Code map (`terra/src`)
 - `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, render passes, notes, asset preview.
-- `worldgen.*` deterministic world: continents (~25 km) and oceans, climate -> biomes (~10 km regions), regional
-  uplands, relief per biome, mountain ranges (`rangeHeight`, summits to ~2.9 km, snow line 1.45-1.9 km), rivers,
-  surface materials (ground colour, rock, snow, glaciers, sand).
+- `worldgen.*` deterministic world: continents (~4-8 km) and seas, macro elevation (coastal rise, regional uplands,
+  rare highlands to ~350 m; `Macro`), two-scale climate -> 8 climate biomes of ~1-2 km plus BI_SNOW (snowy highlands,
+  from the elevation above `snowLine`), per-biome relief, frozen lakes (`lakes`, flat terrain with an ice material),
+  lowland rivers, surface materials (ground colour, rock, snow, sand, ice).
+  Balance check: `tools/worldstats.cpp` prints land share, heights and biome shares (build line in its header).
 - `chunks.*` 128 m chunks generated on worker threads: terrain, water, vegetation, structures, grass; queries.
   Distant terrain: three nested far-tile levels (1/4/16 km tiles) out to 48 km, drawn in a separate depth range.
 - `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes
-  (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark and mountain props).
+  (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: snowy highland
+  dressing and v4 props; `plants_util.h`: shared builders: faceted rocks, domes, tubes).
 - `structures.*` rare landmark sites; `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour).
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 
