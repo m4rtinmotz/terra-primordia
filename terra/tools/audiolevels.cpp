@@ -8,7 +8,7 @@
 #include <vector>
 #include "audio.h"
 
-struct Ctx { const char* name; int biome; float night, under, waterNear, alt, high, depth; bool ground; };
+struct Ctx { const char* name; int biome; float night, under, waterNear, alt, high, depth; bool ground; float surf = 0; };
 
 int main() {
   const Ctx C[] = {
@@ -17,13 +17,13 @@ int main() {
       {"jungle day", BI_JUNGLE, 0, 0, 0, 60, 1.7f, 0, true},     {"jungle night", BI_JUNGLE, 1, 0, 0, 60, 1.7f, 0, true},
       {"taiga day", BI_CONIFER, 0, 0, 0, 120, 1.7f, 0, true},    {"savanna day", BI_SAVANNA, 0, 0, 0, 90, 1.7f, 0, true},
       {"desert day", BI_DESERT, 0, 0, 0, 70, 1.7f, 0, true},     {"marsh night", BI_MARSH, 1, 0, 0.8f, 2, 1.7f, 0, true},
-      {"tundra day", BI_TUNDRA, 0, 0, 0, 30, 1.7f, 0, true},     {"shore day", BI_PLAINS, 0, 0, 1, 2, 1.7f, 0, true},
-      {"mount valley day", BI_MOUNTAIN, 0, 0, 0, 800, 1.7f, 0, true},
-      {"mount summit day", BI_MOUNTAIN, 0, 0, 0, 2300, 1.7f, 0, true},
-      {"mount summit night", BI_MOUNTAIN, 1, 0, 0, 2300, 1.7f, 0, true},
+      {"tundra day", BI_TUNDRA, 0, 0, 0, 30, 1.7f, 0, true},     {"lake shore day", BI_PLAINS, 0, 0, 1, 2, 1.7f, 0, true},
+      {"sea beach day", BI_PLAINS, 0, 0, 1, 2, 1.7f, 0, true, 1}, {"sea beach night", BI_PLAINS, 1, 0, 1, 2, 1.7f, 0, true, 1},
+      {"snow highland day", BI_SNOW, 0, 0, 0, 200, 1.7f, 0, true},
+      {"snow highland night", BI_SNOW, 1, 0, 0, 200, 1.7f, 0, true},
       {"flight 60m plains", BI_PLAINS, 0, 0, 0, 40, 60, 0, false},
       {"flight 800m plains", BI_PLAINS, 0, 0, 0, 40, 800, 0, false},
-      {"flight 600m mountains", BI_MOUNTAIN, 0, 0, 0, 1200, 600, 0, false},
+      {"flight 300m highlands", BI_SNOW, 0, 0, 0, 250, 300, 0, false},
       {"underwater 3m", BI_PLAINS, 0, 1, 0, 0, 0, 3, false},     {"underwater 60m", BI_PLAINS, 0, 1, 0, 0, 0, 60, false},
   };
   const int SR = audio::SAMPLE_RATE, SECS = 90;
@@ -32,12 +32,8 @@ int main() {
   for (const Ctx& c : C) {
     AudioState s{};
     s.biome[c.biome] = 1.0f;
-    s.night = c.night; s.underwater = c.under; s.waterNear = c.waterNear; s.wind = 0.3f;
-#ifdef OLD_AUDIO
-    s.altitude = c.high;
-#else
+    s.night = c.night; s.underwater = c.under; s.waterNear = c.waterNear; s.surf = c.surf; s.wind = 0.3f;
     s.altitude = c.alt; s.aboveGround = c.high;
-#endif
     s.onGround = c.ground; s.swimming = false; s.running = false; s.speed = 0; s.depth = c.depth;
     audio::resetOffline(7);
     audio::setMasterVolume(1.0f);

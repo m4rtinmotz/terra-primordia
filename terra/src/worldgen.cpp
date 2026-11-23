@@ -72,12 +72,6 @@ Macro WorldGen::macro(double x, double z) const {
   return m;
 }
 
-void WorldGen::climate(double x, double z, float& t, float& h) const {
-  Macro m = macro(x, z);
-  t = m.temp;
-  h = m.humid;
-}
-
 void WorldGen::biomeWeightsFrom(const Macro& m, float* w) const {
   float sum = 0;
   float low = 1.0f - smoothstepf(14.0f, 32.0f, m.elev);  // wetlands only in the lowlands
@@ -138,36 +132,91 @@ float WorldGen::domes(double x, double z, float cell, uint32_t salt, float fill,
   return best;
 }
 
+// Sea cliffs: on rocky coasts the land rises straight from the sea (never in wetlands). The term stays on
+// inland, where it is just part of the coastal plain's height.
+float WorldGen::rockyCoast(double x, double z) const { return smoothstepf(0.10f, 0.32f, nCoast.fbm(x * 0.0011, z * 0.0011, 3)); }
+
+float WorldGen::cliffs(double x, double z, float cont, float marsh) const {
+  float cliffK = rockyCoast(x, z) * (1.0f - marsh);
+  float cliffH = 8.0f + 10.0f * smoothstepf(-0.3f, 0.4f, nCoast.fbm(x * 0.004 + 5.3, z * 0.004, 2));
+  return cliffK * cliffH * smoothstepf(0.006f, 0.022f, cont);
+}
+
+// Ground of the snowy highlands before the peaks and the lakes (the knolls over the macro elevation), as in
+// baseHeight without the fine detail. Frozen lakes take their ice level from it.
+float WorldGen::snowGround(double x, double z, float* snow) const {
+  Macro M = macro(x, z);
+  double px = x + nWarp.fbm(x * 0.0016, z * 0.0016, 2) * 70.0;
+  double pz = z + nWarp.fbm(x * 0.0016 + 31.7, z * 0.0016 - 12.3, 2) * 70.0;
+  float rolling = nBase.fbm(px * 0.0021, pz * 0.0021, 3);
+  float hills = nHill.fbm(px * 0.0055, pz * 0.0055, 3);
+  float base = WATER_LEVEL - 1.5f + 3.5f * smoothstepf(0.0f, 0.07f, M.cont) + cliffs(x, z, M.cont, 0.0f);
+  if (snow) *snow = M.snow;
+  return base + smoothstepf(0.03f, 0.20f, M.cont) * (4.0f + hills * 5.0f + rolling * 6.0f + M.elev);
+}
+
 // Frozen lake basins of the snowy highlands: irregular round basins (~40-110 m) on a 260 m lattice.
-// Returns 0 outside, rising to 1 in the middle of a lake, and the lake centre (its ice level is taken there,
-// so the ice is perfectly flat).
-float WorldGen::lakes(double x, double z, double& cx, double& cz, float& wide) const {
+// Returns 0 outside, rising to 1 in the middle of a lake, and the ice level of that lake: just below the
+// lowest ground around the basin, so the ice always lies in a hollow (never perched above its shores). A lake
+// only forms on fairly level ground well inside the snowy highlands; 'wide' is a 0..1 shelter around the
+// lakes where the peaks fade out.
+float WorldGen::lakes(double x, double z, float& level, float& wide) const {
   const double cell = 260.0;
   double fx = x / cell, fz = z / cell;
   int64_t ix = (int64_t)std::floor(fx), iz = (int64_t)std::floor(fz);
   float best = 0;
   wide = 0;
-  cx = x; cz = z;
+  level = 0;
   for (int dz = -1; dz <= 1; dz++)
     for (int dx = -1; dx <= 1; dx++) {
       uint32_t hs = hash3u((int32_t)(ix + dx), (int32_t)(iz + dz), seed * 0x7F4Au + 911u);
       Rng r(hs);
-      if (r.uniform() > 0.55f) continue;
+      if (r.uniform() > 0.8f) continue;
       double px = ((double)(ix + dx) + 0.25 + 0.5 * r.uniform()) * cell;
       double pz = ((double)(iz + dz) + 0.25 + 0.5 * r.uniform()) * cell;
       float rad = r.range(22.0f, 58.0f);
       float ddx = (float)(x - px), ddz = (float)(z - pz);
-      // lobed outline: the radius wobbles with the direction (cheap, no trig)
       float d = std::sqrt(ddx * ddx + ddz * ddz);
+      if (d >= rad * 1.22f * 3.4f) continue;
+      float lv = lakeLevel(ix + dx, iz + dz, px, pz, rad * 1.9f);
+      if (lv < -1e8f) continue;
+      // lobed outline: the radius wobbles with the direction (cheap, no trig)
       float wob = 1.0f + 0.22f * nPatch.noise(x * 0.025 + (double)(hs & 255), z * 0.025);
       float tw = d / (rad * wob * 3.4f);  // wide shelter: the peaks keep away from the lake
       if (tw < 1.0f) wide = std::max(wide, 1.0f - tw * tw);
       float t = d / (rad * wob * 1.9f);  // 1.9: the basin rim reaches out beyond the ice
       if (t >= 1.0f) continue;
       float v = 1.0f - t * t;
-      if (v > best) { best = v; cx = px; cz = pz; }
+      if (v > best) { best = v; level = lv; }
     }
   return best;
+}
+
+// Ice level of one lake (basin radius R), or -1e9 if no lake forms there. Sampled on the ground around and
+// inside the basin; cached per thread (a pure function of the seed and the lake, so the cache cannot change
+// the result).
+float WorldGen::lakeLevel(int64_t cellX, int64_t cellZ, double cx, double cz, float R) const {
+  struct Entry { uint32_t seed; int64_t cx, cz; float level; };
+  static thread_local std::vector<Entry> cache;
+  for (const Entry& e : cache)
+    if (e.cx == cellX && e.cz == cellZ && e.seed == seed) return e.level;
+  static const float RX[8] = {1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f, 0.0f, 0.70711f};
+  float snow = 0;
+  float lo = snowGround(cx, cz, &snow), hi = lo, minSnow = snow;
+  for (int ring = 0; ring < 2; ring++) {
+    float rr = R * (ring == 0 ? 0.55f : 1.2f);
+    for (int k = 0; k < 8; k++) {
+      float g = snowGround(cx + RX[k] * rr, cz + RX[(k + 2) & 7] * rr, &snow);
+      lo = std::min(lo, g);
+      hi = std::max(hi, g);
+      minSnow = std::min(minSnow, snow);
+    }
+  }
+  // only on fairly level ground (no pit dug into a slope) well inside the snowy highlands
+  float level = (hi - lo < 18.0f && minSnow > 0.9f) ? lo - 1.2f : -1e9f;
+  if (cache.size() >= 256) cache.erase(cache.begin(), cache.begin() + 128);
+  cache.push_back({seed, cellX, cellZ, level});
+  return level;
 }
 
 // ------------------------------------------------------------------ relief
@@ -177,8 +226,9 @@ float WorldGen::lakes(double x, double z, double& cx, double& cz, float& wide) c
 //    taiga ridges, savanna plains with low buttes, desert dunes and mesas, wetlands at the water level, tundra
 //    kettle lakes, and on the highlands above the snow line: craggy snowy peaks and frozen lakes;
 //  - rivers in open valleys through the lowlands, carved down to the water level.
-float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut, float* iceOut) const {
+float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut, float* iceOut, Macro* macroOut) const {
   Macro M = macro(x, z);
+  if (macroOut) *macroOut = M;
   float wl[BI_COUNT];
   const float* w = wIn;
   if (!w) { biomeWeightsFrom(M, wl); w = wl; }
@@ -202,12 +252,8 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
     base = WATER_LEVEL - 1.5f + 3.5f * smoothstepf(0.0f, 0.07f, cont);
   }
   base += detail * 0.3f;
-  // rocky coasts: cliffs rise straight from the sea where the coast field says so (never in wetlands)
-  float cliffK = smoothstepf(0.10f, 0.32f, nCoast.fbm(x * 0.0011, z * 0.0011, 3)) * (1.0f - w[BI_MARSH]);
-  float cliffH = 8.0f + 10.0f * smoothstepf(-0.3f, 0.4f, nCoast.fbm(x * 0.004 + 5.3, z * 0.004, 2));
-  base += cliffK * cliffH * smoothstepf(0.006f, 0.022f, cont);
+  base += cliffs(x, z, cont, w[BI_MARSH]);  // rocky coasts
   const float inland = smoothstepf(0.03f, 0.20f, cont);
-  const float wet = 1.0f - smoothstepf(0.15f, 0.70f, w[BI_MARSH]);  // wetlands stay flat at the water level
 
   // ---- per-biome landforms (heights above the macro elevation, blended by biome weight)
   float h = 0;
@@ -282,24 +328,19 @@ float WorldGen::baseHeight(double x, double z, const float* wIn, float* riverOut
         float peaks = t1 * t1 * (3.0f - 2.0f * t1) * (35.0f + 75.0f * massif) + r2 * r2 * 14.0f * (0.3f + 0.7f * massif);
         float knolls = 4.0f + hills * 5.0f + rolling * 6.0f;
         // frozen lakes: basins on the gentle ground between the peaks, the ice perfectly flat
-        double lx, lz;
-        float wide;
-        float lk = lakes(px, pz, lx, lz, wide) * (1.0f - massif * 0.8f);
+        float iceY, wide;
+        float lk = lakes(x, z, iceY, wide) * (1.0f - massif * 0.8f);
         float terrain = knolls + peaks * (1.0f - smoothstepf(0.0f, 0.75f, wide * (1.0f - massif * 0.8f)));
         ha = base + inland * (terrain + M.elev);
         if (lk > 0.0f) {
-          Macro mc = macro(lx, lz);
-          float iceY = base + inland * (mc.elev + 0.5f);
-          float k = smoothstepf(0.75f, 0.95f, M.snow);           // only well inside the snowy highlands
-          ha = lerpf(ha, iceY, smoothstepf(0.10f, 0.42f, lk) * k);  // flat from lk = 0.42 inwards
-          iceK = std::max(iceK, smoothstepf(0.42f, 0.47f, lk) * k * w[b]);
+          ha = lerpf(ha, iceY, smoothstepf(0.10f, 0.42f, lk));  // flat from lk = 0.42 inwards
+          iceK = std::max(iceK, smoothstepf(0.42f, 0.47f, lk) * w[b]);
         }
         break;
       }
     }
     h += w[b] * ha;
   }
-  (void)wet;
 
   // ---- rivers: zero-crossings of a warped low-frequency noise carve valleys down to the water level, in
   // the lowlands only (they fade out to their source as the land climbs to the uplands and highlands).
@@ -405,7 +446,7 @@ TerrainQuery WorldGen::query() const {
 // A region keeps its candidate site only if no neighbouring region's candidate is closer than
 // SITE_MIN_SPACING with a higher priority (pure function of the candidates: no recursion, deterministic).
 bool WorldGen::siteForRegion(int64_t rx, int64_t rz, StructureSite& s) const {
-  const double SITE_MIN_SPACING = 500.0;
+  const double SITE_MIN_SPACING = 280.0;  // > twice the largest site radius: sites never overlap
   if (!rawSiteForRegion(rx, rz, s)) return false;
   uint32_t pr = hash3u((int32_t)rx, (int32_t)rz, seed ^ 0x6A09E667u);
   for (int dz = -1; dz <= 1; dz++)
@@ -429,8 +470,8 @@ bool WorldGen::rawSiteForRegion(int64_t rx, int64_t rz, StructureSite& s) const 
     if (it != siteCache.end()) { s = it->second.second; return it->second.first; }
   }
   StructureSite tmp{};
-  // keep structures rare: only ~2/3 of the regions are even considered
-  bool ok = (hash3u((int32_t)rx, (int32_t)rz, seed * 77u + 5u) % 100u) < 62u &&
+  // a few regions stay empty on purpose (open country between the sites)
+  bool ok = (hash3u((int32_t)rx, (int32_t)rz, seed * 77u + 5u) % 100u) < 90u &&
             structureForRegion(rx, rz, seed, query(), tmp);
   std::lock_guard<std::mutex> lk(siteMutex);
   if (siteCache.size() > 20000) siteCache.clear();
@@ -477,7 +518,7 @@ float WorldGen::meadow(double x, double z) const {
   return smoothstepf(0.1f, 0.4f, nMeadow.fbm(x * 0.004, z * 0.004, 3));
 }
 
-Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river, float ice) const {
+Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, float river, float ice, const Macro* m) const {
   // Ground cover per biome: main colour and a secondary "patch" colour mixed in by noise.
   static const vec3 GROUND[BI_COUNT] = {
       {0.40f, 0.53f, 0.20f},  // plains: fresh green
@@ -512,7 +553,7 @@ Surface WorldGen::surface(double x, double z, vec3 n, float h, const float* w, f
   float var = nPatch.fbm(x * 0.02, z * 0.02, 2);
   float patchK = smoothstepf(-0.05f, 0.45f, nPatch.fbm(x * 0.006 + 13.0, z * 0.006, 3));
   float fr = forestMask(x, z);
-  Macro M = macro(x, z);
+  const Macro M = m ? *m : macro(x, z);
 
   vec3 c(0), rock(0);
   for (int b = 0; b < BI_COUNT; b++) {

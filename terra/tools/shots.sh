@@ -38,6 +38,7 @@ VIEWS=(
   "highland_far|--biome 1 --time 11 --fly 40 --look 120 2"
   "flight_high|--time 11 --fly 700 --look 270 -14"
   "sea_high|--biome 5 --time 11 --fly 600 --look 200 -35"
+  "beach|--sitetype 26 --siteview 16 --time 10"
   "sea_dive|--time 12 --dive"
   "deep_sea|--pos 36000 10000 --time 12 --dive 30 --look 90 -10"
   "site|--site --time 10"

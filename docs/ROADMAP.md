@@ -80,24 +80,43 @@ Playtest of v3.3: biomes far too big, not enough life, wanted a real snow biome;
   screen when entering the water (the eye never sits within 16 cm of the waterline).
 - Dev tools: `--frozen`, new shots.sh views, `tools/worldstats.cpp` (biome shares).
 
+### v4.1: more to find, a living coast
+Playtest of v4.0: a perched frozen lake, leaves lit at full brightness, a forest with too many tree kinds,
+biomes hard to tell apart, still not enough life (birds, animals), far too few sites, empty beaches.
+- Biome cleanup: each biome keeps its two signature trees, a small understory and its own props and sites
+  (inventory in `docs/BIOMES.md`); plains get flower meadows in three colours; sea stacks only off rocky coasts.
+- Sites five times denser (one per ~0.3 km2 of land, ~440 m apart instead of ~900 m) and six new ones:
+  dinosaur nesting ground, tar pit, hot springs (travertine terraces), beached skeleton of a marine reptile,
+  petrified forest, barrow (burial mound with a passage entrance).
+- More life: about twice as many bird flocks (some passing close and low), seabirds (new gull) wheeling over
+  the coasts, ~50 % more herds and small animals around the player.
+- Living sea coasts: sets of breaking waves rolling in on sea beaches, swash on the wet sand, surf sound and gull
+  cries.
+- Fixes: frozen lakes always lie in a hollow (the ice level is taken below the lowest shore; lakes only on fairly
+  level ground); leaf undersides are shaded (fern fronds and palm leaves seen from below were fully lit).
+- Code: dead code removed (unused functions, site-state hook, debug counters), chunk generation 17 % faster
+  (large-scale fields computed once per vertex), `tools/audiolevels.cpp` fixed for the v4 biomes.
+
 ## Where we are / next steps
-- v4.0.0 (2026-11-23): world rework from the v3.3 playtest (see above). `main` is clean, no WIP branch.
-- To watch in the next playtest: biome sizes and balance (tundra ~16 % is the largest share), snow biome feel
-  (peaks vs plateaus, density of snowy pines), new animals' proportions (fox legs, giant deer antlers),
-  butterflies (tiny, only by day), the far-tile fill while flying fast (coarse patches until chunks arrive).
-- Ideas / known limits after v4.0:
+- v4.1.0 (2026-11-23): playtest fixes of v4.0 (see above). `main` is clean, no WIP branch.
+- To watch in the next playtest: site density (too many now?), the new sites up close, birds and gulls
+  (numbers, gull size), breaking waves and surf sound on sea beaches, forest look after the cleanup.
+- Ideas / known limits after v4.1:
+  - Biome adjacency: the humidity field changes fast, so a jungle can border a desert directly (no savanna in
+    between); a gentler humidity field or a transition rule would help.
+  - Fishing camps and beached skeletons are rare (8 site candidates per region seldom land on a narrow beach).
+  - Breaking waves follow the depth contours only (no wave direction); sea surface without swell geometry.
   - Rivers flow at sea level only, in the lowlands; no upland streams or waterfalls yet.
-  - Frozen lakes are terrain (no liquid water at altitude except the highland tarns).
   - The deep-sea shot view looks into open water (dark); seas are now smaller and mostly shelf.
   - Far-tile levels still reach 48 km although relief is now low; could shrink for performance.
-  - Chunk generation ~11 ms/chunk; with fast flight (110 m/s) streaming lags at the horizon (now filled by far tiles).
 
 ## Next
 - [ ] Several mesh variants per animal type (mixed fish schools).
 - [ ] Weather: rain showers, fog banks in valleys at dawn, storms over the highlands; wet ground.
 - [ ] Rivers that flow downhill from the highlands (today rivers follow the sea level), waterfalls, mountain streams.
-- [ ] Shore waves and foam on sea beaches, underwater light shafts.
-- [ ] Biome-specific ambient sound for coasts (surf, gulls) and the snowy highlands (wind gusts, creaking ice).
+- [ ] Life on the sea horizon: plesiosaur necks and blows offshore, fish jumping, pterosaurs diving for fish.
+- [ ] Underwater light shafts.
+- [ ] Ambient sound for the snowy highlands (wind gusts, creaking ice); steam over the hot springs.
 - [ ] Impostors for distant forests on the horizon tiles.
 - [ ] Animals: grazing herd migrations, drinking at watering holes, birds landing, fish jumping.
 - [ ] Naturalist notebook (seen animals and landmarks).

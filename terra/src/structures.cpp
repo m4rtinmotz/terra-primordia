@@ -6,17 +6,8 @@
 const char* const STRUCTURE_NAMES[ST_COUNT] = {
   "Ruins", "Stone circle", "Giant carcass", "Abandoned camp", "Giant tree", "Cave", "Watering hole",
   "Stone arch", "Oasis", "Overgrown temple", "Cairns", "Sunken ruins", "Dolmen", "Fishing camp", "Bone huts",
-  "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Highland tarn", "Igloo camp", "Frozen mammoth"};
-
-bool structureIsSettlement(int type) {
-  switch (type) {
-    case ST_CAMP: case ST_FISH_CAMP: case ST_BONE_HUTS: case ST_ROCK_SHELTER: case ST_STILT_HUTS:
-    case ST_CORRAL: case ST_WATCHTOWER: case ST_RUINS: case ST_IGLOOS:
-      return true;
-    default:
-      return false;
-  }
-}
+  "Painted rock shelter", "Stilt huts", "Jungle shrine", "Stone corral", "Fallen watchtower", "Highland tarn", "Igloo camp", "Frozen mammoth",
+  "Nesting ground", "Tar pit", "Hot springs", "Beached skeleton", "Petrified forest", "Barrow"};
 
 namespace {
 
@@ -35,35 +26,42 @@ const float DIR16_C[16] = {1.0f, 0.92387953f, 0.70710678f, 0.38268343f, 0.0f, -0
 const float RING8_X[8] = {1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f, 0.0f, 0.70710678f};
 const float RING8_Z[8] = {0.0f, 0.70710678f, 1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f};
 
-// Biome preference per structure type (0 = never). Every biome has 3+ characteristic landmarks.
-//                               PLAINS FOREST JUNGLE TAIGA SAVANNA MARSH DESERT TUNDRA MOUNTAIN
+// Biome preference per structure type (0 = never). Each biome keeps a few characteristic landmarks, so a site
+// says where one is (see docs/BIOMES.md).
+//                               PLAINS FOREST JUNGLE TAIGA SAVANNA MARSH DESERT TUNDRA SNOW
 const float PREF[ST_COUNT][BI_COUNT] = {
-  {0.55f, 0.75f, 0.35f, 0.15f, 0.40f, 0.00f, 0.45f, 0.00f, 0.00f},  // ruins
-  {0.90f, 0.25f, 0.00f, 0.25f, 0.55f, 0.00f, 0.30f, 1.00f, 0.15f},  // stone circle
-  {0.25f, 0.00f, 0.00f, 0.10f, 0.90f, 0.25f, 1.00f, 0.80f, 0.15f},  // carcass
-  {0.40f, 0.60f, 0.00f, 1.00f, 0.25f, 0.00f, 0.00f, 0.70f, 0.30f},  // camp
-  {0.10f, 1.00f, 1.10f, 0.45f, 0.00f, 0.55f, 0.00f, 0.00f, 0.00f},  // giant tree
-  {0.00f, 0.45f, 0.75f, 0.70f, 0.45f, 0.00f, 0.60f, 0.25f, 0.80f},  // cave (needs a slope)
+  {0.55f, 0.75f, 0.00f, 0.00f, 0.00f, 0.00f, 0.45f, 0.00f, 0.00f},  // ruins
+  {0.90f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f},  // stone circle
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.90f, 0.00f, 1.00f, 0.80f, 0.00f},  // carcass
+  {0.40f, 0.60f, 0.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.70f, 0.00f},  // camp
+  {0.00f, 1.00f, 1.10f, 0.00f, 0.00f, 0.55f, 0.00f, 0.00f, 0.00f},  // giant tree
+  {0.00f, 0.45f, 0.75f, 0.70f, 0.45f, 0.00f, 0.60f, 0.00f, 0.80f},  // cave (needs a slope)
   {0.70f, 0.70f, 0.45f, 0.60f, 0.00f, 0.80f, 0.00f, 0.60f, 0.00f},  // pond / watering hole
-  {0.00f, 0.00f, 0.00f, 0.00f, 0.80f, 0.00f, 1.20f, 0.15f, 0.30f},  // rock arch (+ rocky coasts)
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.80f, 0.00f, 1.20f, 0.00f, 0.30f},  // rock arch (+ rocky coasts)
   {0.00f, 0.00f, 0.00f, 0.00f, 0.55f, 0.00f, 1.50f, 0.00f, 0.00f},  // oasis
-  {0.00f, 0.10f, 1.60f, 0.00f, 0.00f, 0.15f, 0.00f, 0.00f, 0.00f},  // temple
+  {0.00f, 0.00f, 1.60f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // temple
   {0.00f, 0.00f, 0.00f, 0.90f, 0.00f, 0.00f, 0.00f, 0.90f, 1.30f},  // cairns
   {0.00f, 0.00f, 0.30f, 0.00f, 0.00f, 1.80f, 0.00f, 0.00f, 0.00f},  // sunken ruins (+ coastal lagoons)
-  {1.00f, 0.85f, 0.00f, 0.20f, 0.00f, 0.00f, 0.00f, 0.15f, 0.00f},  // dolmen
+  {1.00f, 0.85f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // dolmen
   {0.70f, 0.80f, 0.70f, 1.00f, 0.60f, 0.50f, 0.50f, 0.80f, 0.00f},  // fishing camp (shores only)
-  {0.00f, 0.00f, 0.00f, 0.50f, 0.00f, 0.00f, 0.00f, 1.40f, 0.30f},  // bone huts
-  {0.00f, 0.00f, 0.00f, 0.00f, 0.95f, 0.00f, 1.00f, 0.10f, 0.30f},  // painted rock shelter
+  {0.00f, 0.00f, 0.00f, 0.50f, 0.00f, 0.00f, 0.00f, 1.40f, 0.00f},  // bone huts
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.95f, 0.00f, 1.00f, 0.00f, 0.00f},  // painted rock shelter
   {0.00f, 0.00f, 0.40f, 0.00f, 0.00f, 1.50f, 0.00f, 0.00f, 0.00f},  // stilt huts (shallow water)
-  {0.00f, 0.20f, 1.40f, 0.00f, 0.10f, 0.20f, 0.00f, 0.00f, 0.00f},  // jungle shrine
-  {1.00f, 0.10f, 0.00f, 0.10f, 0.90f, 0.00f, 0.30f, 0.30f, 0.00f},  // stone corral
-  {0.15f, 0.65f, 0.00f, 1.10f, 0.00f, 0.00f, 0.00f, 0.40f, 0.00f},  // watchtower
+  {0.00f, 0.00f, 1.40f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // jungle shrine
+  {1.00f, 0.00f, 0.00f, 0.00f, 0.90f, 0.00f, 0.00f, 0.00f, 0.00f},  // stone corral
+  {0.00f, 0.65f, 0.00f, 1.10f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // watchtower
   {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f},  // highland tarn (placed by its own rule)
-  {0.00f, 0.00f, 0.00f, 0.15f, 0.00f, 0.00f, 0.00f, 0.60f, 2.20f},  // igloo camp
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.60f, 2.20f},  // igloo camp
   {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.30f, 1.40f},  // frozen mammoth
+  {0.70f, 0.30f, 0.00f, 0.00f, 0.90f, 0.40f, 0.00f, 0.00f, 0.00f},  // nesting ground
+  {0.50f, 0.00f, 0.00f, 0.00f, 0.60f, 0.70f, 0.00f, 0.40f, 0.00f},  // tar pit
+  {0.00f, 0.00f, 0.00f, 0.70f, 0.00f, 0.00f, 0.00f, 0.90f, 0.90f},  // hot springs
+  {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.30f, 0.30f, 0.00f},  // beached skeleton (sea beaches only)
+  {0.00f, 0.00f, 0.00f, 0.00f, 0.50f, 0.00f, 1.00f, 0.00f, 0.00f},  // petrified forest
+  {0.80f, 0.50f, 0.00f, 0.40f, 0.00f, 0.00f, 0.00f, 0.60f, 0.00f},  // barrow
 };
 
-const float P_SITE = 0.66f;  // chance a region hosts a site (with worldgen's 62 % gate and spacing rule: ~37 %)
+const float P_SITE = 0.85f;  // chance a region hosts a site (with worldgen's gate and spacing rule: ~2/3)
 const int NCAND = 8;         // candidate points tried per region (flat ground is rare in hills and highlands)
 
 float baseHeight(const TerrainQuery& q, double x, double z) { return q.height(q.ctx, x, z); }
@@ -106,6 +104,12 @@ float typeRadius(int t) {
     case ST_WATCHTOWER: return 19.0f;
     case ST_IGLOOS: return 20.0f;
     case ST_FROZEN_MAMMOTH: return 16.0f;
+    case ST_NESTS: return 20.0f;
+    case ST_TAR_PIT: return 20.0f;
+    case ST_HOT_SPRINGS: return 22.0f;
+    case ST_BEACHED_SKELETON: return 20.0f;
+    case ST_PETRIFIED_FOREST: return 22.0f;
+    case ST_BARROW: return 24.0f;
     default: return 20.0f;
   }
 }
@@ -113,8 +117,12 @@ float typeRadius(int t) {
 bool isFlattened(int t) {
   return t == ST_RUINS || t == ST_STONE_CIRCLE || t == ST_CAMP || t == ST_CAIRN || t == ST_DOLMEN || t == ST_FISH_CAMP ||
          t == ST_BONE_HUTS || t == ST_ROCK_SHELTER || t == ST_SHRINE || t == ST_CORRAL || t == ST_WATCHTOWER ||
-         t == ST_IGLOOS || t == ST_FROZEN_MAMMOTH;
+         t == ST_IGLOOS || t == ST_FROZEN_MAMMOTH || t == ST_NESTS || t == ST_TAR_PIT || t == ST_HOT_SPRINGS;
 }
+
+// Burial mound: radius and height of the mound (pure functions of the site, shared by terrain and mesh).
+float barrowRadius(const StructureSite& s) { return s.radius * 0.46f; }
+float barrowHeight(const StructureSite& s) { return 3.0f + 0.35f * (float)((s.seed >> 5) & 3u); }
 
 // yaw snapped to one of 16 directions (temple terrain needs an exact, libm-free rotation)
 inline int dir16Of(float rot) {
@@ -182,7 +190,10 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
     case ST_CORRAL:
     case ST_WATCHTOWER:
     case ST_IGLOOS:
-    case ST_FROZEN_MAMMOTH: {
+    case ST_FROZEN_MAMMOTH:
+    case ST_NESTS:
+    case ST_TAR_PIT:
+    case ST_HOT_SPRINGS: {
       // full flattening of the core towards s.y, smooth (C1) blend out to the radius
       float g = 1.0f - smoothstepf(R * 0.42f, R, d);
       return lerpf(baseH, s.y, g);
@@ -220,6 +231,14 @@ float structureTerrain(const StructureSite& s, double x, double z, float baseH) 
     }
     case ST_GIANT_TREE:
       return baseH + 1.2f * bump(d / (R * 0.55f));
+    case ST_BARROW: {  // levelled ground with a rounded grassy mound, a passage cut into its front (local +z)
+      int k = dir16Of(s.rot);
+      float lx = DIR16_C[k] * dx + DIR16_S[k] * dz, lz = -DIR16_S[k] * dx + DIR16_C[k] * dz;
+      float a = barrowRadius(s);
+      float cut = (1.0f - smoothstepf(1.6f, 3.0f, lx < 0 ? -lx : lx)) * smoothstepf(a * 0.36f, a * 0.5f, lz);
+      float g = 1.0f - smoothstepf(R * 0.5f, R, d);
+      return lerpf(baseH, s.y, g) + barrowHeight(s) * bump(d / a) * (1.0f - cut);
+    }
     default:
       return baseH;
   }
@@ -304,6 +323,20 @@ float suitability(int t, const Cand& c, float wl) {
     case ST_FROZEN_MAMMOTH:
       if (c.w[BI_SNOW] + 0.5f * c.w[BI_TUNDRA] < 0.4f || c.r32min < wl + 3.0f) return 0.0f;  // not on beaches
       return land && c.g2 < 0.20f * 0.20f && relief < 5.0f ? sc : 0.0f;
+    case ST_NESTS:
+    case ST_HOT_SPRINGS:
+      return land && c.g2 < 0.20f * 0.20f && relief < 4.5f ? sc : 0.0f;
+    case ST_TAR_PIT:
+    case ST_BARROW:
+      return land && c.g2 < 0.16f * 0.16f && relief < 3.5f ? sc : 0.0f;
+    case ST_PETRIFIED_FOREST:
+      return land && c.g2 < 0.26f * 0.26f && relief < 6.0f ? sc : 0.0f;
+    case ST_BEACHED_SKELETON:
+      // low, gentle beach with the sea a few metres away
+      if (c.hc < wl + 0.4f || c.hc > wl + 4.5f || c.r15min < wl - 1.5f || c.r32min > wl - 0.8f || c.g2 > 0.2f * 0.2f ||
+          relief > 4.5f)
+        return 0.0f;
+      return sc + 1.2f;
     case ST_TARN:  // high, gentle hollows of the highlands, below the snow (the snowy ones are frozen lakes)
       if (c.w[BI_SNOW] > 0.3f || c.hc < wl + 90.0f) return 0.0f;
       return c.g2 < 0.14f * 0.14f && relief < 10.0f ? sc + 1.2f : 0.0f;
@@ -317,7 +350,7 @@ float suitability(int t, const Cand& c, float wl) {
       if (c.hc < wl - 1.5f || c.hc > wl + 0.5f || c.r15min < wl - 2.5f || c.r15max > wl + 1.5f || c.r32min < wl - 4.5f)
         return 0.0f;
       // marsh pools, or a shallow lagoon behind a coast (any warm/temperate biome)
-      return sc + (c.r32max > wl + 0.3f ? 0.25f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_SNOW]) : 0.0f);
+      return sc + (c.r32max > wl + 0.3f ? 0.12f * (1.0f - c.w[BI_TUNDRA] - c.w[BI_SNOW]) : 0.0f);
     default:
       return 0.0f;
   }
@@ -345,7 +378,7 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
   uint32_t siteSeed = r.next();
 
   const float wl = q.waterLevel;
-  const double jitterR = STRUCT_REGION * 0.5 - 50.0;  // max radius (30) + 20 m margin from the region borders
+  const double jitterR = STRUCT_REGION * 0.5 - 50.0;  // 50 m from the region borders
   Cand cand[NCAND];
   float score[NCAND][ST_COUNT];
   float best[ST_COUNT];
@@ -381,7 +414,6 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
     double cx = c.x, cz = c.z;
     float hc = c.hc;
     StructureSite s;
-    s.state = SS_ABANDONED;
     s.type = type;
     s.x = cx;
     s.z = cz;
@@ -392,8 +424,8 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
     s.waterR = 0.0f;
     s.y = hc;
 
-    if (type == ST_ROCK_SHELTER || type == ST_FISH_CAMP) {
-      // shelter: open side (local +Z) faces downhill; fishing camp: local +Z faces the water
+    if (type == ST_ROCK_SHELTER || type == ST_FISH_CAMP || type == ST_BEACHED_SKELETON) {
+      // shelter: open side (local +Z) faces downhill; fishing camp and beached skeleton: local +Z faces the water
       int bd = 0;
       float bestV = -1e30f;
       for (int i = 0; i < 16; i++) {
@@ -456,6 +488,14 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
       if (s.y < wl + 1.0f) continue;
       out = s;  // s.y stays the plaza level (the mound rises above it)
       return true;
+    } else if (type == ST_BARROW) {
+      s.rot = (float)((int)(rotU * 16.0f) & 15) * (TWO_PI_F / 16.0f);  // exact, libm-free rotation for the passage cut
+      float sum = hc;
+      for (int j = 0; j < 8; j++) sum += baseHeight(q, cx + RING8_X[j] * 8.0, cz + RING8_Z[j] * 8.0);
+      s.y = sum * (1.0f / 9.0f);
+      if (s.y < wl + 1.0f) continue;
+      out = s;  // s.y stays the level of the foot (the mound rises above it)
+      return true;
     } else if (type == ST_SUNKEN_RUINS || type == ST_STILT_HUTS) {
       s.waterY = wl;  // shaping reference only (waterR = 0: the sea/marsh water itself fills the lagoon)
     } else if (isFlattened(type)) {
@@ -470,35 +510,6 @@ bool structureForRegion(int64_t rx, int64_t rz, uint32_t worldSeed, const Terrai
     return true;
   }
   return false;
-}
-
-void structureBounds(const StructureSite& s, float& halfXZ, float& yMin, float& yMax) {
-  // generous: includes terrain relief within the footprint
-  switch (s.type) {
-    case ST_RUINS: halfXZ = 20.0f; yMin = -8.0f; yMax = 12.0f; break;
-    case ST_STONE_CIRCLE: halfXZ = 14.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_CARCASS: halfXZ = 22.0f; yMin = -8.0f; yMax = 10.0f; break;
-    case ST_CAMP: halfXZ = 12.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_GIANT_TREE: halfXZ = 30.0f; yMin = -8.0f; yMax = 64.0f; break;
-    case ST_CAVE: halfXZ = 16.0f; yMin = -14.0f; yMax = 16.0f; break;
-    case ST_ROCK_ARCH: halfXZ = 24.0f; yMin = -12.0f; yMax = 28.0f; break;
-    case ST_OASIS: halfXZ = s.radius; yMin = -6.0f; yMax = 16.0f; break;
-    case ST_TEMPLE: halfXZ = 24.0f; yMin = -8.0f; yMax = 28.0f; break;
-    case ST_CAIRN: halfXZ = 17.0f; yMin = -8.0f; yMax = 9.0f; break;
-    case ST_SUNKEN_RUINS: halfXZ = 22.0f; yMin = -6.0f; yMax = 11.0f; break;
-    case ST_DOLMEN: halfXZ = 24.0f; yMin = -8.0f; yMax = 9.0f; break;
-    case ST_FISH_CAMP: halfXZ = 34.0f; yMin = -10.0f; yMax = 8.0f; break;
-    case ST_BONE_HUTS: halfXZ = 16.0f; yMin = -6.0f; yMax = 8.0f; break;
-    case ST_ROCK_SHELTER: halfXZ = 16.0f; yMin = -8.0f; yMax = 12.0f; break;
-    case ST_STILT_HUTS: halfXZ = 22.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_SHRINE: halfXZ = 16.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_CORRAL: halfXZ = 18.0f; yMin = -6.0f; yMax = 7.0f; break;
-    case ST_WATCHTOWER: halfXZ = 16.0f; yMin = -6.0f; yMax = 12.0f; break;
-    case ST_IGLOOS: halfXZ = 18.0f; yMin = -6.0f; yMax = 8.0f; break;
-    case ST_FROZEN_MAMMOTH: halfXZ = 10.0f; yMin = -6.0f; yMax = 10.0f; break;
-    case ST_TARN: halfXZ = s.radius; yMin = -12.0f; yMax = 6.0f; break;
-    default: halfXZ = s.radius; yMin = -6.0f; yMax = 8.0f; break;
-  }
 }
 
 // ============================================================== geometry
@@ -4121,6 +4132,432 @@ void buildFrozenMammoth(Builder& b) {
   b.collider(4.0f, 0.0f, 1.4f);
 }
 
+
+// ================================================================= shared: flat pools
+// Flat pool surface (tar, spring water) bounded by the given outline (centre colour cIn, rim colour cOut).
+void poolSurface(Builder& b, vec3 c, const std::vector<vec3>& rim, vec3 cIn, vec3 cOut) {
+  vec3 up(0, 1, 0);
+  uint32_t ci = b.m.add(c, up, cIn, 0.0f);
+  uint32_t first = (uint32_t)b.m.v.size();
+  for (const vec3& p : rim) b.m.add(p, up, jit(b.r, cOut, 0.03f), 0.0f);
+  uint32_t n = (uint32_t)rim.size();
+  for (uint32_t k = 0; k < n; k++) b.m.tri(ci, first + (k + 1) % n, first + k);
+}
+// lobed outline radii (one per direction), smoothed so neighbouring lobes blend
+std::vector<float> lobes(Rng& r, int n, float amt) {
+  std::vector<float> w(n), s(n);
+  for (int k = 0; k < n; k++) w[k] = 1.0f + r.range(-amt, amt);
+  for (int k = 0; k < n; k++) s[k] = (w[(k + n - 1) % n] + 2.0f * w[k] + w[(k + 1) % n]) * 0.25f;
+  return s;
+}
+
+// ================================================================= NESTING GROUND
+void nest(Builder& b, float x, float z, float R, int eggs, bool hatched, vec3 eggC) {
+  Rng& r = b.r;
+  const vec3 MUD(0.42f, 0.34f, 0.23f), LINING(0.47f, 0.40f, 0.26f), TWIG(0.38f, 0.30f, 0.20f);
+  const int N = 10;
+  float g = b.gmin(x, z, R * 1.2f);
+  std::vector<float> lb = lobes(r, N, 0.12f);
+  const float rr[3] = {R * 1.3f, R, R * 0.6f}, yy[3] = {-0.2f, 0.42f, 0.2f};
+  std::vector<std::vector<vec3>> rings(3, std::vector<vec3>(N));
+  for (int l = 0; l < 3; l++)
+    for (int k = 0; k < N; k++) {
+      float a = k * (TWO_PI_F / N);
+      rings[l][k] = vec3(x + std::cos(a) * rr[l] * lb[k], g + yy[l] + r.range(-0.04f, 0.04f), z + std::sin(a) * rr[l] * lb[k]);
+    }
+  b.loft(rings, MUD, LINING, vec3(-1), 0.08f, true, false, -0.12f);  // the cap is the bowl floor
+  // twigs and fern litter on the rim
+  for (int i = 0; i < 7; i++) {
+    float a = r.range(0, TWO_PI_F), t = r.range(-0.6f, 0.6f);
+    vec3 p = vec3(x + std::cos(a) * R, g + 0.42f, z + std::sin(a) * R);
+    vec3 d(-std::sin(a + t), r.range(-0.1f, 0.15f), std::cos(a + t));
+    b.tube({p - d * 0.45f, p + d * 0.45f}, {0.035f, 0.025f}, 3, TWIG, TWIG * 0.9f);
+  }
+  // the clutch, in a ring in the bowl, or the shells left by the hatchlings
+  for (int i = 0; i < eggs; i++) {
+    float a = i * (TWO_PI_F / eggs) + r.range(-0.2f, 0.2f), d = eggs > 4 ? R * 0.32f : R * 0.2f;
+    vec3 c(x + std::cos(a) * d, g + 0.3f, z + std::sin(a) * d);
+    vec3 col = jit(r, eggC, 0.05f);
+    if (hatched) {
+      vec3 ax(std::cos(a), 0, std::sin(a)), az(-ax.z, 0, ax.x);
+      b.blob(c + vec3(0, -0.06f, 0), ax, vec3(0, 1, 0), az, vec3(0.15f, 0.08f, 0.13f), 0, col, 0.05f, 0.25f, false);
+    } else {
+      vec3 up = normalize(vec3(std::cos(a) * 0.35f, 1.0f, std::sin(a) * 0.35f));  // leaning towards the rim
+      vec3 ax, az;
+      basisFromUp(up, vec3(1, 0, 0), ax, az);
+      b.blob(c + up * 0.12f, ax, up, az, vec3(0.13f, 0.21f, 0.13f), 1, col, 0.03f, 0.02f, false, vec3(-1), 0, 1, 0.15f);
+    }
+  }
+  b.collider(x, z, R * 1.1f);
+}
+
+void buildNests(Builder& b) {
+  Rng& r = b.r;
+  float dry = b.bw[BI_SAVANNA] + b.bw[BI_DESERT];
+  vec3 eggC = dry > 0.4f ? vec3(0.82f, 0.76f, 0.62f) : vec3(0.64f, 0.72f, 0.68f);
+  int want = r.irange(5, 8), np = 0;
+  float px[8], pz[8];
+  for (int i = 0; i < 40 && np < want; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(0.0f, 10.5f);
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    bool ok = true;
+    for (int j = 0; j < np; j++) ok = ok && (x - px[j]) * (x - px[j]) + (z - pz[j]) * (z - pz[j]) > 4.4f * 4.4f;
+    if (!ok) continue;
+    px[np] = x; pz[np] = z; np++;
+    nest(b, x, z, r.range(1.1f, 1.5f), r.irange(4, 7), r.uniform() < 0.3f, eggC);
+  }
+  // broken shells and trampled tufts between the nests
+  for (int i = 0; i < 10; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(2.0f, 13.0f);
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    vec3 ax(std::cos(a), 0, std::sin(a)), az(-ax.z, 0, ax.x);
+    b.blob(b.onGround(x, z, 0.02f), ax, vec3(0, 1, 0), az, vec3(0.12f, 0.05f, 0.1f), 0, jit(r, eggC, 0.06f), 0.05f, 0.3f, false);
+  }
+  for (int i = 0; i < 12; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(3.0f, 15.0f);
+    tuft(b, std::cos(a) * d, std::sin(a) * d, 5, 0.25f, 0.55f, vec3(0.34f, 0.40f, 0.18f), vec3(0.62f, 0.62f, 0.34f));
+  }
+  // the parents graze nearby; little egg thieves lurk
+  b.spawn(dry > 0.4f || b.bw[BI_PLAINS] > 0.4f ? CR_CERATOPS : CR_DUCKBILL, 15.0f, 4.0f, 3);
+  b.spawn(CR_COMPY, -12.0f, -8.0f, 2);
+}
+
+// ================================================================= TAR PIT
+void buildTarPit(Builder& b) {
+  Rng& r = b.r;
+  const vec3 TAR(0.030f, 0.028f, 0.026f), TAR_RIM(0.07f, 0.06f, 0.05f), MUD(0.22f, 0.18f, 0.13f);
+  const vec3 WOOD(0.46f, 0.43f, 0.39f);
+  float R = r.range(5.0f, 6.5f);
+  const int N = 22;
+  std::vector<float> lb = lobes(r, N, 0.2f);
+  std::vector<vec3> mud(N), tar(N);
+  for (int k = 0; k < N; k++) {
+    float a = k * (TWO_PI_F / N);
+    float c = std::cos(a), s = std::sin(a);
+    mud[k] = b.onGround(c * R * lb[k] * 1.35f, s * R * lb[k] * 1.35f, 0.03f);
+    tar[k] = b.onGround(c * R * lb[k], s * R * lb[k], 0.06f);
+  }
+  // an oily mud ring under the black pool
+  for (int k = 0; k < N; k++) {
+    int k2 = (k + 1) % N;
+    b.tri2(mud[k], mud[k2], tar[k2], jit(r, MUD, 0.05f), 0, 0, 0);
+    b.tri2(mud[k], tar[k2], tar[k], jit(r, MUD * 0.8f, 0.05f), 0, 0, 0);
+  }
+  poolSurface(b, b.onGround(0, 0, 0.06f), tar, TAR, TAR_RIM);
+  // slow bubbles
+  for (int i = 0; i < 9; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(0.0f, R * 0.75f), s = r.range(0.12f, 0.35f);
+    b.blob(b.onGround(std::cos(a) * d, std::sin(a) * d, 0.04f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1),
+           vec3(s, s * 0.55f, s), 0, TAR * 2.5f, 0.02f, 0.04f, false);
+  }
+  // the trapped: a mammoth skull half sunk, ribs and a leg bone sticking out of the tar
+  float ya = r.range(0, TWO_PI_F);
+  vec3 sk = b.onGround(std::cos(ya) * R * 0.35f, std::sin(ya) * R * 0.35f, -0.35f);
+  mammothSkull(b, sk, ya + r.range(-0.8f, 0.8f), 1.2f, true);
+  b.collider(sk.x, sk.z, 1.0f);
+  float rb = ya + PI + r.range(-0.6f, 0.6f);
+  for (int i = 0; i < 5; i++) {
+    float x = std::cos(rb) * R * 0.4f + std::cos(rb + 1.57f) * (i - 2) * 0.55f;
+    float z = std::sin(rb) * R * 0.4f + std::sin(rb + 1.57f) * (i - 2) * 0.55f;
+    vec3 p = b.onGround(x, z, 0.0f);
+    float h = r.range(0.7f, 1.4f) * (1.0f - std::fabs(i - 2.0f) * 0.15f);
+    vec3 lean(std::cos(rb) * 0.5f, 0, std::sin(rb) * 0.5f);
+    b.tube({p, p + vec3(0, h * 0.7f, 0) + lean * 0.3f, p + vec3(0, h, 0) + lean}, {0.09f, 0.07f, 0.04f}, 4,
+           C_BONE_OLD * 0.55f, C_BONE_OLD, 0, 0, true);
+  }
+  {
+    float a = r.range(0, TWO_PI_F), d = R * 0.55f;
+    vec3 p = b.onGround(std::cos(a) * d, std::sin(a) * d, 0.0f);
+    vec3 dir = normalize(vec3(r.range(-0.6f, 0.6f), 1.0f, r.range(-0.6f, 0.6f)));
+    b.tube({p, p + dir * 1.3f}, {0.11f, 0.09f}, 5, C_BONE_OLD * 0.5f, C_BONE_OLD, 0, 0, true);
+    b.blob(p + dir * 1.35f, vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.17f), 0, C_BONE_OLD, 0.04f, 0.15f, false);
+  }
+  for (int i = 0; i < 4; i++) {
+    float a = r.range(0, TWO_PI_F), d = R * r.range(1.4f, 2.2f);
+    looseBone(b, std::cos(a) * d, std::sin(a) * d, r.range(0.6f, 1.3f), r.range(0.05f, 0.1f));
+  }
+  // a dead tree leaning over the pool
+  {
+    float a = r.range(0, TWO_PI_F), d = R * 1.3f;
+    vec3 p = b.onGround(std::cos(a) * d, std::sin(a) * d, -0.2f);
+    vec3 in(-std::cos(a), 0, -std::sin(a));
+    float H = r.range(5.0f, 7.0f);
+    vec3 top = p + vec3(0, H, 0) + in * (H * 0.3f);
+    b.tube({p, p + vec3(0, H * 0.5f, 0) + in * (H * 0.08f), top}, {0.3f, 0.2f, 0.08f}, 6, WOOD * 0.8f, WOOD, 0, 0, true);
+    for (int k = 0; k < 4; k++) {
+      float t = r.range(0.45f, 0.85f), ba = r.range(0, TWO_PI_F);
+      vec3 s0 = p + (top - p) * t;
+      vec3 s1 = s0 + vec3(std::cos(ba), r.range(0.3f, 0.9f), std::sin(ba)) * r.range(1.0f, 2.0f);
+      b.tube({s0, s1}, {0.09f, 0.03f}, 4, WOOD, WOOD * 1.05f, 0, 0, true);
+    }
+    b.collider(p.x, p.z, 0.4f);
+  }
+  b.spawn(b.bw[BI_TUNDRA] + b.bw[BI_CONIFER] > 0.4f ? CR_FOX : CR_COMPY, R + 7.0f, 2.0f, 2);
+}
+
+// ================================================================= HOT SPRINGS
+// travertine basin: a lobed, bulging rim of mineral crust rising from the ground to 'top', brim-full of warm water
+void springBasin(Builder& b, float x, float z, float R, float top, vec3 rimC, vec3 wIn, vec3 wOut) {
+  Rng& r = b.r;
+  const int N = 18;
+  std::vector<float> lb = lobes(r, N, 0.16f);
+  float g = b.gmin(x, z, R * 1.5f);
+  float h = top - g;
+  std::vector<std::vector<vec3>> rings(4, std::vector<vec3>(N));
+  std::vector<vec3> water(N);
+  for (int k = 0; k < N; k++) {
+    float a = k * (TWO_PI_F / N), c = std::cos(a) * lb[k], s = std::sin(a) * lb[k];
+    rings[0][k] = vec3(x + c * R * 1.55f, g - 0.2f, z + s * R * 1.55f);              // foot spreading on the ground
+    rings[1][k] = vec3(x + c * R * 1.18f, g + h * 0.55f, z + s * R * 1.18f);         // bulging flank
+    rings[2][k] = vec3(x + c * R * 1.02f, top + r.range(0.0f, 0.04f), z + s * R * 1.02f);  // rimstone lip
+    rings[3][k] = vec3(x + c * R * 0.94f, top - 0.04f, z + s * R * 0.94f);
+    water[k] = vec3(x + c * R * 0.95f, top - 0.06f, z + s * R * 0.95f);
+  }
+  b.loft(rings, lerp(rimC, vec3(0.80f, 0.50f, 0.26f), 0.45f), rimC, vec3(-1), 0.05f, false, false);
+  poolSurface(b, vec3(x, top - 0.06f, z), water, wIn, wOut);
+}
+
+void buildHotSprings(Builder& b) {
+  Rng& r = b.r;
+  const vec3 CREAM(0.90f, 0.84f, 0.70f), ORANGE(0.82f, 0.52f, 0.26f);
+  const vec3 DEEP(0.06f, 0.36f, 0.56f), CLEAR(0.28f, 0.66f, 0.70f), GREEN(0.36f, 0.60f, 0.42f), AMBER(0.80f, 0.60f, 0.28f);
+  // a cascade of basins stepping down along local +z, each overflowing into the next
+  const int NB = 4;
+  float bx = 0.0f, bz = -7.0f, top = 1.5f;
+  for (int i = 0; i < NB; i++) {
+    float t = (float)i / (NB - 1);
+    float R = lerpf(2.3f, 3.6f, t) * r.range(0.9f, 1.1f);
+    springBasin(b, bx, bz, R, b.ground(bx, bz) + top, lerp(CREAM, ORANGE, t * 0.6f), lerp(DEEP, GREEN, t), lerp(CLEAR, AMBER, t));
+    if (top > 0.7f) b.collider(bx, bz, R);
+    float R2 = lerpf(2.3f, 3.6f, (float)(i + 1) / (NB - 1));
+    bz += (R + R2) * 0.95f;
+    bx += r.range(-1.6f, 1.6f);
+    top *= 0.6f;
+  }
+  // the vent: a white sinter cone in the top basin
+  {
+    float g = b.ground(0.0f, -7.0f);
+    b.blob(vec3(0.0f, g + 1.45f, -7.0f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.6f, 0.35f, 0.6f), 1, CREAM * 1.05f,
+           0.04f, 0.15f, false);
+  }
+  // mineral runoff: orange and cream crust spreading below the last basin
+  for (int i = 0; i < 12; i++) {
+    float x = bx + r.range(-3.5f, 3.5f), z = bz + r.range(-1.0f, 5.0f), sz = r.range(0.8f, 1.8f);
+    vec3 c = b.onGround(x, z, 0.04f);
+    float a = r.range(0, TWO_PI_F);
+    vec3 d1(std::cos(a) * sz, 0, std::sin(a) * sz), d2(std::cos(a + 2.1f) * sz, 0, std::sin(a + 2.1f) * sz);
+    vec3 d3(std::cos(a + 4.2f) * sz, 0, std::sin(a + 4.2f) * sz);
+    b.tri2(c + d1, c + d2, c + d3, jit(r, lerp(ORANGE, CREAM, r.uniform()), 0.06f), 0, 0, 0);
+  }
+  // sinter boulders around
+  for (int i = 0; i < 6; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(8.0f, 13.0f), sz = r.range(0.4f, 0.9f);
+    float x = std::cos(a) * d, z = std::sin(a) * d - 2.0f;
+    b.rock(b.onGround(x, z, sz * 0.2f), vec3(sz, sz * 0.6f, sz * 0.8f), 0, jit(r, CREAM * 0.9f, 0.06f), ORANGE);
+  }
+  if (b.bw[BI_SNOW] > 0.5f) b.spawn(CR_IBEX, 12.0f, 6.0f, 3);
+  else if (b.bw[BI_TUNDRA] > 0.4f) b.spawn(CR_MAMMOTH, 16.0f, 8.0f, 2);
+  else b.spawn(CR_DEER, 14.0f, 6.0f, 3);
+}
+
+// ================================================================= BEACHED SKELETON (local +Z faces the water)
+void buildBeachedSkeleton(Builder& b) {
+  Rng& r = b.r;
+  const vec3 WEED(0.20f, 0.26f, 0.12f);
+  // a mosasaur washed up long ago: the spine lies along the beach, the tail curling towards the water
+  float L = r.range(11.0f, 14.0f);
+  float x0 = -L * 0.55f, x1 = L * 0.45f;
+  float bend = r.range(0.6f, 1.2f);
+  auto spineZ = [&](float x) { float t = (x - x0) / (x1 - x0); return bend * (1.0f - t) * (1.0f - t) * 2.0f - 0.4f; };
+  for (float x = x0; x <= x1; x += 0.42f) {
+    float t = (x - x0) / (x1 - x0);
+    float size = lerpf(0.07f, 0.2f, smoothstepf(0.0f, 0.45f, t)) * (1.0f - 0.25f * smoothstepf(0.8f, 1.0f, t));
+    float z = spineZ(x), g = b.ground(x, z);
+    vertebra(b, vec3(x, g + size * 0.7f, z), vec3(1, 0, spineZ(x + 0.2f) - spineZ(x - 0.2f)), size, g, t > 0.3f && t < 0.85f);
+    if (((int)(t * 20)) % 3 == 0) b.collider(x, z, 0.45f);
+  }
+  // ribs: on the upper (seaward) side they arch over the spine and rest on the sand; most of the others are buried
+  for (float x = x0 + L * 0.42f; x < x1 - 1.0f; x += 0.5f) {
+    if (r.uniform() < 0.2f) continue;
+    float z = spineZ(x), g = b.ground(x, z);
+    float span = r.range(1.2f, 1.9f) * (1.0f - std::fabs(x - (x0 + L * 0.65f)) / L);
+    std::vector<vec3> path;
+    std::vector<float> rad;
+    for (int k = 0; k <= 5; k++) {
+      float phi = 0.15f + 2.6f * k / 5.0f;
+      path.push_back(vec3(x - 0.25f * k / 5.0f, g + 0.2f + std::sin(phi) * span * 0.6f, z + (1.0f - std::cos(phi)) * span * 0.55f));
+      rad.push_back(lerpf(0.07f, 0.04f, k / 5.0f));
+    }
+    b.tube(path, rad, 4, boneCol(b, 1.0f), lerp(C_BONE_OLD, C_BONE, 0.5f), 0, 0, true);
+  }
+  // long jaws, the lower one slipped aside, full of conical teeth
+  {
+    float z = spineZ(x1), g = b.ground(x1 + 1.4f, z);
+    vec3 skull(x1 + 1.5f, g + 0.35f, z);
+    b.blob(skull, vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(1.4f, 0.32f, 0.42f), 1, boneCol(b, 0.8f), 0.05f, 0.12f,
+           false, vec3(-1), 0, 1, 0.3f);
+    vec3 jaw(x1 + 1.7f, g + 0.12f, z + 0.75f);
+    b.blob(jaw, normalize(vec3(1, 0, 0.25f)), vec3(0, 1, 0), normalize(vec3(-0.25f, 0, 1)), vec3(1.5f, 0.14f, 0.2f), 1,
+           boneCol(b, 0.3f), 0.05f, 0.1f, false);
+    for (int i = 0; i < 9; i++) {
+      float u = -0.9f + 0.22f * i;
+      for (int s = -1; s <= 1; s += 2) {
+        vec3 tb = skull + vec3(u, -0.22f, s * 0.3f * (1.0f - (u + 0.9f) * 0.25f));
+        b.tube({tb, tb + vec3(0.03f, -0.16f, 0)}, {0.035f, 0.004f}, 3, C_IVORY, C_IVORY, 0, 0);
+      }
+    }
+    b.collider(skull.x, skull.z, 1.0f);
+  }
+  // four paddles of small bones splayed on the sand
+  for (int p = 0; p < 4; p++) {
+    float x = p < 2 ? x1 - 1.8f : x0 + L * 0.45f, side = (p & 1) ? 1.0f : -1.0f;
+    float z = spineZ(x) + side * 0.9f;
+    float a = side * r.range(0.6f, 1.2f) + (p < 2 ? 0.4f : -0.4f);
+    vec3 d(std::sin(a) * 0.4f, 0, side * std::cos(a));
+    for (int k = 0; k < 6; k++)
+      for (int f = -1; f <= 1; f++) {
+        vec3 c = b.onGround(x + d.x * k * 0.32f + f * 0.12f * k * 0.2f, z + d.z * k * 0.32f, 0.04f);
+        float len = 0.24f - 0.025f * k;
+        b.tube({c - d * len * 0.5f, c + d * len * 0.5f}, {0.04f, 0.035f}, 3, boneCol(b, 0.2f), boneCol(b, 0.2f));
+      }
+  }
+  // dried seaweed draped over bones and sand, a few shells
+  for (int i = 0; i < 12; i++) {
+    float x = r.range(x0, x1 + 2.0f), z = spineZ(x) + r.range(-2.5f, 3.5f);
+    vec3 p = b.onGround(x, z, 0.05f);
+    float a = r.range(0, TWO_PI_F), l = r.range(0.6f, 1.4f);
+    vec3 d(std::cos(a) * l, 0.02f, std::sin(a) * l), s(-std::sin(a) * 0.09f, 0, std::cos(a) * 0.09f);
+    b.quad2(p - s, p + s, p + d + s * 0.4f, p + d - s * 0.4f, jit(r, WEED, 0.12f), 0, 0, 0, 0);
+  }
+  for (int i = 0; i < 10; i++) {
+    float x = r.range(x0 - 2.0f, x1 + 3.0f), z = r.range(-3.0f, 5.0f);
+    b.blob(b.onGround(x, z, 0.02f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0.09f, 0.04f, 0.08f), 0,
+           jit(r, vec3(0.86f, 0.76f, 0.70f), 0.08f), 0.06f, 0.2f, false);
+  }
+  b.spawn(CR_CRAB, 2.0f, 4.0f, 3);
+  b.spawn(CR_CRAB, -6.0f, 6.0f, 2);
+}
+
+// ================================================================= PETRIFIED FOREST
+vec3 petrifiedCol(Rng& r) {
+  static const vec3 PAL[5] = {{0.60f, 0.36f, 0.27f}, {0.50f, 0.40f, 0.42f}, {0.66f, 0.54f, 0.42f}, {0.48f, 0.42f, 0.38f},
+                              {0.70f, 0.48f, 0.30f}};
+  return jit(r, PAL[r.irange(0, 4)], 0.05f);
+}
+void stoneLog(Builder& b, float x, float z, float yaw, float len, float rad) {
+  Rng& r = b.r;
+  vec3 dir(std::cos(yaw), 0, std::sin(yaw));
+  float t = 0.0f;
+  while (t < len) {
+    float sl = std::min(r.range(1.2f, 2.6f), len - t + 0.2f);
+    float rr = rad * (1.0f - 0.35f * t / len);
+    float tc = t + sl * 0.5f;
+    float px = x + dir.x * tc, pz = z + dir.z * tc;
+    float roll = r.uniform() < 0.25f ? r.range(0.4f, 1.2f) : 0.0f;  // a segment that rolled off the line
+    px += -dir.z * roll;
+    pz += dir.x * roll;
+    float yaw2 = yaw + r.range(-0.15f, 0.15f) + (roll > 0 ? r.range(-0.6f, 0.6f) : 0.0f);
+    vec3 d2(std::cos(yaw2), 0, std::sin(yaw2)), up(0, 1, 0), side = cross(d2, up);
+    vec3 c(px, b.ground(px, pz) + rr * 0.8f, pz);
+    // round, knotty trunk section: three rings, the middle one a little swollen
+    const int N = 10;
+    std::vector<std::vector<vec3>> rings(3, std::vector<vec3>(N));
+    for (int k = 0; k < N; k++) {
+      float a = k * (TWO_PI_F / N);
+      vec3 out = up * std::cos(a) + side * std::sin(a);
+      for (int l = 0; l < 3; l++)
+        rings[l][k] = c + d2 * ((l - 1) * 0.5f * sl) + out * (rr * r.range(0.9f, 1.05f) * (l == 1 ? 1.04f : 1.0f));
+    }
+    vec3 col = petrifiedCol(r);
+    b.loft(rings, col, col * 1.08f, vec3(-1), 0.1f, true, true);
+    b.collider(px, pz, rr);
+    t += sl + r.range(0.04f, 0.3f);
+  }
+}
+void buildPetrifiedForest(Builder& b) {
+  Rng& r = b.r;
+  // the trunks all fell the same way, long ago
+  float fall = r.range(0, TWO_PI_F);
+  int nl = r.irange(6, 9);
+  for (int i = 0; i < nl; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(0.0f, 13.0f);
+    stoneLog(b, std::cos(a) * d, std::sin(a) * d, fall + r.range(-0.4f, 0.4f), r.range(5.0f, 12.0f), r.range(0.35f, 0.7f));
+  }
+  // standing stumps with jagged tops
+  for (int i = 0; i < 4; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(3.0f, 15.0f);
+    float x = std::cos(a) * d, z = std::sin(a) * d, rad = r.range(0.5f, 0.95f), h = r.range(0.6f, 1.8f);
+    float g = b.gmin(x, z, rad);
+    const int N = 8;
+    std::vector<std::vector<vec3>> rings(2, std::vector<vec3>(N));
+    for (int k = 0; k < N; k++) {
+      float an = k * (TWO_PI_F / N), j = r.range(0.9f, 1.08f);
+      rings[0][k] = vec3(x + std::cos(an) * rad * 1.1f * j, g - 0.3f, z + std::sin(an) * rad * 1.1f * j);
+      rings[1][k] = vec3(x + std::cos(an) * rad * j, g + h * r.range(0.7f, 1.0f), z + std::sin(an) * rad * j);
+    }
+    vec3 col = petrifiedCol(r);
+    b.loft(rings, col * 0.9f, col, vec3(-1), 0.07f, true, false);
+    b.collider(x, z, rad);
+  }
+  // chips of stone wood scattered around
+  for (int i = 0; i < 26; i++) {
+    float a = r.range(0, TWO_PI_F), d = r.range(1.0f, 17.0f), s = r.range(0.08f, 0.25f);
+    float x = std::cos(a) * d, z = std::sin(a) * d, ya = r.range(0, TWO_PI_F);
+    vec3 ax(std::cos(ya), 0, std::sin(ya)), az(-ax.z, 0, ax.x);
+    b.box(b.onGround(x, z, s * 0.3f), ax, vec3(0, 1, 0), az, vec3(s * 1.6f, s * 0.6f, s), 0.2f, petrifiedCol(r));
+  }
+  b.spawn(b.bw[BI_DESERT] > 0.5f ? CR_SAILBACK : CR_LIZARD, 8.0f, -10.0f, 2);
+  b.spawn(CR_LIZARD, -6.0f, 7.0f, 2);
+}
+
+// ================================================================= BARROW (burial mound, entrance on local +Z)
+void buildBarrow(Builder& b) {
+  Rng& r = b.r;
+  vec3 stone = jit(r, vec3(0.50f, 0.49f, 0.45f), 0.05f);
+  float a = barrowRadius(b.s);
+  // kerb of stones around the foot of the mound, open at the entrance
+  int nk = r.irange(16, 22);
+  for (int i = 0; i < nk; i++) {
+    float an = (float)i / nk * TWO_PI_F + r.range(-0.06f, 0.06f);
+    float x = std::cos(an) * a * 0.9f, z = std::sin(an) * a * 0.9f;
+    if (z > a * 0.5f && std::fabs(x) < 3.2f) continue;  // the passage
+    float sz = r.range(0.35f, 0.6f);
+    b.rock(b.onGround(x, z, sz * 0.2f), vec3(sz, sz * 0.75f, sz * 0.8f), 0, jit(r, stone, 0.07f), C_LICHEN);
+    if (sz > 0.5f) b.collider(x, z, sz);
+  }
+  // the passage cut into the front of the mound, lined with upright slabs, closed by a lintel over the dark doorway
+  float zd = a * 0.44f, gd = b.ground(0.0f, zd) - 0.15f;
+  const float H = 1.5f;
+  for (int sd = -1; sd <= 1; sd += 2) {
+    for (int k = 0; k < 2; k++) {
+      float z = zd + 0.7f + k * 1.35f;
+      slab(b, vec3(sd * 1.05f, b.ground(sd * 1.05f, z), z), vec3(0, 0, 1), 1.25f, 0.35f, H + 0.5f - k * 0.3f,
+           sd * r.range(-0.08f, 0.02f), jit(r, stone, 0.06f));
+      b.collider(sd * 1.05f, z, 0.45f);
+    }
+  }
+  b.box(vec3(0.0f, gd + H + 0.2f, zd + 0.25f), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(1.45f, 0.22f, 0.4f), 0.12f,
+        jit(r, stone, 0.05f), C_LICHEN);
+  {
+    vec3 dark(0.025f, 0.022f, 0.02f), n(0, 0, 1);
+    uint32_t i0 = b.m.add(vec3(-0.75f, gd - 0.3f, zd), n, dark, 0), i1 = b.m.add(vec3(0.75f, gd - 0.3f, zd), n, dark, 0);
+    uint32_t i2 = b.m.add(vec3(0.75f, gd + H, zd), n, dark, 0), i3 = b.m.add(vec3(-0.75f, gd + H, zd), n, dark, 0);
+    b.m.tri(i0, i1, i2);
+    b.m.tri(i0, i2, i3);
+  }
+  // a lone standing stone on the summit, and grass tufts on the mound
+  if (r.uniform() < 0.6f) {
+    float x = r.range(-1.0f, 1.0f), z = r.range(-1.5f, 0.5f);
+    menhir(b, vec3(x, b.ground(x, z) - 0.1f, z), vec3(0, 1, 0), vec3(1, 0, 0), 0.8f, 0.5f, r.range(1.6f, 2.4f), stone);
+    b.collider(x, z, 0.5f);
+  }
+  for (int i = 0; i < 20; i++) {
+    float an = r.range(0, TWO_PI_F), d = r.range(0.0f, a * 1.1f);
+    tuft(b, std::cos(an) * d, std::sin(an) * d, 6, 0.3f, 0.7f, vec3(0.30f, 0.42f, 0.18f), vec3(0.60f, 0.66f, 0.34f));
+  }
+  b.spawn(CR_HOPPER, -6.0f, a + 4.0f, 2);
+}
+
 }  // namespace
 
 void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out, std::vector<StructCollider>& colliders,
@@ -4151,6 +4588,12 @@ void buildStructure(const StructureSite& s, const TerrainQuery& q, MeshData& out
     case ST_WATCHTOWER: buildWatchtower(b); break;
     case ST_IGLOOS: buildIglooCamp(b); break;
     case ST_FROZEN_MAMMOTH: buildFrozenMammoth(b); break;
+    case ST_NESTS: buildNests(b); break;
+    case ST_TAR_PIT: buildTarPit(b); break;
+    case ST_HOT_SPRINGS: buildHotSprings(b); break;
+    case ST_BEACHED_SKELETON: buildBeachedSkeleton(b); break;
+    case ST_PETRIFIED_FOREST: buildPetrifiedForest(b); break;
+    case ST_BARROW: buildBarrow(b); break;
     default: break;
   }
   b.finish(start, colliders, spawns);

@@ -110,7 +110,6 @@ static Atmos computeAtmos(float hours, const float* bw, float worldEnd) {
 }
 
 // ============================================================== app state
-static double gDbgInst[NSPECIES], gDbgTri[NSPECIES], gDbgSh[NSPECIES], gDbgShTri; // DBGPERF
 struct Options {
   uint32_t seed = 0;
   bool seedSet = false;
@@ -474,7 +473,6 @@ struct WorldRenderer {
           glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)off);
           glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(VegInstance), (void*)(off + 16));
           glDrawElementsInstanced(GL_TRIANGLES, speciesMesh[s][lod].count, GL_UNSIGNED_INT, (void*)0, count);
-          if (!shadow) { gDbgInst[s] += count; gDbgTri[s] += (double)count * speciesMesh[s][lod].count / 3; } else { gDbgShTri += (double)count * speciesMesh[s][lod].count / 3; gDbgSh[s] += (double)count * speciesMesh[s][lod].count / 3; } // DBGPERF
         };
         p.v3("uOffset", v.off);
         if (perSub) {
@@ -1490,6 +1488,7 @@ int main(int argc, char** argv) {
     float bw[BI_COUNT];
     cm.biome(absX, absZ, bw);
     for (int b = 0; b < BI_COUNT; b++) smoothBiome[b] += (bw[b] - smoothBiome[b]) * std::min(1.0f, dt * 0.5f);
+    const float contHere = gen.continent(absX, absZ);
     Atmos at = computeAtmos(hours, smoothBiome, worldEnd);
     vec3 fwdV(std::cos(pl.yaw), 0, std::sin(pl.yaw));
     if (!paused) fauna.update(dt, pl.pos, fwdV, at.night);
@@ -1806,7 +1805,7 @@ int main(int argc, char** argv) {
       for (int b = 1; b < BI_COUNT; b++)
         if (bw[b] > bw[dom]) dom = b;
       // out at sea the land biome does not matter: "Open sea" (index BI_COUNT)
-      bool atSea = wl > ground + 6.0f && gen.continent(absX, absZ) < -0.03f;
+      bool atSea = wl > ground + 6.0f && contHere < -0.03f;
       if (atSea) dom = BI_COUNT;
       if (atSea || bw[dom] > 0.6f) {
         if (dom != candBiome) { candBiome = dom; candTime = 0; }
@@ -1879,6 +1878,9 @@ int main(int argc, char** argv) {
         if (waterL(x, z) > groundL(x, z)) nearW = 1;
       }
       as.waterNear = nearW;
+      // the sea coast: from the beach a little way inland and out over the shallows, close to the sea level
+      as.surf = (1.0f - smoothstepf(0.03f, 0.09f, contHere)) * smoothstepf(-0.12f, -0.05f, contHere) *
+                (1.0f - smoothstepf(15.0f, 45.0f, eye.y - WATER_LEVEL)) * (1.0f - 0.8f * smoothBiome[BI_MARSH]);
       as.wind = clampf(wind - 0.4f, 0, 1);
       as.altitude = std::max(groundL(eye.x, eye.z), WATER_LEVEL) - WATER_LEVEL;
       as.aboveGround = eye.y - std::max(groundL(eye.x, eye.z), WATER_LEVEL);
@@ -1906,7 +1908,6 @@ int main(int argc, char** argv) {
         for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
     if (testMode && frame >= std::max(opt.frames, 1) && farReady) {
       glFinish();
-      { std::vector<int> o; for (int s = 0; s < NSPECIES; s++) o.push_back(s); std::sort(o.begin(), o.end(), [](int a, int b) { return gDbgTri[a] > gDbgTri[b]; }); double tt = 0; for (int s = 0; s < NSPECIES; s++) tt += gDbgTri[s]; logf("DBGPERF total main tris/frame %.0fk shadow %.0fk\n", tt / opt.frames / 1000, gDbgShTri / opt.frames / 1000); for (int i = 0; i < 12; i++) logf("DBGPERF %s inst %.0f tris %.0fk shadow %.0fk\n", speciesDef(o[i]).name, gDbgInst[o[i]] / opt.frames, gDbgTri[o[i]] / opt.frames / 1000, gDbgSh[o[i]] / opt.frames / 1000); } // DBGPERF
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d\n",
            particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],

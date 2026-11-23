@@ -5,7 +5,7 @@
 //   is the body centre line), +X = left side; parts: 0 body, 1 front-left / left leg, 2 front-right /
 //   right leg, 3 back-left, 4 back-right, 5 tail, 6 neck+head (pitch, headDown > 0 lowers it),
 //   7 left wing / flipper(s), 8 right wing / flipper(s).
-// Meshes are built at real-world size (instance scale ~1) unless creatureMeshUnitNew() says otherwise
+// Meshes are built at real-world size (instance scale ~1), except fish, crabs and butterflies
 // (small animals are stored at 10x size and drawn with an instance scale of ~0.1).
 // Everything depends only on the seed.
 #include <cstdint>
@@ -28,7 +28,5 @@ CMesh buildFox(uint32_t seed);       // ~0.4 m at the shoulder fox (arctic white
 CMesh buildDeer(uint32_t seed);      // ~2 m at the shoulder giant deer, palmate antlers on the males
 CMesh buildButterfly(uint32_t seed); // ~8 cm butterfly (x10 mesh), wings on parts 7 / 8
 
-// World metres per mesh unit at instance scale 1 (0.1 for fish, crab and butterfly, 1 otherwise).
-float creatureMeshUnitNew(int type);
 // Dispatcher for CR_FISH and later types (returns an empty mesh for other types).
 CMesh buildCreatureNew(int type, uint32_t seed);

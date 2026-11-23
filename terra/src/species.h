@@ -30,7 +30,7 @@ enum PlaceFlags {
   PF_RIVER = 64,      // boosted near rivers
   PF_TREE = 128,      // thins out towards the tree line, gone above it
   PF_BEACH = 256,     // only on sea beaches (sand, just above the water, near the coast)
-  PF_SEA_COAST = 512, // only in the sea close to the shore (sea stacks)
+  PF_SEA_COAST = 512, // only in the sea close to a rocky shore (sea stacks)
   PF_SAND_OK = 1024,  // grows on sand / dunes (others are mostly excluded from sand)
   PF_SNOW_OK = 2048,  // tolerates snow cover
   PF_ALPINE = 4096,   // only around and above the tree line (alpine meadows)

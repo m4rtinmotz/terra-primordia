@@ -12,6 +12,7 @@ struct AudioState {
   float night;            // 0 day .. 1 night
   float underwater;       // 0..1, 1 = head under water
   float waterNear;        // 0..1 closeness of shore / water surface
+  float surf;             // 0..1 closeness of a sea beach (breaking waves, seabirds)
   float wind;             // 0..1
   float altitude;         // m: elevation of the ground under the listener above the sea (exposure of summits)
   float aboveGround;      // m: listener height above that ground (flight: ground life fades away)
@@ -32,9 +33,7 @@ namespace audio {
 // functions stay safe to call).
 bool init();
 void shutdown();
-bool available();                 // true between a successful init() and shutdown()
 void setMasterVolume(float v01);  // 0..1, smoothed on the audio thread (~60 ms)
-float masterVolume();
 // Main thread, once per frame: publish the listener state (lock-free).
 void update(const AudioState& s, float dt);
 // One-shot sound. Thread-safe (atomic counter), may be called any time.

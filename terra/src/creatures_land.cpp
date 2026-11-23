@@ -667,7 +667,6 @@ CMesh buildFox(uint32_t seed) { return buildWith(CR_FOX, seed, buildFoxB); }
 CMesh buildDeer(uint32_t seed) { return buildWith(CR_DEER, seed, buildDeerB); }
 CMesh buildButterfly(uint32_t seed) { return buildWith(CR_BUTTERFLY, seed, buildButterflyB); }
 
-float creatureMeshUnitNew(int type) { return (fishBody(type) || type == CR_CRAB || type == CR_BUTTERFLY) ? 0.1f : 1.0f; }
 
 CMesh buildCreatureNew(int type, uint32_t seed) {
   switch (type) {

@@ -19,6 +19,7 @@ local only). When asked, read them, sort them into `docs/ROADMAP.md`, then clear
 ```
 CLAUDE.md            this file (dev environment, conventions, procedures)
 docs/VISION.md       one-page vision        docs/ROADMAP.md   done / where we are / next steps
+docs/BIOMES.md       per-biome inventory (trees, props, sites, animals): keep it in sync with the content
 docs/BUILDING.md     human build notes (also Windows-native builds with MSYS2 or Visual Studio)
 terra/CMakeLists.txt project + VERSION (single source of the game version)
 terra/build.sh       builds deps + release binaries      terra/package.sh   release archives
@@ -58,7 +59,7 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
 (check with `glxinfo -B`). `shots.sh` sets this automatically when `/dev/dxg` exists (`GPU=0` forces llvmpipe).
 - `terra/tools/shots.sh OUTDIR [filter]`: fixed seed-42 viewpoints (each biome from the ground and from the air,
   snowy highlands ground/air/frozen lake/dusk, highlands from afar, high flight, sea from high above, deep sea, marsh
-  water, a site, underwater, sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
+  water, a site, a sea beach, underwater, sunset), PNGs in OUTDIR; `filter` is a substring of the view name; `JOBS=N` parallel renders (default 6 on GPU, 3 on llvmpipe; the full set takes well under a minute on GPU).
   Test shots wait (bounded) until all horizon tiles are uploaded, so distant terrain is complete. Use it before/after any visual
   change and compare (`montage -label '%t' *.png -tile 2x -geometry 640x360+2+2 sheet.png`, then view the sheet).
 - Single shot: `DISPLAY=:99 GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA timeout 120 build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40
@@ -72,6 +73,7 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
 - llvmpipe (fallback) is CPU heavy: run at most 4-5 renders in parallel.
 - Sound: `g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl -lm`
   prints RMS levels (total / low band / high band) per listening context; verify sound changes with it.
+- Changing the playtest content of a biome (plants, sites, animals): update `docs/BIOMES.md` in the same commit.
 
 ## Code map (`terra/src`)
 - `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, render passes, notes, asset preview.
@@ -85,7 +87,8 @@ without the adapter name it picks the integrated AMD GPU), ~3.5 s per shot inste
 - `species.*` vegetation registry and placement rules per biome; `meshes.*`, `plants_*.cpp` plant/prop meshes
   (`plants_jungle.cpp`: layered jungle; `plants_props.cpp`: landmark props; `plants_extra.cpp`: snowy highland
   dressing and v4 props; `plants_util.h`: shared builders: faceted rocks, domes, tubes).
-- `structures.*` rare landmark sites; `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour).
+- `structures.*` landmark sites (29 types, one per 520 m region at most, >= 280 m apart; biome preferences in
+  `PREF`); `fauna.*`, `creatures_*.cpp` animals (meshes, runtime spawning, behaviour, bird flocks and gulls).
 - `render.*`, `shaders.h` GL helpers and GLSL; `audio.*` synthesized sound; `settings.*`, `ui.*` menu and text.
 
 ## Key rules

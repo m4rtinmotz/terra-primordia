@@ -147,13 +147,16 @@ float shadowFactor(vec3 wp, vec3 n) {
   float fade = smoothstep(uShadowFar * 0.82, uShadowFar, d);
   return mix(1.0, mix(s, 1.0, fade), uShadowOn);
 }
+// n faces the viewer. Foliage (sss > 0): soft wrap lighting on the lit side, and on the shadow side only the
+// light shining through the thin leaves, so leaves seen from below or against the light stay darker than
+// sunlit ones (their ambient comes from the ground side too).
 vec3 shade(vec3 albedo, vec3 n, vec3 wp, float ao, float sss) {
   float ndl = dot(n, uLightDir);
-  float diff = max(ndl, 0.0);
-  float wrap = max((ndl + sss) / (1.0 + sss), 0.0);  // soft wrap lighting for foliage
-  float sh = shadowFactor(wp, n);
+  float w = sss * 0.6;
+  float direct = sss > 0.0 ? max((ndl + w) / (1.0 + w), 0.0) + max(-ndl, 0.0) * sss * 0.45 : max(ndl, 0.0);
+  float sh = shadowFactor(wp, ndl < 0.0 ? -n : n);
   vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
-  return albedo * (amb * ao + uLightCol * mix(diff, wrap, step(0.001, sss)) * sh);
+  return albedo * (amb * ao + uLightCol * direct * sh);
 }
 vec3 finalColor(vec3 c) {
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -255,8 +258,13 @@ void main() {
   // grassy speckles on flat, soft ground
   float flatK = smoothstep(0.75, 0.95, n.y) * (1.0 - rock) * (1.0 - snow);
   alb = mix(alb, alb * vec3(0.88, 1.10, 0.82), flatK * smoothstep(0.50, 0.72, mid) * 0.45);  // fresher grass tufts
-  // wet darkening near water line
-  alb *= mix(0.65, 1.0, smoothstep(9.6, 10.6, vWPos.y));
+  // wet darkening near the water line; on sand the swash runs up and drains back with the waves (~5 s)
+  float wetTop = 10.6;
+  if (sand > 0.3) {
+    float sw = 0.5 + 0.5 * sin(uTime * 1.2566 + pn(wq, 35.0) * 3.0);
+    wetTop = 10.2 + 0.4 * sw * sw;
+  }
+  alb *= mix(0.62, 1.0, smoothstep(wetTop - 0.5, wetTop, vWPos.y));
   // underwater caustics
   if (uUnderwater > 0.5 && vWPos.y < uWaterY) {
     vec2 cp = np * 0.34375 + vec2(uTime * 0.13, uTime * 0.09);
@@ -348,7 +356,7 @@ void main() {
   oColor = vec4(1.0);
 #else
   vec3 n = normalize(vNrm);
-  if (!gl_FrontFacing) n = normalize(vec3(-n.x, abs(n.y), -n.z));
+  if (!gl_FrontFacing) n = -n;
   vec3 c = shade(vCol, n, vWPos, 1.0, uSSS);
   c = applyFog(c, vWPos);
   oColor = vec4(finalColor(c), 1.0);
@@ -425,14 +433,17 @@ void main() {
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in float aDepth;
 layout(location = 2) in float aMarsh;
+layout(location = 3) in float aSea;
 uniform mat4 uViewProj;
 out vec3 vWPos;
 out float vDepth;
 out float vMarsh;
+out float vSea;
 void main() {
   vWPos = aPos + uOffset;
   vDepth = aDepth;
   vMarsh = aMarsh;
+  vSea = aSea;
   gl_Position = uViewProj * vec4(vWPos, 1.0);
 }
 )GLSL";
@@ -441,6 +452,7 @@ void main() {
 in vec3 vWPos;
 in float vDepth;
 in float vMarsh;
+in float vSea;
 out vec4 oColor;
 uniform float uUnderwater;
 
@@ -533,6 +545,20 @@ void main() {
   float fringe = 1.0 - smoothstep(0.0, 0.09, depth);
   float foam = (band * smoothstep(0.55, 0.95, roll) * 0.8 + fringe) * smoothstep(0.38, 0.62, lace);
   foam *= (1.0 - marsh) * (1.0 - smoothstep(60.0, 220.0, dist));
+  // sea coasts: sets of swell roll in along the depth contours (one every ~5 s) and break in the shallows,
+  // each crest leaving a trail of fading foam behind it
+  float sea = clamp(vSea, 0.0, 1.0) * (1.0 - marsh);
+  if (sea > 0.01) {
+    float ph = (depth * 0.9 + t * 0.2 + pn(p, 30.0) * 0.8) * 6.2831853;
+    float crest = pow(0.5 + 0.5 * sin(ph), 8.0);
+    float trail = pow(0.5 + 0.5 * sin(ph + 0.9), 3.0);
+    float shoal = smoothstep(3.5, 0.8, depth) * smoothstep(0.02, 0.3, depth);
+    float sets = 0.55 + 0.45 * sin(t * 0.13 + pn(p, 18.0) * 5.0);
+    float breakers = (crest * (0.6 + 0.4 * lace) + trail * smoothstep(0.42, 0.7, lace) * 0.45) * shoal * sets;
+    float surf = breakers * sea * (1.0 - smoothstep(90.0, 320.0, dist));
+    col = mix(col, uSkyAmb * 1.05 + uLightCol * max(uLightDir.y, 0.0) * 0.9, clamp(surf * 1.3, 0.0, 0.9));
+    alpha = max(alpha, surf * 0.9);
+  }
   col = mix(col, (uSkyAmb + uLightCol * 0.5) * 0.8, foam * 0.6);
   alpha = max(alpha, foam * 0.7);
   if (marsh > 0.0) {
