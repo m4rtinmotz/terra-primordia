@@ -2,6 +2,8 @@
 #include "plants_util.h"
 #include <cmath>
 
+using namespace plantutil;
+
 // Biome plant species. Style follows meshes.cpp: low-poly, flat or soft-shaded triangles,
 // desaturated natural albedo (sRGB-like, converted to linear in the shader).
 
@@ -66,55 +68,6 @@ const PlantSpecInfo PLANT_SPECS[PL_COUNT] = {
 
 namespace {
 
-inline int lodPick(int detail, int l0, int l1, int l2) { return detail <= 0 ? l0 : (detail == 1 ? l1 : l2); }
-
-vec3 jitterColor(Rng& r, vec3 c, float amt) {
-  float k = 1.0f + r.range(-amt, amt);
-  return vec3(clampf(c.x * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1),
-              clampf(c.y * k, 0, 1),
-              clampf(c.z * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1));
-}
-
-inline float flexAt(float y, float H, float s) {
-  float f = clampf(y / H, 0.f, 1.f);
-  return f * f * s;
-}
-
-// Tapered tube along a polyline, smooth normals (same as meshes.cpp).
-void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
-          vec3 col0, vec3 col1, float flexH, float flexScale, bool capTop = false) {
-  size_t n = path.size();
-  uint32_t start = (uint32_t)m.v.size();
-  for (size_t k = 0; k < n; k++) {
-    vec3 dir = (k + 1 < n) ? path[k + 1] - path[k] : path[k] - path[k - 1];
-    dir = normalize(dir);
-    vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-    vec3 s = normalize(cross(dir, ref));
-    vec3 t = cross(s, dir);
-    float tt = (float)k / (float)(n - 1);
-    vec3 col = lerp(col0, col1, tt);
-    float fl = flexAt(path[k].y, flexH, flexScale);
-    for (int i = 0; i <= segs; i++) {
-      float a = (float)i / segs * 2 * PI;
-      vec3 nn = s * std::cos(a) + t * std::sin(a);
-      m.add(path[k] + nn * radii[k], nn, col * (0.92f + 0.08f * std::cos(a * 3)), fl);
-    }
-  }
-  for (size_t k = 0; k + 1 < n; k++)
-    for (int i = 0; i < segs; i++) {
-      uint32_t a = start + (uint32_t)(k * (segs + 1) + i);
-      uint32_t b = a + 1, c = a + segs + 1, d = c + 1;
-      m.tri(a, c, b);
-      m.tri(b, c, d);
-    }
-  if (capTop) {
-    vec3 top = path[n - 1];
-    uint32_t ci = m.add(top, vec3(0, 1, 0), col1, flexAt(top.y, flexH, flexScale));
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.tri(ring + i, ci, ring + i + 1);
-  }
-}
-
 // Displaced flat-shaded blob (foliage clump / rock). Extensions over meshes.cpp:
 // col2/mix2: per-face random mix with a second color; cullY: faces whose centroid is below are dropped.
 void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, float colVar,
@@ -147,53 +100,6 @@ void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, fl
   }
 }
 
-// Arching frond with leaflets (same as meshes.cpp)
-void frond(MeshData& m, Rng& r, vec3 base, float yaw, float len, float rise, float droop, float width,
-           int segs, vec3 col, float flexBase, float flexTip, float stiffLeaf = 0.0f) {
-  vec3 fwd(std::cos(yaw), 0, std::sin(yaw));
-  vec3 side(-fwd.z, 0, fwd.x);
-  std::vector<vec3> sp(segs + 1);
-  for (int k = 0; k <= segs; k++) {
-    float t = (float)k / segs;
-    sp[k] = base + fwd * (t * len) + vec3(0, (rise * t - droop * t * t) * len, 0);
-  }
-  for (int k = 0; k < segs; k++) {
-    float t0 = (float)k / segs, t1 = (float)(k + 1) / segs;
-    float tm = (t0 + t1) * 0.5f;
-    float w = width * std::sin(PI * (0.15f + 0.85f * tm)) * (1.0f - 0.3f * tm);
-    vec3 a = sp[k], b = sp[k + 1];
-    vec3 mid = (a + b) * 0.5f;
-    vec3 tang = normalize(b - a);
-    float f0 = lerpf(flexBase, flexTip, t0), f1 = lerpf(flexBase, flexTip, t1);
-    float fm = (f0 + f1) * 0.5f;
-    vec3 c = jitterColor(r, col, 0.12f) * (0.8f + 0.2f * (1 - tm));
-    for (int sd = -1; sd <= 1; sd += 2) {
-      vec3 tip = mid + side * (w * sd) + tang * (w * 0.6f) + vec3(0, -w * (0.25f - stiffLeaf), 0);
-      vec3 a2 = lerp(a, b, 0.15f);
-      if (sd > 0) m.softTri(a2, b, tip, c, f0, f1, fm + 0.05f);
-      else m.softTri(b, a2, tip, c, f1, f0, fm + 0.05f);
-    }
-  }
-}
-
-// Flat triangle whose normal faces away from `inside`.
-void flatTriOut(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc, vec3 inside) {
-  vec3 n = cross(b - a, c - a);
-  if (dot(n, (a + b + c) / 3.0f - inside) < 0) m.flatTri(a, c, b, col, fa, fc, fb);
-  else m.flatTri(a, b, c, col, fa, fb, fc);
-}
-
-// Soft (upward-biased normal) quad a-b-c-d with per-corner colors and flex.
-void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec3 cc, vec3 cd,
-              float fa, float fb, float fc, float fd, float up = 0.8f) {
-  vec3 n = normalize(cross(c - a, d - b));
-  if (n.y < 0) n = -n;
-  n = normalize(n + vec3(0, up, 0));
-  uint32_t ia = m.add(a, n, ca, fa), ib = m.add(b, n, cb, fb), ic = m.add(c, n, cc, fc), id = m.add(d, n, cd, fd);
-  m.tri(ia, ib, ic);
-  m.tri(ia, ic, id);
-}
-
 // Grass-like blade. ntris: 3 = quad + tip, 2 = kite, 1 = single triangle.
 void blade(MeshData& m, vec3 base, float h, float w, float yaw, float bend, vec3 cb, vec3 cm, vec3 ct,
            int ntris, float flexBase = 0.0f) {
@@ -219,16 +125,6 @@ void blade(MeshData& m, vec3 base, float h, float w, float yaw, float bend, vec3
     uint32_t i4 = m.add(tip, n, lerp(cm, ct, 0.5f), 1.0f);
     m.tri(i0, i1, i4);
   }
-}
-
-// Tiny tetrahedron (berries, seeds)
-void tetra(MeshData& m, vec3 c, float s, vec3 col, float fl) {
-  vec3 p[4] = {c + vec3(0, s, 0), c + vec3(s * 0.94f, -s * 0.33f, 0), c + vec3(-s * 0.47f, -s * 0.33f, s * 0.82f),
-               c + vec3(-s * 0.47f, -s * 0.33f, -s * 0.82f)};
-  flatTriOut(m, p[0], p[1], p[2], col, fl, fl, fl, c);
-  flatTriOut(m, p[0], p[2], p[3], col, fl, fl, fl, c);
-  flatTriOut(m, p[0], p[3], p[1], col, fl, fl, fl, c);
-  flatTriOut(m, p[1], p[2], p[3], col * 0.8f, fl, fl, fl, c);
 }
 
 }  // namespace

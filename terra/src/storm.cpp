@@ -76,8 +76,17 @@ void StormMap::update(const WorldGen& g, double px, double pz, bool wait) {
     cz = jz;
     any = false;
     top = 0;
-    for (size_t k = 0; k < data.size(); k += 2)
-      if (data[k] > 0) { any = true; top = std::max(top, data[k + 1]); }
+    bi0 = bj0 = N;
+    bi1 = bj1 = -1;
+    for (int j = 0; j < N; j++)
+      for (int i = 0; i < N; i++) {
+        size_t k = ((size_t)j * N + i) * 2;
+        if (data[k] <= 0) continue;
+        any = true;
+        top = std::max(top, data[k + 1]);
+        bi0 = std::min(bi0, i); bi1 = std::max(bi1, i);
+        bj0 = std::min(bj0, j); bj1 = std::max(bj1, j);
+      }
     if (!tex) {
       glGenTextures(1, &tex);
       glBindTexture(GL_TEXTURE_2D, tex);
@@ -114,6 +123,14 @@ float StormMap::at(double x, double z, float y) const {
   };
   float w = bil(0), top = bil(1) - STORM_EDGE_DROP * (1.0f - w);
   return w * smoothstepf(top, top - STORM_FADE, y);
+}
+
+void StormMap::box(double ox, double oz, float out[4]) const {
+  double x0 = cx - N * 0.5 * CELL - ox, z0 = cz - N * 0.5 * CELL - oz;
+  out[0] = (float)(x0 + (bi0 - 1) * CELL);
+  out[1] = (float)(z0 + (bj0 - 1) * CELL);
+  out[2] = (float)(x0 + (bi1 + 2) * CELL);
+  out[3] = (float)(z0 + (bj1 + 2) * CELL);
 }
 
 void StormMap::info(double ox, double oz, float out[4]) const {

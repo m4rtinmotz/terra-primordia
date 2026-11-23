@@ -1,4 +1,5 @@
 #include "fauna.h"
+#include "creature_builder.h"
 #include "meshes.h"
 #include "chunks.h"
 #include "creatures_extra.h"
@@ -11,66 +12,7 @@
 // ------------------------------------------------------------------ creature meshes
 namespace {
 
-struct CBuilder {
-  CMesh& m;
-  Rng& r;
-  void vert(vec3 p, vec3 n, vec3 c, vec3 pivot, int part) {
-    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, pivot.x, pivot.y, pivot.z, (float)part});
-  }
-  void flat(vec3 a, vec3 b, vec3 c, vec3 col, vec3 pivot, int part) {
-    vec3 n = normalize(cross(b - a, c - a));
-    uint32_t s = (uint32_t)m.v.size();
-    vert(a, n, col, pivot, part); vert(b, n, col, pivot, part); vert(c, n, col, pivot, part);
-    m.idx.push_back(s); m.idx.push_back(s + 1); m.idx.push_back(s + 2);
-  }
-  // Ellipsoid, flat-shaded; color: top/bottom blend by normal, optional stripes along z
-  void ellipsoid(vec3 c, vec3 rad, vec3 top, vec3 bottom, int part, vec3 pivot, int sub = 1,
-                 float stripes = 0, vec3 stripeCol = vec3(0)) {
-    IcoSphere ico(sub);
-    for (size_t i = 0; i < ico.faces.size(); i += 3) {
-      vec3 p[3];
-      for (int k = 0; k < 3; k++) {
-        vec3 d = ico.verts[ico.faces[i + k]];
-        p[k] = c + vec3(d.x * rad.x, d.y * rad.y, d.z * rad.z);
-      }
-      vec3 n = normalize(cross(p[1] - p[0], p[2] - p[0]));
-      vec3 col = lerp(bottom, top, smoothstepf(-0.4f, 0.4f, n.y));
-      vec3 ctr = (p[0] + p[1] + p[2]) / 3.0f;
-      if (stripes > 0 && n.y > 0.0f && std::sin(ctr.z * stripes) > 0.4f) col = lerp(col, stripeCol, 0.7f);
-      col = col * (0.95f + r.range(-0.05f, 0.05f));
-      flat(p[0], p[1], p[2], col, pivot, part);
-    }
-  }
-  // Tapered limb along a polyline
-  void limb(const std::vector<vec3>& path, const std::vector<float>& rad, vec3 col, int part, vec3 pivot, int segs = 5) {
-    size_t n = path.size();
-    uint32_t start = (uint32_t)m.v.size();
-    for (size_t k = 0; k < n; k++) {
-      vec3 dir = normalize(k + 1 < n ? path[k + 1] - path[k] : path[k] - path[k - 1]);
-      vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-      vec3 s = normalize(cross(dir, ref)), t = cross(s, dir);
-      for (int i = 0; i <= segs; i++) {
-        float a = (float)i / segs * 2 * PI;
-        vec3 nn = s * std::cos(a) + t * std::sin(a);
-        vert(path[k] + nn * rad[k], nn, col, pivot, part);
-      }
-    }
-    for (size_t k = 0; k + 1 < n; k++)
-      for (int i = 0; i < segs; i++) {
-        uint32_t a = start + (uint32_t)(k * (segs + 1) + i), b = a + 1, c = a + segs + 1, d = c + 1;
-        m.idx.insert(m.idx.end(), {a, c, b, b, c, d});
-      }
-    // close tip
-    vec3 tip = path[n - 1];
-    uint32_t ti = (uint32_t)m.v.size();
-    vert(tip + normalize(path[n - 1] - path[n - 2]) * rad[n - 1], normalize(path[n - 1] - path[n - 2]), col, pivot, part);
-    uint32_t ring = start + (uint32_t)((n - 1) * (segs + 1));
-    for (int i = 0; i < segs; i++) m.idx.insert(m.idx.end(), {ring + i, ti, ring + i + 1});
-  }
-  void eye(vec3 c, float rr, vec3 pivot, int part) {
-    ellipsoid(c, vec3(rr), vec3(0.05f), vec3(0.02f), part, pivot, 0);
-  }
-};
+using CBuilder = CreatureBuilder;
 
 void buildCompy(CBuilder& b) {
   vec3 top(0.36f, 0.42f, 0.18f), belly(0.72f, 0.66f, 0.45f), stripe(0.20f, 0.22f, 0.10f);

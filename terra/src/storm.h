@@ -23,10 +23,13 @@ struct StormMap {
   float at(double x, double z, float y) const;
   // Shader info: render-local corner of texel (0,0), texel size, texel count (0 = no storm anywhere near).
   void info(double ox, double oz, float out[4]) const;
+  // Render-local box (x0, z0, x1, z1) around every stormy texel: rays that miss it skip the integration.
+  void box(double ox, double oz, float out[4]) const;
   float top = 0;                         // highest storm top in the map (world y)
 
  private:
   std::vector<float> data;               // RG: strength, storm top (world y)
   std::future<std::vector<float>> job;
   double jx = 0, jz = 0;
+  int bi0 = 0, bj0 = 0, bi1 = -1, bj1 = -1;  // texel range of the stormy cells
 };

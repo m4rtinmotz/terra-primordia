@@ -756,25 +756,6 @@ struct WorldRenderer {
 };
 
 // ============================================================== world tools (--map, --worldhash)
-static bool writeBmp(const char* path, int w, int h, const std::vector<uint8_t>& rgb) {
-  FILE* f = fopen(path, "wb");
-  if (!f) return false;
-  int row = (w * 3 + 3) & ~3, size = 54 + row * h;
-  uint8_t hd[54] = {'B', 'M'};
-  auto put32 = [&](int o, uint32_t v) { for (int k = 0; k < 4; k++) hd[o + k] = (uint8_t)(v >> (8 * k)); };
-  put32(2, size); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
-  hd[26] = 1; hd[28] = 24;
-  fwrite(hd, 1, 54, f);
-  std::vector<uint8_t> line(row, 0);
-  for (int y = h - 1; y >= 0; y--) {
-    for (int x = 0; x < w; x++)
-      for (int k = 0; k < 3; k++) line[x * 3 + k] = rgb[(y * w + x) * 3 + (2 - k)];
-    fwrite(line.data(), 1, row, f);
-  }
-  fclose(f);
-  return true;
-}
-
 // Top-down map centred on (cx, cz): ground colour with hill shading, water in blue tones.
 // heights as a hypsometric tint (sea blue, lowland green, uplands tan, high mountains grey-white)
 static vec3 hypsoColor(float h) {
@@ -831,7 +812,7 @@ static void renderMap(const WorldGen& g, double cx, double cz, float size, const
   int water = 0;
   for (float h : hm) { mn = std::min(mn, h); mx = std::max(mx, h); water += h < WATER_LEVEL; }
   logf("map %s: %.0f m wide, height %.1f .. %.1f m, water %.0f%%\n", path, size, mn, mx, 100.0 * water / hm.size());
-  writeBmp(path, N, N, rgb);
+  writeBMP(path, N, N, rgb, true);
 }
 
 // Hash of everything static that the chunks around a point contain (terrain, colours, vegetation, structures).
@@ -1650,6 +1631,8 @@ int main(int argc, char** argv) {
                           storm.at(originX + eye.x, originZ + eye.z, eye.y), hours, (float)simTime);
     float stormInfo[4];
     storm.info(originX, originZ, stormInfo);
+    float stormBox[4];
+    storm.box(originX, originZ, stormBox);
     if (underwater) stormInfo[3] = 0;
     if (underwater) {  // murky water: short teal fog, no sky glow
       float bright = clampf(at.lightCol.y * 0.6f + at.skyAmb.y * 2.0f, 0.05f, 1.0f);
@@ -1714,6 +1697,8 @@ int main(int argc, char** argv) {
       if (dd > S.viewDistance + 64.0f) continue;  // eviction ring: loaded but not shown
       vis.push_back({&c, off, dd});
     }
+    // nearest first: what is drawn first hides what lies behind it from the costly shading (early depth test)
+    std::sort(vis.begin(), vis.end(), [](const VisChunk& a, const VisChunk& b) { return a.dist < b.dist; });
     float maskInfo[3];
     wr.updateMask(vis, originX, originZ, absX, absZ, S.viewDistance, maskInfo);
 
@@ -1759,6 +1744,7 @@ int main(int argc, char** argv) {
       p.v3("uStormCol", amb.stormCol);
       p.f1("uStormSigma", amb.sigma);
       p.f1("uStormTop", storm.top);
+      p.v4("uStormBox", stormBox);
     };
 
     for (int t = 0; t < CR_COUNT; t++) creGpu[t].upload(fauna.inst[t]);
@@ -2040,8 +2026,11 @@ int main(int argc, char** argv) {
     if (testMode && S.horizonDistance > 0 && frame < std::max(opt.frames, 1) + 600)
       for (auto& tiles : cm.farTiles)
         for (auto& kv : tiles) farReady = farReady && kv.second.state == 2;
+    static double benchT0 = 0;
+    if (testMode && frame == 30) { glFinish(); benchT0 = glfwGetTime(); }
     if (testMode && frame >= std::max(opt.frames, 20 + (int)(std::fmod(opt.walk, 100.0f) * 30.0f)) && farReady) {
       glFinish();
+      if (frame > 30) logf("frame time: %.2f ms (frames 30..%d)\n", (glfwGetTime() - benchT0) * 1000.0 / (frame - 30), frame);
       bool ok = saveScreenshot(opt.screenshot, fbw, fbh);
       logf("particles drawn: fireflies %d pollen %d snow %d bubbles %d leaves %d (%zu crowns) dust %d midges %d spray %d drift %d\n",
            particles.drawn[PR_FIREFLY], particles.drawn[PR_POLLEN], particles.drawn[PR_SNOW], particles.drawn[PR_BUBBLE],

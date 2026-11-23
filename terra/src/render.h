@@ -115,6 +115,8 @@ struct Particles {
   void update(float dt, vec3 cam, const ParticleEnv& e, G groundAt, W waterAt);
 };
 
+// 24-bit BMP from RGB rows (topDown: first row is the top of the image, else the bottom as GL reads it)
+bool writeBMP(const char* path, int w, int h, const std::vector<uint8_t>& rgb, bool topDown);
 bool saveScreenshot(const char* path, int w, int h);
 
 // ------------------------------------------------------------------ template implementation

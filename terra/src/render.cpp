@@ -391,7 +391,7 @@ vec3 Particles::leafColor(int pal, float v) {
 }
 
 // ------------------------------------------------------------------ screenshots
-static bool writeBMP(const char* path, int w, int h, const std::vector<uint8_t>& rgb) {
+bool writeBMP(const char* path, int w, int h, const std::vector<uint8_t>& rgb, bool topDown) {
   FILE* f = fopen(path, "wb");
   if (!f) return false;
   int rowSize = (w * 3 + 3) & ~3;
@@ -404,7 +404,7 @@ static bool writeBMP(const char* path, int w, int h, const std::vector<uint8_t>&
   std::vector<uint8_t> row(rowSize, 0);
   for (int y = 0; y < h; y++) {
     for (int x = 0; x < w; x++) {
-      const uint8_t* p = &rgb[((size_t)y * w + x) * 3];
+      const uint8_t* p = &rgb[((size_t)(topDown ? h - 1 - y : y) * w + x) * 3];  // BMP rows go bottom-up
       row[x * 3 + 0] = p[2]; row[x * 3 + 1] = p[1]; row[x * 3 + 2] = p[0];
     }
     fwrite(row.data(), 1, rowSize, f);
@@ -419,5 +419,5 @@ bool saveScreenshot(const char* path, int w, int h) {
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadBuffer(GL_BACK);
   glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-  return writeBMP(path, w, h, px);
+  return writeBMP(path, w, h, px, false);
 }

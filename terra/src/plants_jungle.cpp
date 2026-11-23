@@ -7,52 +7,9 @@
 #include <cmath>
 #include <vector>
 
+using namespace plantutil;
+
 namespace {
-
-inline int lodPick(int detail, int l0, int l1, int l2) { return detail <= 0 ? l0 : (detail == 1 ? l1 : l2); }
-
-vec3 jitterColor(Rng& r, vec3 c, float amt) {
-  float k = 1.0f + r.range(-amt, amt);
-  return vec3(clampf(c.x * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1),
-              clampf(c.y * k, 0, 1),
-              clampf(c.z * k * (1 + r.range(-amt, amt) * 0.4f), 0, 1));
-}
-
-inline float flexAt(float y, float H, float s) {
-  float f = clampf(y / H, 0.f, 1.f);
-  return f * f * s;
-}
-
-inline vec3 dirYaw(float a) { return vec3(std::cos(a), 0, std::sin(a)); }
-
-// Tapered tube along a polyline, smooth normals (same as plants_biome.cpp).
-void tube(MeshData& m, const std::vector<vec3>& path, const std::vector<float>& radii, int segs,
-          vec3 col0, vec3 col1, float flexH, float flexScale) {
-  size_t n = path.size();
-  uint32_t start = (uint32_t)m.v.size();
-  for (size_t k = 0; k < n; k++) {
-    vec3 dir = (k + 1 < n) ? path[k + 1] - path[k] : path[k] - path[k - 1];
-    dir = normalize(dir);
-    vec3 ref = std::fabs(dir.y) < 0.9f ? vec3(0, 1, 0) : vec3(1, 0, 0);
-    vec3 s = normalize(cross(dir, ref));
-    vec3 t = cross(s, dir);
-    float tt = (float)k / (float)(n - 1);
-    vec3 col = lerp(col0, col1, tt);
-    float fl = flexAt(path[k].y, flexH, flexScale);
-    for (int i = 0; i <= segs; i++) {
-      float a = (float)i / segs * 2 * PI;
-      vec3 nn = s * std::cos(a) + t * std::sin(a);
-      m.add(path[k] + nn * radii[k], nn, col * (0.92f + 0.08f * std::cos(a * 3)), fl);
-    }
-  }
-  for (size_t k = 0; k + 1 < n; k++)
-    for (int i = 0; i < segs; i++) {
-      uint32_t a = start + (uint32_t)(k * (segs + 1) + i);
-      uint32_t b = a + 1, c = a + segs + 1, d = c + 1;
-      m.tri(a, c, b);
-      m.tri(b, c, d);
-    }
-}
 
 // Displaced flat- or soft-shaded icosphere blob (foliage clump), darker underneath.
 // cullY: faces whose centroid is below are dropped (flat-bottomed crowns are cheaper).
@@ -77,24 +34,6 @@ void blob(MeshData& m, Rng& r, vec3 center, vec3 radii, int subdiv, vec3 col, ve
     m.tri(m.add(a, sn, fc, flexAt(a.y, flexH, flexScale)), m.add(b, sn, fc, flexAt(b.y, flexH, flexScale)),
           m.add(c, sn, fc, flexAt(c.y, flexH, flexScale)));
   }
-}
-
-// Flat triangle whose normal faces away from `inside`.
-void flatTriOut(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 col, float fa, float fb, float fc, vec3 inside) {
-  vec3 n = cross(b - a, c - a);
-  if (dot(n, (a + b + c) / 3.0f - inside) < 0) m.flatTri(a, c, b, col, fa, fc, fb);
-  else m.flatTri(a, b, c, col, fa, fb, fc);
-}
-
-// Soft (upward-biased normal) quad a-b-c-d with per-corner colors and flex.
-void softQuad(MeshData& m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 ca, vec3 cb, vec3 cc, vec3 cd,
-              float fa, float fb, float fc, float fd, float up = 0.8f) {
-  vec3 n = normalize(cross(c - a, d - b));
-  if (n.y < 0) n = -n;
-  n = normalize(n + vec3(0, up, 0));
-  uint32_t ia = m.add(a, n, ca, fa), ib = m.add(b, n, cb, fb), ic = m.add(c, n, cc, fc), id = m.add(d, n, cd, fd);
-  m.tri(ia, ib, ic);
-  m.tri(ia, ic, id);
 }
 
 // Hanging liana: a thin rope from s dropping by `drop`, slightly swinging out; sways most at the bottom.

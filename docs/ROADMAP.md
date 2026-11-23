@@ -171,7 +171,18 @@ more sites (huts, houses, manors), colliders spanning the whole height of the wo
     walls; standing on the arch, the manor lookout, rocks and logs.
   - Stone arch: buttresses and the side fin no longer cut into the flared legs, fallen blocks kept clear of them.
   - `--worldhash` 133c6b93b4c1cee1.
-- Next: playtest `wip-v4.4`, then release it as v4.4.0 (hygiene pass, version bump, merge, packages).
+- **Optimisation and review pass (2026-11-23)**, world unchanged (`--worldhash` 133c6b93b4c1cee1):
+  - Measured (1080p, WSL d3d12): ~13-15 ms/frame, GPU bound; CPU per frame negligible; chunk generation
+    ~10 ms/chunk on 6 workers (not a bottleneck; half of it is Noise::noise).
+  - Storm: each view ray is clipped to the box around the stormy cells (no cost when the storm is not in view,
+    was 1.3-2.7 ms); terrain/water shaders skip fully faded noise octaves, sand ripples and the shadow lookups of
+    snow glints and ice glints where they cannot show; chunks drawn nearest first (early depth test).
+  - Code: shared plant helpers merged into `plants_util.h` (4-5 copies of tube, jitterColor, flexAt, softQuad,
+    frond... removed; meshes bit-identical), one creature builder (`creature_builder.h`) for fauna.cpp,
+    creatures_land.cpp and creatures_extra.cpp, one BMP writer; `-Wall -Wextra` clean on both builds.
+- Next: finish the review where it stopped: sprite sheets of all plants/props/sites (the animals were checked:
+  fine), blob variants in the plant files (4 slightly different copies, kept because merging changes the
+  foliage), the sea creature builder (SBuilder); then playtest and release v4.4.0.
 - The long-term idea list was cleared on request (2026-11-23): the user says what to build next.
 - To watch in the next playtest: the storm wall seen from outside and from the air (too uniform? too bright at
   night?), the sight inside it; the new biome hazes; walking into houses and up the manor tower; the gentler climb

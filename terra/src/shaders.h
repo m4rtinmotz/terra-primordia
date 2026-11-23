@@ -41,6 +41,7 @@ uniform vec4 uStormInfo;       // xy: render-local corner of texel (0,0), z: tex
 uniform vec3 uStormCol;        // colour of the driven snow
 uniform float uStormSigma;     // extinction inside the storm (1/m), breathing with the gusts
 uniform float uStormTop;       // highest top of the storm in the map (world y): nothing above
+uniform vec4 uStormBox;        // render-local x0, z0, x1, z1 around the stormy cells: nothing outside
 
 bool chunkDrawn(vec2 p) {
   ivec2 t = ivec2(floor((p - uMaskInfo.xy) / 128.0));
@@ -85,6 +86,9 @@ float vnoiseP(vec2 p, float period) {
 float pn(vec2 p, float n) { return vnoiseP(p * (n / 4096.0), n); }
 // octave weight that fades a feature of size 'cell' metres once a pixel covers a good part of it
 float lodK(float cell, float fw) { return 1.0 - smoothstep(0.2 * cell, 0.7 * cell, fw); }
+// a faded octave: pn blended to its mean 0.5 with weight k, not evaluated at all once fully faded
+float pnFade(vec2 p, float n, float k) { return k > 0.001 ? mix(0.5, pn(p, n), k) : 0.5; }
+float vnoisePFade(vec2 p, float period, float k) { return k > 0.001 ? mix(0.5, vnoiseP(p, period), k) : 0.5; }
 float fbm2(vec2 p) {
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
@@ -133,6 +137,12 @@ float stormAmount(vec3 wp) {
   float t0 = 0.0, t1 = min(len, 2500.0);
   if (d.y > 1e-4) t1 = min(t1, max(uStormTop - uCamPos.y, 0.0) / d.y);
   else if (uCamPos.y > uStormTop) t0 = d.y < -1e-4 ? (uCamPos.y - uStormTop) / -d.y : t1;
+  // and only the stretch inside the box around the storm (most rays miss it: no integration at all)
+  vec2 dd = vec2(abs(d.x) < 1e-6 ? 1e-6 : d.x, abs(d.z) < 1e-6 ? 1e-6 : d.z);
+  vec2 ta = (uStormBox.xy - uCamPos.xz) / dd, tb = (uStormBox.zw - uCamPos.xz) / dd;
+  vec2 tn = min(ta, tb), tf = max(ta, tb);
+  t0 = max(t0, max(tn.x, tn.y));
+  t1 = min(t1, min(tf.x, tf.y));
   if (t1 <= t0) return 0.0;
   float L = t1 - t0;
   float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -281,10 +291,11 @@ void main() {
   vec2 p4 = mod(np, 4096.0);
   float fw = max(length(fwidth(vWPos.xz)), 0.002);
   vec2 wq = p4 + (vec2(pn(p4, 200.0), pn(p4 + vec2(37.1, 11.7), 200.0)) - 0.5) * 9.0;  // ~20 m warp
-  wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * lodK(4.5, fw);
+  float kw = lodK(4.5, fw);
+  if (kw > 0.001) wq += (vec2(pn(wq + vec2(5.3, 71.9), 900.0), pn(wq + vec2(63.2, 4.4), 900.0)) - 0.5) * 2.2 * kw;
   float big = pn(wq, 300.0);                                                    // ~14 m mottling
-  float mid = mix(0.5, pn(wq + vec2(17.3, 3.1), 1500.0), lodK(2.7, fw));        // ~2.7 m tufts and patches
-  float fine = mix(0.5, pn(wq * 1.37 + vec2(3.7, 9.1), 5000.0), lodK(0.8, fw)); // ~0.8 m grain
+  float mid = pnFade(wq + vec2(17.3, 3.1), 1500.0, lodK(2.7, fw));        // ~2.7 m tufts and patches
+  float fine = pnFade(wq * 1.37 + vec2(3.7, 9.1), 5000.0, lodK(0.8, fw)); // ~0.8 m grain
   float grain = 0.86 + 0.20 * big + 0.16 * (mid - 0.5) + 0.10 * (fine - 0.5);
   grain = mix(grain, 0.95 + 0.05 * big + 0.04 * (fine - 0.5), snow);
   vec3 alb = vCol * grain;
@@ -296,12 +307,14 @@ void main() {
   alb *= 1.0 + veg * ((big - 0.5) * 0.22 + (mid - 0.5) * 0.12);  // patchy density of the sward
   // sand: wind ripples (~0.5 m, bent by the warp) with a light crest / shaded trough, fading with distance
   if (sand > 0.05) {
-    vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
-    float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
-    float rip = 0.5 + 0.5 * sin(ph);
-    rip = rip * rip;
     float rk = sand * soft * lodK(0.9, fw) * (0.55 + 0.45 * smoothstep(0.3, 0.7, big));
-    alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    if (rk > 0.001) {
+      vec2 rq = wq + (vec2(pn(wq + vec2(3.0, 9.0), 1800.0), pn(wq + vec2(8.0, 2.0), 1800.0)) - 0.5) * 0.8;
+      float ph = dot(rq, vec2(0.83, 0.56)) * 12.0 + pn(rq, 700.0) * 5.0;
+      float rip = 0.5 + 0.5 * sin(ph);
+      rip = rip * rip;
+      alb *= 1.0 + (rip - 0.35) * 0.16 * rk;
+    }
     alb = mix(alb, alb * vec3(1.05, 1.0, 0.92), sand * (big - 0.5) * 0.5);
   }
   // bare rock: blotches, facets and grit. The lookups are sheared by the height (two different
@@ -309,8 +322,8 @@ void main() {
   if (rock > 0.01) {
     float y = vWPos.y;
     float blotch = vnoiseP(np * 0.25 + vec2(y * 0.21, -y * 0.17), 16384.0);
-    float facet = mix(0.5, vnoiseP(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0), lodK(1.5, fw));
-    float grit = mix(0.5, vnoiseP(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0), lodK(3.0, fw));
+    float facet = vnoisePFade(np * 1.0 + vec2(-y * 0.83, y * 0.61), 65536.0, lodK(1.5, fw));
+    float grit = vnoisePFade(np * 0.5 + vec2(y * 0.37, y * 0.44), 32768.0, lodK(3.0, fw));
     alb *= mix(1.0, (0.86 + 0.28 * blotch) * (0.84 + 0.22 * facet + 0.1 * grit), rock * (1.0 - snow));
   }
   // grassy speckles on flat, soft ground
@@ -354,13 +367,14 @@ void main() {
     vec3 r = reflect(-v, vec3(0.0, 1.0, 0.0));
     vec3 sky = mix(fogColorDir(r), uZenith, pow(clamp(r.y, 0.0, 1.0), 0.6));
     c = mix(c, sky * 0.8, fres * 0.35 * ice);
-    c += uLightCol * pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
+    float spec = pow(max(dot(r, uLightDir), 0.0), 220.0) * 2.5 * ice;
+    if (spec > 0.001) c += uLightCol * spec * shadowFactor(vWPos, vec3(0.0, 1.0, 0.0));
   }
-  // snow sparkle: tiny glints facing the light
-  if (snow > 0.3) {
-    float gl = step(0.985, vnoiseP(np * 9.0, 589824.0)) * lodK(0.6, fw);
+  // snow sparkle: tiny glints facing the light (the shadow is only looked up under a glint)
+  float kGlint = lodK(0.6, fw);
+  if (snow > 0.3 && kGlint > 0.001 && vnoiseP(np * 9.0, 589824.0) > 0.985) {
     vec3 v = normalize(uCamPos - vWPos);
-    c += uLightCol * gl * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
+    c += uLightCol * kGlint * snow * 0.6 * max(dot(reflect(-uLightDir, n), v), 0.0) * shadowFactor(vWPos, n);
   }
   c = applyFog(c, vWPos);
   oColor = vec4(finalColor(c), 1.0);
@@ -532,8 +546,8 @@ vec3 marshFilm(vec2 p, float t, float fw) {
   q += w2 * 4.5 * lod(7.3, fw);
   // cover: patches of 10 m, broken edges of 3 m and 1.2 m; faded octaves fall back to their mean
   float o1 = pn(q, 400.0);
-  float o2 = mix(0.5, pn(q + vec2(31.1, 8.3), 1340.0), lod(3.0, fw));
-  float o3 = mix(0.5, pn(q + vec2(7.7, 53.9), 3420.0), lod(1.2, fw));
+  float o2 = pnFade(q + vec2(31.1, 8.3), 1340.0, lod(3.0, fw));
+  float o3 = pnFade(q + vec2(7.7, 53.9), 3420.0, lod(1.2, fw));
   float s = o1 * 0.58 + o2 * 0.28 + o3 * 0.14;
   float region = pn(p + vec2(211.0, 97.0), 48.0);           // some pools are clean, others choked
   float thr = mix(0.62, 0.44, smoothstep(0.25, 0.75, region));
@@ -558,8 +572,8 @@ float wavesH(vec2 p, float t, float fw) {
   h += sin(dot(p, vec2(0.360486, 0.219359)) + t * 1.3) * 0.05;
   h += sin(dot(p, vec2(-0.210155, 0.469398)) + t * 1.7) * 0.04;
   h += sin(dot(p, vec2(0.829880, -0.610528)) + t * 2.6) * 0.02;
-  h += (vnoiseP(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0) - 0.5) * 0.06 * lodK(2.4, fw);
-  h += (vnoiseP(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0) - 0.5) * 0.03 * lodK(1.0, fw);
+  h += (vnoisePFade(p * 1.25 + vec2(t * 0.4, t * 0.25), 5120.0, lodK(2.4, fw)) - 0.5) * 0.06;
+  h += (vnoisePFade(p * 3.0 - vec2(t * 0.3, -t * 0.5), 12288.0, lodK(1.0, fw)) - 0.5) * 0.03;
   return h;
 }
 void main() {
@@ -602,7 +616,7 @@ void main() {
   // shore foam: soft lines along the depth contours that roll in towards the beach, broken up by a warped
   // mask and fading with distance; a thin lacy fringe right at the waterline
   vec2 fq = p + (vec2(pn(p + vec2(13.1, 7.7), 600.0), pn(p + vec2(71.3, 29.9), 600.0)) - 0.5) * 3.0;
-  float lace = pn(fq, 1400.0) * 0.6 + mix(0.5, pn(fq * 1.3 + vec2(5.0, 1.0), 3800.0), lodK(1.0, fwW)) * 0.4;
+  float lace = pn(fq, 1400.0) * 0.6 + pnFade(fq * 1.3 + vec2(5.0, 1.0), 3800.0, lodK(1.0, fwW)) * 0.4;
   float roll = 0.5 + 0.5 * sin(depth * 16.0 - t * 1.4 + pn(p, 90.0) * 6.0);
   float band = 1.0 - smoothstep(0.05, 0.55, depth);
   float fringe = 1.0 - smoothstep(0.0, 0.09, depth);
