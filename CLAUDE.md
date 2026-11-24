@@ -39,9 +39,10 @@ cmake --build build-linux -j8   # incremental build (same with build-win)
 Packages (CMake >= 3.25): `build-essential cmake git pkg-config mingw-w64 libx11-dev libxrandr-dev libxinerama-dev
 libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols`, plus `xvfb imagemagick
 libgl1-mesa-dri libglx-mesa0` for headless checks (after an environment reset: `sudo apt-get install -y` all).
-Git identity is repo-local (as in `git log`); set it again after a reset. GLFW's Linux configure needs
-`pkg-config`; if `deps/glfw-*` is stale, delete it and rerun glfw.sh. The presets set `GLFW_ROOT` (static GLFW);
-without it CMake would link the system `libglfw.so`. VS Code gets IntelliSense from CMake Tools (these presets).
+Git identity is the global one (`git config --global user.name` / `user.email`); set it again after a reset.
+GLFW's Linux configure needs `pkg-config`; if `deps/glfw-*` is stale, delete it and rerun glfw.sh. The presets set
+`GLFW_ROOT` (static GLFW); without it CMake would link the system `libglfw.so`. VS Code gets IntelliSense from
+CMake Tools (these presets).
 
 ## Headless renders and checks
 - **Never render on `DISPLAY=:0`** (WSLg opens a window on the user's desktop): use Xvfb `:99`
