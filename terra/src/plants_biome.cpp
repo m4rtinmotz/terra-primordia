@@ -202,7 +202,8 @@ void buildPalm(MeshData& m, Rng& r, int detail) {
   vec3 leaf(0.28f, 0.41f, 0.16f);
   auto axis = [&](float t) { return bd * (bend * t * t) + vec3(0, -0.3f + (H + 0.3f) * t, 0); };
 
-  // trunk: rings offset by half a segment -> diamond lattice of leaf-base scars
+  // trunk: rings offset by half a segment -> diamond lattice of leaf-base scars (solid)
+  m.solidOn = true;
   int segs = lodPick(detail, 7, 5, 4);
   int rings = lodPick(detail, 16, 6, 2);
   std::vector<std::vector<vec3>> ring(rings + 1);
@@ -232,6 +233,7 @@ void buildPalm(MeshData& m, Rng& r, int detail) {
       }
     }
   }
+  m.solidOn = false;
   vec3 top = axis(1.0f);
   // crown bulb
   blob(m, r, top + vec3(0, 0.1f, 0), vec3(0.32f, 0.3f, 0.32f), 0, bark * 0.9f, 0.08f, 0.1f, H, 0.3f, false);

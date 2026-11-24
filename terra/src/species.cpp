@@ -9,12 +9,12 @@ std::vector<SpeciesDef> buildDefs() {
     float sway = (s == SP_FERN || s == SP_FLOWER_A || s == SP_FLOWER_B || s == SP_FLOWER_C || s == SP_HORSETAIL) ? 0.18f
                  : (s == SP_ROCK_A || s == SP_ROCK_B || s == SP_LOG) ? 0.0f : 0.45f;
     float sss = (s >= SP_ROCK_A && s <= SP_LOG) ? 0.0f : 0.45f;
-    d[s] = {si.name, si.drawDist, si.lodDist, si.castShadow, si.collideRadius, si.boundRadius, si.boundHeight, sway, sss,
+    d[s] = {si.name, si.drawDist, si.lodDist, si.castShadow, si.trunkRadius, si.boundRadius, si.boundHeight, sway, sss,
             si.drawDist < 400.0f};
   }
   for (int p = 0; p < PL_COUNT; p++) {
     const PlantSpecInfo& pi = PLANT_SPECS[p];
-    d[SP_COUNT + p] = {pi.name, pi.drawDist, pi.lodDist, pi.castShadow, pi.collideRadius, pi.boundRadius, pi.boundHeight,
+    d[SP_COUNT + p] = {pi.name, pi.drawDist, pi.lodDist, pi.castShadow, pi.trunkRadius, pi.boundRadius, pi.boundHeight,
                        pi.sway, pi.sss, pi.drawDist < 400.0f};
   }
   return d;

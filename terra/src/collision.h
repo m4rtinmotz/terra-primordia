@@ -2,8 +2,8 @@
 // Collision against real geometry: a triangle soup with a 2D grid (x, z) for fast local queries.
 // The body is an upright cylinder (feet, height, radius): triangles that are not walkable push it out sideways
 // within the slab above a step height; walkable triangles carry it (rays down); anything above stops a jump.
-// Used for the sites (their rigid triangles, foliage excluded) and the rigid props (rocks, logs, mounds...,
-// one mesh per species, placed with a yaw and a uniform scale).
+// Used for the sites (their rigid triangles, foliage excluded) and the vegetation and props (one mesh per species,
+// placed with a yaw and a uniform scale: the wood of trees and shrubs, rocks, logs, mounds...).
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -21,8 +21,9 @@ struct CollisionMesh {
   bool empty() const { return n.empty(); }
 };
 
-// Rigid triangles of a mesh: vertices that sway (flex > 0: leaves, grass, reeds) and tiny ones are left out.
-std::shared_ptr<CollisionMesh> buildCollisionMesh(const MeshData& m, float cell);
+// Solid triangles of a mesh: those tagged solid (wood: trunks, branches, roots) and, with rigidAll, every triangle
+// that does not sway (flex 0: rocks, logs, buildings). Foliage and tiny triangles are left out.
+std::shared_ptr<CollisionMesh> buildCollisionMesh(const MeshData& m, float cell, bool rigidAll);
 
 struct Body {
   vec3 feet;           // in the mesh frame

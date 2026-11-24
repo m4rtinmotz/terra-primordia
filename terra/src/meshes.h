@@ -11,11 +11,19 @@ struct Vtx {
   float flex;  // 0 = rigid (base), 1 = sways fully with wind
 };
 
+// Wood thinner than this (mesh units, before the instance scale) is walked through: twigs, stems, reeds.
+constexpr float SOLID_MIN_R = 0.06f;
+
 struct MeshData {
   std::vector<Vtx> v;
   std::vector<uint32_t> idx;
+  // Per vertex: part of a solid the body collides with (trunks, branches, roots: wood at least SOLID_MIN_R thick).
+  // Triangles whose three vertices are solid go into the collision mesh; foliage never is.
+  std::vector<uint8_t> solid;
+  bool solidOn = false;  // vertices added now are solid (SolidScope; the tube builders set it by thickness)
   uint32_t add(vec3 p, vec3 n, vec3 c, float flex) {
     v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, flex});
+    solid.push_back(solidOn ? 1 : 0);
     return (uint32_t)v.size() - 1;
   }
   void tri(uint32_t a, uint32_t b, uint32_t c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); }
@@ -34,6 +42,14 @@ struct MeshData {
     if (g.y < 0) n = -n;
     tri(add(a, n, col, fa), add(b, n, col, fb), add(c, n, col, fc));
   }
+};
+
+// Marks everything added in its lifetime as solid (custom trunks, roots, rigid parts of a swaying plant).
+struct SolidScope {
+  MeshData& m;
+  bool prev;
+  explicit SolidScope(MeshData& mesh, bool on = true) : m(mesh), prev(mesh.solidOn) { m.solidOn = on; }
+  ~SolidScope() { m.solidOn = prev; }
 };
 
 // Icosphere helper (indexed unit sphere)
@@ -56,7 +72,7 @@ struct SpeciesInfo {
   float drawDist;    // max render distance
   float lodDist;     // distance where LOD1 kicks in
   bool castShadow;
-  float collideRadius;  // trunk radius at scale 1 (0 = none)
+  float trunkRadius;  // trunk / footprint radius at scale 1 (0 = none): placement only (collisions use the mesh)
   float boundRadius;    // approx bounding radius at scale 1
   float boundHeight;
 };

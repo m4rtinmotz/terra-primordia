@@ -4,8 +4,9 @@
 #include <unordered_set>
 #include <mutex>
 
-// Rigid species (no sway, at least half a metre tall: rocks, logs, mounds, hoodoos, ice...) collide with their
-// own mesh; built once per world seed (the meshes depend on it), shared by the workers.
+// Every species collides with its own mesh: the wood of trees and shrubs (trunks, branches, roots at least
+// SOLID_MIN_R thick), and all of a rigid species (no sway, at least half a metre tall: rocks, logs, mounds,
+// hoodoos, ice...). Built once per world seed (the meshes depend on it), shared by the workers.
 const std::vector<std::shared_ptr<CollisionMesh>>& speciesCollision(uint32_t seed) {
   static std::mutex mtx;
   static std::vector<std::shared_ptr<CollisionMesh>> meshes;
@@ -15,8 +16,7 @@ const std::vector<std::shared_ptr<CollisionMesh>>& speciesCollision(uint32_t see
     meshes.assign(NSPECIES, nullptr);
     for (int sp = 0; sp < NSPECIES; sp++) {
       const SpeciesDef& d = speciesDef(sp);
-      if (d.sway > 0.0f || d.boundHeight < 0.5f) continue;
-      auto cm = buildCollisionMesh(buildSpeciesMesh(sp, 0, seed), 1.0f);
+      auto cm = buildCollisionMesh(buildSpeciesMesh(sp, 0, seed), 1.0f, d.sway <= 0.0f && d.boundHeight >= 0.5f);
       if (!cm->empty()) meshes[sp] = std::move(cm);
     }
     builtFor = seed;
@@ -225,7 +225,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
     }
     for (int k = 0; k < 3; k++) { piece.mn[k] = mn[k]; piece.mx[k] = mx[k]; }
     if (!piece.mesh.idx.empty()) {
-      auto col = buildCollisionMesh(piece.mesh, 2.0f);
+      auto col = buildCollisionMesh(piece.mesh, 2.0f, true);
       if (!col->empty()) c.siteCol.push_back(std::move(col));
       c.structs.push_back(std::move(piece));
     }
@@ -366,7 +366,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         bool blocked = false;
         for (const StructureSite& s : c.sites) {
           double dx = ax - s.x, dz = az - s.z;
-          float k = (s.type == ST_POND) ? (def.collideRadius > 0 ? 1.0f : 0.0f) : (s.type == ST_GIANT_TREE ? 0.45f : 0.7f);
+          float k = (s.type == ST_POND) ? (def.trunkRadius > 0 ? 1.0f : 0.0f) : (s.type == ST_GIANT_TREE ? 0.45f : 0.7f);
           if (s.type == ST_POND && s.waterR > 0 && (R.flags & (PF_SHORE | PF_ON_WATER))) k = 0;
           if (dx * dx + dz * dz < (double)(s.radius * k) * (s.radius * k)) { blocked = true; break; }
         }
@@ -377,7 +377,7 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
           sp = SP_FLOWER_A + (int)(patch % 3u);
         }
         float s = r.range(R.scaleMin, R.scaleMax);
-        float y = (R.flags & PF_ON_WATER) ? WATER_LEVEL + 0.02f : h - R.sink * s - (def.collideRadius > 0 ? slope * 1.5f : 0.0f);
+        float y = (R.flags & PF_ON_WATER) ? WATER_LEVEL + 0.02f : h - R.sink * s - (def.trunkRadius > 0 ? slope * 1.5f : 0.0f);
         vec3 tint = (def.sss > 0) ? leafTint(r, 0.13f) : vec3(r.range(0.9f, 1.08f));
         int si = (int)clampf(lx / SUB_SIZE, 0, SUB - 1), sj = (int)clampf(lz / SUB_SIZE, 0, SUB - 1);
         per[sp][sj * SUB + si].push_back({lx, y, lz, s, r.range(0, 2 * PI), tint.x, tint.y, tint.z});
@@ -385,13 +385,10 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
         perRank[sp][sj * SUB + si].push_back(rank);
         // colliders never depend on the density setting (the world must be identical for everyone)
         const float rot = per[sp][sj * SUB + si].back().rot;
-        if (const CollisionMesh* cm = solid[sp].get()) {  // rigid prop: its own mesh
+        if (const CollisionMesh* cm = solid[sp].get()) {  // its own mesh (wood, rock...)
           float reach = cm->reach * s;
           c.props[sj * SUB + si].push_back({lx, y, lz, s, std::cos(rot), std::sin(rot), reach, y + cm->mn.y * s, y + cm->mx.y * s, sp});
           c.propReach = std::max(c.propReach, reach);
-        } else if (def.collideRadius > 0) {  // tree: its trunk
-          float cr = def.collideRadius * s, ch = def.boundHeight * s;
-          c.colliders[sj * SUB + si].push_back({lx, lz, cr, y - 0.5f, y + ch, colliderTop(cr, ch)});
         }
       }
   }
@@ -883,7 +880,7 @@ bool ChunkManager::ready(double x, double z, float radius) const {
 void ChunkManager::applyDensity(Chunk& c, float density) {
   const ChunkCPU& d = *c.cpu;
   for (int sp = 0; sp < NSPECIES; sp++) {
-    bool thin = speciesDef(sp).small && speciesDef(sp).collideRadius <= 0;  // density setting: visual only
+    bool thin = speciesDef(sp).small && !propMeshes[sp];  // density setting: visual only (never what collides)
     for (int b = 0; b < NSUBC; b++) {
       const SubRange& R = d.ranges[sp][b];
       if (!thin || density >= 0.999f) { c.drawCount[sp][b] = R.count; continue; }
@@ -1072,20 +1069,7 @@ Contact ChunkManager::resolveCollision(double& x, double& z, float feetY, float 
           for (int b = 0; b < NSUBC; b++) {
             float sx0 = (b % SUB) * SUB_SIZE, sz0 = (b / SUB) * SUB_SIZE;
             if (lx < sx0 - margin || lx > sx0 + SUB_SIZE + margin || lz < sz0 - margin || lz > sz0 + SUB_SIZE + margin) continue;
-            for (const Collider& col : d.colliders[b]) {  // trunks
-              float ex = lx - col.x, ez = lz - col.z, rr = col.r + radius, d2 = ex * ex + ez * ez;
-              if (d2 >= rr * rr) continue;
-              if (col.top && col.y1 <= feetY + reach) {  // a low stump: stood on
-                if (last && d2 < (col.r + radius * 0.5f) * (col.r + radius * 0.5f)) out.support = std::max(out.support, col.y1);
-                continue;
-              }
-              if (col.y1 <= feetY + STEP || col.y0 >= feetY + height) continue;
-              float dd = std::sqrt(d2);
-              if (dd < 1e-4f) { ex = 1; ez = 0; dd = 1; }
-              lx = col.x + ex / dd * rr;
-              lz = col.z + ez / dd * rr;
-            }
-            for (const PropCollider& p : d.props[b]) {  // rocks, logs, mounds: their mesh, in its own frame
+            for (const PropCollider& p : d.props[b]) {  // plants and props: their mesh, in its own frame
               float ex = lx - p.x, ez = lz - p.z, rr = p.r + radius;
               if (ex * ex + ez * ez >= rr * rr || feetY + height < p.y0 || feetY - 1.0f > p.y1) continue;
               const CollisionMesh* cm = propMeshes[p.species].get();

@@ -12,7 +12,7 @@ struct SpeciesDef {
   const char* name;
   float drawDist, lodDist;
   bool castShadow;
-  float collideRadius, boundRadius, boundHeight;
+  float trunkRadius, boundRadius, boundHeight;
   float sway, sss;
   bool small;        // shrinks with distance near its draw distance (fade) and is thinned by the density setting
 };

@@ -70,7 +70,7 @@ struct PlantSpecInfo {
   const char* name;
   float drawDist, lodDist;  // max render distance / distance where LOD1 kicks in
   bool castShadow;
-  float collideRadius;      // trunk/rock collision radius at scale 1 (0 = walk through)
+  float trunkRadius;      // trunk / footprint radius at scale 1 (0 = none): placement only, collisions use the mesh
   float boundRadius;        // approx horizontal bounding radius at scale 1
   float boundHeight;        // approx height at scale 1
   float sway;               // wind sway factor (uSway) 0..0.5

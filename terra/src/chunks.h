@@ -35,13 +35,10 @@ static const int BG = 19;                            // biome grid: 8 m lattice 
 static const float BG_STEP = 8.0f;
 
 struct SubRange { int start = 0, count = 0; float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0}; };
-// Tree trunk: vertical cylinder at chunk-local x,z, world heights y0..y1; top != 0: low enough to stand on.
-struct Collider { float x, z, r, y0, y1; uint32_t top; };
-inline uint32_t colliderTop(float r, float h) { return h <= 1.2f + 1.2f * r ? 1u : 0u; }
-// Rigid prop (rock, log, mound...): its species' collision mesh placed at chunk-local x,z (world y), turned by
+// A plant or prop that collides: its species' collision mesh placed at chunk-local x,z (world y), turned by
 // (c, s) = (cos, sin) of its yaw and scaled; r, y0, y1: horizontal reach and height range (broad phase).
 struct PropCollider { float x, y, z, scale, c, s, r, y0, y1; int species; };
-// Collision meshes of the rigid species (nullptr for plants), built once per world seed.
+// Collision meshes per species (nullptr: nothing solid, e.g. grass), built once per world seed.
 const std::vector<std::shared_ptr<CollisionMesh>>& speciesCollision(uint32_t seed);
 
 struct StructPiece {
@@ -65,8 +62,7 @@ struct ChunkCPU {
   std::vector<VegInstance> veg;     // grouped by species, then sub-cell; each sub-cell sorted by rank
   std::vector<float> rank;
   SubRange ranges[NSPECIES][NSUBC];
-  std::vector<Collider> colliders[NSUBC];        // tree trunks
-  std::vector<PropCollider> props[NSUBC];        // rigid props
+  std::vector<PropCollider> props[NSUBC];        // plants and props that collide (their own mesh)
   float propReach = 0;                           // largest PropCollider::r
   std::vector<std::shared_ptr<CollisionMesh>> siteCol;  // rigid triangles of the structures centred here (chunk-local)
   std::vector<StructPiece> structs;   // structures whose centre lies in this chunk
