@@ -1,4 +1,4 @@
-# Build outputs (never commit binaries; release archives are attached to GitHub releases)
+# Build outputs and release archives (attached to GitHub releases, never committed)
 build/
 build-*/
 dist/
@@ -6,18 +6,16 @@ dist/
 *.tar.gz
 *.exe
 
-# Third-party dependencies fetched and built locally by terra/glfw.sh
-# (deps/glfw-src, deps/glfw-build-*, deps/glfw-linux, deps/glfw-win)
+# Static GLFW cloned and built by terra/glfw.sh
 deps/
 
 # Editor settings and Claude Code local state (agent worktrees)
 .vscode/
 .claude/
 
-# Runtime files written next to the executable, screenshots
+# Written next to the executable at run time; screenshots (F12, --screenshot, --map)
 terra_primordia_log.txt
 terra_primordia_settings.ini
-capture_*.bmp
 *.bmp
 
 # Playtest screenshots and notes (local only, read by Claude, never committed)

@@ -19,9 +19,10 @@ libgcc static; needs glibc >= 2.38 and system GL/X11 or Wayland). macOS is out o
 README.md  repo front page (screenshots in docs/img: seed 42, Ultra, refresh them on big visual changes)
 CLAUDE.md   this file           docs/VISION.md   direction        docs/ROADMAP.md   done / where we are
 docs/BIOMES.md  per-biome content (keep in sync)   docs/BUILDING.md  human build notes (also native Windows)
-terra/CMakeLists.txt  project + VERSION (single source of the version)
-terra/CMakePresets.json (linux, win), glfw.sh (static GLFW), packaging/ (player README parts),
-              cmake/ (mingw toolchain; package*.cmake + readme.cmake = release archives through cpack)
+terra/CMakeLists.txt  project + VERSION (single source of the version), dev tool targets
+terra/CMakePresets.json  linux and win: configure, build, package, workflows (release-linux / release-win)
+terra/glfw.sh  static GLFW into ../deps        terra/packaging/  player README parts
+terra/cmake/  mingw toolchain; package.cmake, package-post.cmake, readme.cmake (release archives via cpack)
 terra/tools/  shots.sh (visual regression), audiolevels.cpp (sound levels), worldstats.cpp (biome shares);
               the two .cpp are CMake targets (`--target audiolevels worldstats`, not built by default)
 terra/src/    all sources (flat); thirdparty/ (miniaudio.h, stb_easy_font.h)
@@ -35,7 +36,7 @@ cd terra
 cmake --workflow --preset linux # configure + build build-linux (Release); same with win
 cmake --build build-linux -j8   # incremental build (same with build-win)
 ```
-Packages: `build-essential cmake git zip pkg-config mingw-w64 libx11-dev libxrandr-dev libxinerama-dev
+Packages (CMake >= 3.25): `build-essential cmake git pkg-config mingw-w64 libx11-dev libxrandr-dev libxinerama-dev
 libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols`, plus `xvfb imagemagick
 libgl1-mesa-dri libglx-mesa0` for headless checks (after an environment reset: `sudo apt-get install -y` all).
 Git identity is repo-local (as in `git log`); set it again after a reset. GLFW's Linux configure needs

@@ -22,4 +22,7 @@
 
 ## Where we are
 - v4.5.0 released (2026-11-24). `--worldhash` (seed 42) bdaf8ed93f6497e6 (changed on purpose: colliders).
+- Build tooling reworked after v4.5.0 (no game change): `build.sh` and `package.sh` are gone; CMake presets
+  (`linux`, `win`, `release-*` workflows, archives through cpack), `terra/glfw.sh` for the static GLFW, dev tools
+  as CMake targets. See `docs/BUILDING.md`.
 - No pending task list: the user says what to build next (playtest notes in `playtest/PLAYTEST.md`).

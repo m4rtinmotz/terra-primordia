@@ -5,7 +5,7 @@ procedure) is in `CLAUDE.md`.
 
 ## Linux (Debian/Ubuntu): Windows x64 .exe and Linux x64 binary
 ```sh
-sudo apt install build-essential cmake git zip pkg-config mingw-w64 \
+sudo apt install build-essential cmake git pkg-config mingw-w64 \
      libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
      libwayland-dev wayland-protocols
 cd terra
@@ -15,7 +15,7 @@ cmake --workflow --preset linux  # build-linux/TerraPrimordia (static GLFW)
 cmake --workflow --preset release-win     # same, then dist/TerraPrimordia-vX.Y.Z-windows-x64.zip
 cmake --workflow --preset release-linux   # same, then dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 ```
-The presets need CMake 3.25 or newer (the project itself only needs 3.16). Dev tools (sound levels, biome
+CMake 3.25 or newer is needed (Debian 13 ships 3.31). Dev tools (sound levels, biome
 shares) are extra targets: `cmake --build build-linux --target audiolevels worldstats`.
 
 ## Windows with MSYS2 (MinGW64)

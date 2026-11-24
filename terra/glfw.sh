@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Build the static GLFW 3.4 the game links against (needed once, before the CMake presets):
-#   ../deps/glfw-linux and ../deps/glfw-win   (git-ignored; GLFW is cloned into ../deps/glfw-src)
-# Requirements (Debian/Ubuntu):
-#   sudo apt install build-essential cmake git zip pkg-config mingw-w64 \
-#        libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
-#        libwayland-dev wayland-protocols
-# Usage: ./glfw.sh [win|linux]   (default: both; skips what is already built)
+# Build the static GLFW 3.4 the game links against (once, before the CMake presets):
+#   ../deps/glfw-linux and ../deps/glfw-win (git-ignored; GLFW is cloned into ../deps/glfw-src).
+# Needed packages: see docs/BUILDING.md. Usage: ./glfw.sh [win|linux]   (default: both; skips what exists)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$(cd "$HERE/.." && pwd)/deps"
