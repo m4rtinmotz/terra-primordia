@@ -1,5 +1,4 @@
 # Build outputs and release archives (attached to GitHub releases, never committed)
-build/
 build-*/
 dist/
 *.zip
