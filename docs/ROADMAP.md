@@ -17,9 +17,9 @@
   the real geometry of sites and rigid props; smooth water entry; reworked tundra shrub, buttress roots,
   larch, ponds and stone arch; animals interpolated between simulation steps; faster rendering (near world
   drawn before the far tiles and the sky, storm ray clipping, cheaper terrain shading: up to ~17 % per frame).
+- **v4.5** Collisions against the real wood of trees (trunks, thick branches and roots; no more trunk
+  cylinders; foliage and twigs never collide); water crossed continuously by the eye, no drops on the screen.
 
 ## Where we are
-- v4.4.0 released (2026-11-23). `--worldhash` (seed 42) 133c6b93b4c1cee1.
-- Open question for the user: collisions on every non-foliage triangle of the vegetation (no trunk cylinders);
-  a proposal was given, waiting for the go-ahead.
+- v4.5.0 released (2026-11-24). `--worldhash` (seed 42) bdaf8ed93f6497e6 (changed on purpose: colliders).
 - No pending task list: the user says what to build next (playtest notes in `playtest/PLAYTEST.md`).
