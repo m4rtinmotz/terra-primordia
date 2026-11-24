@@ -1,4 +1,4 @@
-# Build outputs (build-linux, build-win) and release archives, attached to GitHub releases, never committed
+# Builds and release archives
 build-*/
 dist/
 
