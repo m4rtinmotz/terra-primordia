@@ -3,7 +3,7 @@
 A procedurally generated prehistoric world, in development. The goal is a multiplayer roguelike set in an endless
 Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
-![Savanna at the end of the day](docs/img/savanna_gold.jpg)
+![Jungle by the water](docs/img/jungle_ground.jpg)
 
 ## The world
 
@@ -18,7 +18,7 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
   <img src="docs/img/marsh.jpg" width="49%" alt="Marshland">
   <img src="docs/img/plains_night.jpg" width="49%" alt="Plains under the stars">
   <br>
-  <img src="docs/img/jungle_ground.jpg" width="49%" alt="Jungle by the water">
+  <img src="docs/img/savanna_gold.jpg" width="49%" alt="Savanna at the end of the day">
   <img src="docs/img/snow_lake.jpg" width="49%" alt="A frozen lake in the mountains">
 </p>
 
