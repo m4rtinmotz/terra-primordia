@@ -14,14 +14,7 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 - **Alive.** Herds, birds and sea creatures roam, weather drifts across the land, day turns to night.
 - **Things to find**: stone circles, cairns, huts and houses you can enter.
 
-<p align="center">
-  <img src="docs/img/marsh.jpg" width="49%" alt="Marshland">
-  <img src="docs/img/plains_night.jpg" width="49%" alt="Plains under the stars">
-</p>
-<p align="center">
-  <img src="docs/img/jungle_ground.jpg" width="49%" alt="Jungle by the water">
-  <img src="docs/img/snow_lake.jpg" width="49%" alt="A frozen lake in the mountains">
-</p>
+![Marshland, plains under the stars, jungle by the water, a frozen lake in the mountains](docs/img/grid.webp)
 
 *Seed 42, Ultra preset, 1920x1080.*
 
