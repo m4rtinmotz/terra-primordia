@@ -1,15 +1,17 @@
-# Builds and release archives (attached to GitHub releases, never committed)
+# Build outputs (build-linux, build-win) and release archives, attached to GitHub releases, never committed
 build-*/
 dist/
 
 # Static GLFW cloned and built by terra/glfw.sh
 deps/
 
-# Editor settings and Claude Code local state (agent worktrees)
+# Local editor settings and Claude Code state
 .vscode/
 .claude/
 
-# Written next to the executable at run time; screenshots (F12, --screenshot, --map)
+# Written by the game in the directory it runs from: log and settings
 terra_primordia_log.txt
 terra_primordia_settings.ini
+
+# Screenshots: F12 in game (capture_*.bmp), --screenshot and --map outputs
 *.bmp
