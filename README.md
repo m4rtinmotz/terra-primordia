@@ -3,7 +3,7 @@
 A procedurally generated prehistoric world, in development. The goal is a multiplayer roguelike set in an endless
 Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
-![Savanna at the end of the day](docs/img/savanna_gold.jpg)
+![Desert seen from above, with forest and mountains in the distance](docs/img/desert.jpg)
 
 ## The world
 
