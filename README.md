@@ -16,7 +16,7 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
 <p align="center">
   <img src="docs/img/marsh.jpg" width="49%" alt="Marshland">
-  <img src="docs/img/jungle_air.jpg" width="49%" alt="Jungle canopy from above">
+  <img src="docs/img/plains_night.jpg" width="49%" alt="Plains under the stars">
 </p>
 <p align="center">
   <img src="docs/img/jungle_ground.jpg" width="49%" alt="Jungle by the water">
