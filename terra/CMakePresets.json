@@ -16,7 +16,6 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "GLFW_ROOT": "${sourceParentDir}/deps/glfw-linux"
       },
       "inherits": "base"
@@ -68,6 +67,52 @@
           "name": "win"
         }
       ]
+    },
+    {
+      "name": "release-linux",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux"
+        },
+        {
+          "type": "build",
+          "name": "linux"
+        },
+        {
+          "type": "package",
+          "name": "linux"
+        }
+      ]
+    },
+    {
+      "name": "release-win",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "win"
+        },
+        {
+          "type": "build",
+          "name": "win"
+        },
+        {
+          "type": "package",
+          "name": "win"
+        }
+      ]
+    }
+  ],
+  "packagePresets": [
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "packageDirectory": "${sourceDir}/dist"
+    },
+    {
+      "name": "win",
+      "configurePreset": "win",
+      "packageDirectory": "${sourceDir}/dist"
     }
   ]
 }

@@ -20,7 +20,8 @@ README.md  repo front page (screenshots in docs/img: seed 42, Ultra, refresh the
 CLAUDE.md   this file           docs/VISION.md   direction        docs/ROADMAP.md   done / where we are
 docs/BIOMES.md  per-biome content (keep in sync)   docs/BUILDING.md  human build notes (also native Windows)
 terra/CMakeLists.txt  project + VERSION (single source of the version)
-terra/CMakePresets.json (linux, win), glfw.sh (static GLFW), package.sh, cmake/mingw-toolchain.cmake, packaging/
+terra/CMakePresets.json (linux, win), glfw.sh (static GLFW), packaging/ (player README parts),
+              cmake/ (mingw toolchain; package*.cmake + readme.cmake = release archives through cpack)
 terra/tools/  shots.sh (visual regression), audiolevels.cpp (sound levels), worldstats.cpp (biome shares);
               the two .cpp are CMake targets (`--target audiolevels worldstats`, not built by default)
 terra/src/    all sources (flat); thirdparty/ (miniaudio.h, stb_easy_font.h)
@@ -31,7 +32,7 @@ deps/ (GLFW clone and static builds), terra/build-linux/, build-win/, dist/   gi
 ```sh
 cd terra
 ./glfw.sh                       # once: static GLFW 3.4 into ../deps (glfw-linux, glfw-win); ./glfw.sh linux|win
-cmake --workflow --preset linux # configure + build build-linux (Release, compile_commands.json); same with win
+cmake --workflow --preset linux # configure + build build-linux (Release); same with win
 cmake --build build-linux -j8   # incremental build (same with build-win)
 ```
 Packages: `build-essential cmake git zip pkg-config mingw-w64 libx11-dev libxrandr-dev libxinerama-dev
@@ -39,7 +40,7 @@ libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols`, plu
 libgl1-mesa-dri libglx-mesa0` for headless checks (after an environment reset: `sudo apt-get install -y` all).
 Git identity is repo-local (as in `git log`); set it again after a reset. GLFW's Linux configure needs
 `pkg-config`; if `deps/glfw-*` is stale, delete it and rerun glfw.sh. The presets set `GLFW_ROOT` (static GLFW);
-without it CMake would link the system `libglfw.so`. VS Code IntelliSense reads `build-linux/compile_commands.json`.
+without it CMake would link the system `libglfw.so`. VS Code gets IntelliSense from CMake Tools (these presets).
 
 ## Headless renders and checks
 - **Never render on `DISPLAY=:0`** (WSLg opens a window on the user's desktop): use Xvfb `:99`
@@ -96,11 +97,12 @@ without it CMake would link the system `libglfw.so`. VS Code IntelliSense reads 
 
 ## Releases
 - Version in `terra/CMakeLists.txt` (`TERRA_VERSION`); tags `vX.Y.Z`.
-- **Archives contain only the executable and README.txt** (`package.sh` enforces it). Release notes never link
-  to sources.
+- **Archives contain only the executable and README.txt** (`install()` in `cmake/package.cmake` lists them).
+  Release notes never link to sources.
 - Procedure: (1) hygiene pass: dead code, both builds warning-free, docs up to date; (2) bump the version, update
-  the roadmap, commit, merge to `main`; (3) `cd terra && cmake --workflow --preset linux && cmake --workflow
-  --preset win && ./package.sh`, run `tools/shots.sh` on the release build and look at it; (4)
+  the roadmap, commit, merge to `main`; (3) `cd terra && cmake --workflow --preset release-linux && cmake --workflow
+  --preset release-win` (configure, build, `dist/` archives), run `tools/shots.sh` on the release build and
+  look at it; (4)
   `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip
   dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz --title "Terra Primordia vX.Y.Z - <theme>" --notes "<player-facing
   changes>"`.

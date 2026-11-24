@@ -12,7 +12,8 @@ cd terra
 ./glfw.sh                        # once: static GLFW into ../deps
 cmake --workflow --preset win    # build-win/TerraPrimordia.exe (static)
 cmake --workflow --preset linux  # build-linux/TerraPrimordia (static GLFW)
-./package.sh                     # dist/TerraPrimordia-vX.Y.Z-windows-x64.zip and -linux-x64.tar.gz
+cmake --workflow --preset release-win     # same, then dist/TerraPrimordia-vX.Y.Z-windows-x64.zip
+cmake --workflow --preset release-linux   # same, then dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 ```
 The presets need CMake 3.25 or newer (the project itself only needs 3.16). Dev tools (sound levels, biome
 shares) are extra targets: `cmake --build build-linux --target audiolevels worldstats`.

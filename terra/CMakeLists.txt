@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-# The game version lives here; package.sh reads it to name the release archives.
+# The game version lives here; cmake/package.cmake uses it to name the release archives.
 project(TerraPrimordia VERSION 4.5.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -68,3 +68,5 @@ if(UNIX)
     target_link_libraries(${t} PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
   endforeach()
 endif()
+
+include(cmake/package.cmake)
