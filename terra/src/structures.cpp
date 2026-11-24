@@ -28,7 +28,7 @@ const float RING8_X[8] = {1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710
 const float RING8_Z[8] = {0.0f, 0.70710678f, 1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f};
 
 // Biome preference per structure type (0 = never). Each biome keeps a few characteristic landmarks, so a site
-// says where one is (see docs/BIOMES.md).
+// says where one is.
 //                               PLAINS FOREST JUNGLE TAIGA SAVANNA MARSH DESERT TUNDRA SNOW
 const float PREF[ST_COUNT][BI_COUNT] = {
   {0.55f, 0.75f, 0.00f, 0.00f, 0.00f, 0.00f, 0.45f, 0.00f, 0.00f},  // ruins

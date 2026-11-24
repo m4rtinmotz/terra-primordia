@@ -24,5 +24,13 @@
 - v4.5.0 released (2026-11-24). `--worldhash` (seed 42) bdaf8ed93f6497e6 (changed on purpose: colliders).
 - Build tooling reworked after v4.5.0 (no game change): `build.sh` and `package.sh` are gone; CMake presets
   (`linux`, `win`, `release-*` workflows, archives through cpack), `terra/glfw.sh` for the static GLFW, dev tools
-  as CMake targets. See `docs/BUILDING.md`.
-- No pending task list: the user says what to build next (playtest notes in `playtest/PLAYTEST.md`).
+  as CMake targets (see `CLAUDE.md`). Docs reduced to README, ROADMAP and CLAUDE.
+- No pending task list: the user says what to build next.
+
+## Long term
+- **Deep time:** worlds or regions with an epoch (Carboniferous swamps, Jurassic fern prairies, Ice Age steppes).
+- **Seasons:** dry and wet seasons, snow that settles.
+- **A naturalist's notebook** (optional): animals and landmarks seen are sketched into a journal.
+- **Roguelike mode** (planned, design open): runs with gentle goals, built on the same world.
+- **Multiplayer** (planned): a shared seed, a server owning time, weather and fauna; other walkers as quiet
+  silhouettes.

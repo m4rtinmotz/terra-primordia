@@ -42,14 +42,20 @@ each release.
 - 128 m chunks generated on worker threads, far terrain in three nested levels to 48 km, the mountain storm
   rendered as a volume integrated along each view ray.
 
+## Vision
+
+A living diorama of deep time: an endless prehistoric Earth where the only goal is to look, listen and keep
+walking towards the next horizon.
+
+- **Contemplative, never hostile.** No combat, no fail state, no score. Animals are shy or indifferent; danger is
+  only a feeling of scale.
+- **Wonder through scale and quiet.** Long sight lines, slow light and weather, distant calls. Curiosity is
+  rewarded with a view, a landmark or an animal.
+- **A little mysterious.** Rare traces of a vanished presence (cairns, stone circles, ruins) hint at a story the
+  game never tells.
+- **Minimal interface.** A biome name fading in, a discovery whispered at the bottom of the screen.
+
 ## Project
 
-Closed source, private repository.
-
-| | |
-|---|---|
-| [docs/VISION.md](docs/VISION.md) | Direction and mood |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What is done, where we are |
-| [docs/BIOMES.md](docs/BIOMES.md) | Per-biome content |
-| [docs/BUILDING.md](docs/BUILDING.md) | Build notes (Linux, native Windows) |
-| [CLAUDE.md](CLAUDE.md) | Development environment and procedures |
+Closed source, private repository. [docs/ROADMAP.md](docs/ROADMAP.md) tracks what is done and where we are;
+[CLAUDE.md](CLAUDE.md) holds the development environment (build, checks, release procedure).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the static GLFW 3.4 the game links against (once, before the CMake presets):
 #   ../deps/glfw-linux and ../deps/glfw-win (git-ignored; GLFW is cloned into ../deps/glfw-src).
-# Needed packages: see docs/BUILDING.md. Usage: ./glfw.sh [win|linux]   (default: both; skips what exists)
+# Needed packages: see CLAUDE.md. Usage: ./glfw.sh [win|linux]   (default: both; skips what exists)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$(cd "$HERE/.." && pwd)/deps"

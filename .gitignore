@@ -17,6 +17,3 @@ deps/
 terra_primordia_log.txt
 terra_primordia_settings.ini
 *.bmp
-
-# Playtest screenshots and notes (local only, read by Claude, never committed)
-playtest/
