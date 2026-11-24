@@ -1,7 +1,7 @@
 // Offline loudness check of the synthesized soundscape (dev tool, not part of the game).
 // Renders each listening context with audio::renderOffline and prints RMS levels (dBFS): total, low band
 // (< ~250 Hz: wind rush / rumble), high band (> ~3 kHz: insects, hiss). Build from terra/:
-//   g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl -lm
+//   cmake --build build-linux --target audiolevels && build-linux/audiolevels
 #include <cmath>
 #include <cstdio>
 #include <cstring>

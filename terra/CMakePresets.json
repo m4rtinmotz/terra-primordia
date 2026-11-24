@@ -3,16 +3,23 @@
   "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
   "configurePresets": [
     {
+      "name": "base",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "linux",
       "displayName": "Linux x64 (static GLFW)",
       "binaryDir": "${sourceDir}/build-linux",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "GLFW_ROOT": "${sourceParentDir}/deps/glfw-linux"
-      }
+      },
+      "inherits": "base"
     },
     {
       "name": "win",
@@ -20,28 +27,46 @@
       "binaryDir": "${sourceDir}/build-win",
       "toolchainFile": "${sourceDir}/cmake/mingw-toolchain.cmake",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "GLFW_ROOT": "${sourceParentDir}/deps/glfw-win"
-      }
+      },
+      "inherits": "base"
     }
   ],
   "buildPresets": [
-    { "name": "linux", "configurePreset": "linux" },
-    { "name": "win", "configurePreset": "win" }
+    {
+      "name": "linux",
+      "configurePreset": "linux"
+    },
+    {
+      "name": "win",
+      "configurePreset": "win"
+    }
   ],
   "workflowPresets": [
     {
       "name": "linux",
       "steps": [
-        { "type": "configure", "name": "linux" },
-        { "type": "build", "name": "linux" }
+        {
+          "type": "configure",
+          "name": "linux"
+        },
+        {
+          "type": "build",
+          "name": "linux"
+        }
       ]
     },
     {
       "name": "win",
       "steps": [
-        { "type": "configure", "name": "win" },
-        { "type": "build", "name": "win" }
+        {
+          "type": "configure",
+          "name": "win"
+        },
+        {
+          "type": "build",
+          "name": "win"
+        }
       ]
     }
   ]

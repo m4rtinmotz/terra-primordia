@@ -21,7 +21,8 @@ CLAUDE.md   this file           docs/VISION.md   direction        docs/ROADMAP.m
 docs/BIOMES.md  per-biome content (keep in sync)   docs/BUILDING.md  human build notes (also native Windows)
 terra/CMakeLists.txt  project + VERSION (single source of the version)
 terra/CMakePresets.json (linux, win), glfw.sh (static GLFW), package.sh, cmake/mingw-toolchain.cmake, packaging/
-terra/tools/  shots.sh (visual regression), audiolevels.cpp (sound levels), worldstats.cpp (biome shares)
+terra/tools/  shots.sh (visual regression), audiolevels.cpp (sound levels), worldstats.cpp (biome shares);
+              the two .cpp are CMake targets (`--target audiolevels worldstats`, not built by default)
 terra/src/    all sources (flat); thirdparty/ (miniaudio.h, stb_easy_font.h)
 deps/ (GLFW clone and static builds), terra/build-linux/, build-win/, dist/   git-ignored, created by the scripts
 ```
@@ -59,9 +60,8 @@ without it CMake would link the system `libglfw.so`. VS Code IntelliSense reads 
 - `--map out.bmp [SIZE_M]` (`--maph`: by height), `--sitestats R`, `--worldhash` (static world hash: identical
   across runs and across builds that do not mean to change the world), `--model plant|species|creature ID
   [--detail 0..2] [--yaw DEG]` (one mesh next to a 1.8 m pole, logs vertices and bounds).
-- Sound: `g++ -O2 -std=c++17 -Isrc tools/audiolevels.cpp src/audio.cpp -o build-linux/audiolevels -lpthread -ldl
-  -lm` prints RMS levels per context. Reference: most contexts -27..-40 dB, rain ~-30 dB, blizzard the loudest
-  at ~-24 dB.
+- Sound: `cmake --build build-linux --target audiolevels && build-linux/audiolevels` prints RMS levels per
+  context. Reference: most contexts -27..-40 dB, rain ~-30 dB, blizzard the loudest at ~-24 dB.
 
 ## Code map (`terra/src`)
 - `main.cpp` game loop, player (walk / swim / dive / fly), floating origin, time of day (`computeAtmos`), weather
@@ -100,7 +100,8 @@ without it CMake would link the system `libglfw.so`. VS Code IntelliSense reads 
   to sources.
 - Procedure: (1) hygiene pass: dead code, both builds warning-free, docs up to date; (2) bump the version, update
   the roadmap, commit, merge to `main`; (3) `cd terra && cmake --workflow --preset linux && cmake --workflow
-  --preset win && ./package.sh`, run `tools/shots.sh` on the release build and look at it; (4) `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip
+  --preset win && ./package.sh`, run `tools/shots.sh` on the release build and look at it; (4)
+  `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip
   dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz --title "Terra Primordia vX.Y.Z - <theme>" --notes "<player-facing
   changes>"`.
 

@@ -1,17 +1,13 @@
 # Build outputs (never commit binaries; release archives are attached to GitHub releases)
 build/
 build-*/
-terra/build-linux/
-terra/build-win/
 dist/
 *.zip
 *.tar.gz
 *.exe
-*.o
-*.a
 
 # Third-party dependencies fetched and built locally by terra/glfw.sh
-# (deps/glfw-src, deps/glfw-build-win, deps/glfw-win)
+# (deps/glfw-src, deps/glfw-build-*, deps/glfw-linux, deps/glfw-win)
 deps/
 
 # Editor settings and Claude Code local state (agent worktrees)

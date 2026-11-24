@@ -1,6 +1,5 @@
 // Dev tool: biome shares and relief statistics of a world (no GL). Build and run from terra/:
-//   g++ -O2 -std=c++17 -ffp-contract=off -Isrc tools/worldstats.cpp src/worldgen.cpp src/structures.cpp src/meshes.cpp \
-//       -o build-linux/worldstats -lpthread && build-linux/worldstats [SEED] [HALF_SIZE_M]
+//   cmake --build build-linux --target worldstats && build-linux/worldstats [SEED] [HALF_SIZE_M]
 #include "worldgen.h"
 #include <cstdio>
 #include <cstdlib>

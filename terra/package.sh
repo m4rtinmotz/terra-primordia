@@ -12,11 +12,17 @@ VER="v$(sed -n 's/^project(TerraPrimordia VERSION \([0-9.]*\).*/\1/p' "$HERE/CMa
 OUT="$HERE/dist"
 rm -rf "$OUT" && mkdir -p "$OUT"
 
+# Guard: the binaries must have been built from this version (TERRA_VERSION is a NUL-delimited string in them)
+for b in build-linux/TerraPrimordia build-win/TerraPrimordia.exe; do
+  grep -aqP "\x00${VER#v}\x00" "$HERE/$b" || { echo "ERROR: $b is not a $VER build: rebuild with the presets"; exit 1; }
+done
+
 # README.txt = common text with the platform-specific "running the game" section inserted
 # Oldest glibc the Linux binary accepts (highest GLIBC_x.y symbol version it references)
 GLIBC="$(objdump -T "$HERE/build-linux/TerraPrimordia" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1 | cut -d_ -f2)"
 readme() {  # readme <platform-section-file> <dest>
-  sed -e "/@RUNNING@/{r $1" -e 'd}' "$HERE/packaging/README.txt" | sed -e "s/@VERSION@/$VER/" -e "s/@GLIBC@/$GLIBC/" > "$2"
+  sed -e "/@RUNNING@/{r $1" -e 'd}' "$HERE/packaging/README.txt" \
+    | sed -e "s/@VERSION@/$VER/" -e "s/@GLIBC@/$GLIBC/" > "$2"
 }
 
 # Windows
