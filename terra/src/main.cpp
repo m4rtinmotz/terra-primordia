@@ -1,4 +1,4 @@
-// Terra Primordia - contemplative walk in an infinite, procedurally generated prehistoric world.
+// Terra Primordia - an infinite, procedurally generated prehistoric world.
 // C++17 / OpenGL 3.3 core / GLFW. No external assets: everything is generated in code.
 
 #define GLFW_INCLUDE_NONE

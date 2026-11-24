@@ -1,15 +1,13 @@
 # Terra Primordia
 
-Contemplative first-person walk through an infinite, procedurally generated prehistoric world. Every asset
-(meshes, textures, sounds) is generated in code. **Closed source**: the GitHub repo is private and must stay
-private.
+Procedurally generated prehistoric world, in development: the base of a planned multiplayer roguelike. **Closed
+source**: the GitHub repo is private and must stay private.
 
 Start of a session: read "Where we are" in `docs/ROADMAP.md`. The work follows the user's prompts.
 
 ## Stack
-C++17, OpenGL 3.3 core, GLFW 3.4, miniaudio. Single executable, no asset files. Developed on Debian 13 under
-WSL2; builds a static Windows x64 `.exe` (mingw-w64) and a Linux x64 binary (libstdc++, libgcc and GLFW static;
-needs glibc >= 2.38 and system GL/X11 or Wayland). macOS is out of scope.
+C++17, OpenGL 3.3 core, GLFW 3.4, miniaudio. Developed on Debian 13 under WSL2; builds a Windows x64 `.exe`
+(mingw-w64) and a Linux x64 binary. macOS is out of scope.
 
 ## Build
 ```sh
@@ -30,8 +28,7 @@ it CMake would link the system `libglfw.so`. Sources: `terra/src` (flat); preset
 - **Never run the game on `DISPLAY=:0`**: WSLg would open a window on the user's desktop. Use Xvfb `:99`
   (`Xvfb :99 -ac -screen 0 1600x900x24 &`), `TERRA_X11=1` for runs without `--screenshot`, and wrap every run in
   `timeout`. GPU rendering: `GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA` (llvmpipe is ~4x slower).
-- `terra/tools/shots.sh OUTDIR [filter]` renders fixed seed-42 views (all biomes, sea, storm, weather...). Run it
-  before and after a visual change and compare.
+- `terra/tools/shots.sh OUTDIR [filter]` renders fixed seed-42 views (all biomes, sea, storm, weather...).
 - One shot: `build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40 --screenshot out.bmp`, with `--pos X Z`,
   `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--sitetype N`, `--dive [D]`, `--time H`, `--weather S`,
   `--preset 0..3`, `--frozen`, `--walk S J` (logs the body: collision tests). Also `--map out.bmp`, `--worldhash`
@@ -50,20 +47,19 @@ against the real meshes · `species.*`, `meshes.*`, `plants_*.cpp`, `structures.
   coordinates**, never of settings, load order, threads, time or the player. Settings only change rendering.
   Hence `-ffp-contract=off` and the libm-free maths of `noise.h` in world generation.
 - Animals and weather are runtime state, not static content (a future server would own them).
-- Mood: contemplative, no combat, no fail states, no HUD clutter; snow only where it is cold or high.
-- Everything in English: code, comments, docs, commits. Lean code: remove dead code when you see it.
+- Code quality: optimized and clean, every line in its right place, no dead code or redundancy.
+- Everything in English: code, comments, docs, commits.
 - Keep binaries, builds, deps and archives out of git. Keep docs short; update this file when procedures change
   and "Where we are" in `docs/ROADMAP.md` when you stop.
 
 ## Releases
-Version in `terra/CMakeLists.txt`; tags `vX.Y.Z`. Archives contain only the executable and README.txt
-(`install()` in `cmake/package.cmake`); release notes never link to sources. Procedure: both builds warning-free,
-bump the version, update the roadmap, commit, merge to `main`; `cmake --workflow --preset release-linux` and
-`release-win`; run `shots.sh` on the release build and look at it; then
+Version in `terra/CMakeLists.txt`; tags `vX.Y.Z`. Archives (`install()` in `cmake/package.cmake`) never contain
+source code, and release notes never link to sources. Procedure: both builds warning-free, bump the version,
+update the roadmap, commit, merge to `main`; `cmake --workflow --preset release-linux` and `release-win`; then
 `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 --title "Terra Primordia vX.Y.Z - <theme>" --notes "<player-facing changes>"`.
 
 ## GitHub
 `gh` is authenticated for the private repo. Claude may commit, push, branch, open pull requests and publish
-releases on its own judgment. Never force-push or rewrite published history, never make the repo public.
-Unfinished work lives on `wip-*` branches; delete branches once merged.
+releases on its own judgment. Never make the repo public. Unfinished work lives on `wip-*` branches; delete
+branches once merged.
