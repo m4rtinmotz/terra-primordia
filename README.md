@@ -17,9 +17,9 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 | | |
 |---|---|
 | ![Marshland](docs/img/marsh.jpg) | ![Jungle canopy from above](docs/img/jungle_air.jpg) |
-| ![Forest and the first snow](docs/img/forest_air.jpg) | ![A coast seen from high above](docs/img/flight.jpg) |
+| ![Jungle undergrowth](docs/img/jungle_ground.jpg) | ![A frozen lake in the mountains](docs/img/snow_lake.jpg) |
 
-*Seed 42, Ultra preset.*
+*Seed 42, Ultra preset, 1920x1080.*
 
 ## Direction
 
