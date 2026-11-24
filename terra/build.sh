@@ -37,7 +37,7 @@ for t in $TARGETS; do
       echo "OK: build-win/TerraPrimordia.exe" ;;
     linux)
       glfw linux -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-      cmake -S "$HERE" -B "$HERE/build-linux" -DGLFW_ROOT="$DEPS/glfw-linux" -DCMAKE_BUILD_TYPE=Release
+      cmake -S "$HERE" -B "$HERE/build-linux" -DGLFW_ROOT="$DEPS/glfw-linux" -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       cmake --build "$HERE/build-linux" -j"$JOBS"
       echo "OK: build-linux/TerraPrimordia" ;;
     *) echo "unknown target: $t (use win or linux)"; exit 1 ;;
