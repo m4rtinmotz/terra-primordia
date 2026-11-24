@@ -1,9 +1,6 @@
-# Build outputs and release archives (attached to GitHub releases, never committed)
+# Builds and release archives (attached to GitHub releases, never committed)
 build-*/
 dist/
-*.zip
-*.tar.gz
-*.exe
 
 # Static GLFW cloned and built by terra/glfw.sh
 deps/
