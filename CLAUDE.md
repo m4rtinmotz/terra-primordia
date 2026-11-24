@@ -16,6 +16,7 @@ libgcc static; needs glibc >= 2.38 and system GL/X11 or Wayland). macOS is out o
 
 ## Layout
 ```
+README.md  repo front page (screenshots in docs/img: seed 42, Ultra, refresh them on big visual changes)
 CLAUDE.md   this file           docs/VISION.md   direction        docs/ROADMAP.md   done / where we are
 docs/BIOMES.md  per-biome content (keep in sync)   docs/BUILDING.md  human build notes (also native Windows)
 terra/CMakeLists.txt  project + VERSION (single source of the version)
