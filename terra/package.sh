@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the player archives for a release (run ./build.sh first):
+# Package the player archives for a release (build both presets first, see CLAUDE.md):
 #   dist/TerraPrimordia-vX.Y.Z-windows-x64.zip     TerraPrimordia.exe + README.txt (CRLF)
 #   dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz    TerraPrimordia + README.txt
 # The game is closed source: archives contain ONLY what a player needs (executable + README).

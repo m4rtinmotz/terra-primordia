@@ -1,0 +1,46 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "linux",
+      "displayName": "Linux x64 (static GLFW)",
+      "binaryDir": "${sourceDir}/build-linux",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "GLFW_ROOT": "${sourceParentDir}/deps/glfw-linux"
+      }
+    },
+    {
+      "name": "win",
+      "displayName": "Windows x64 (mingw-w64 cross-compile, fully static)",
+      "binaryDir": "${sourceDir}/build-win",
+      "toolchainFile": "${sourceDir}/cmake/mingw-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GLFW_ROOT": "${sourceParentDir}/deps/glfw-win"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux", "configurePreset": "linux" },
+    { "name": "win", "configurePreset": "win" }
+  ],
+  "workflowPresets": [
+    {
+      "name": "linux",
+      "steps": [
+        { "type": "configure", "name": "linux" },
+        { "type": "build", "name": "linux" }
+      ]
+    },
+    {
+      "name": "win",
+      "steps": [
+        { "type": "configure", "name": "win" },
+        { "type": "build", "name": "win" }
+      ]
+    }
+  ]
+}

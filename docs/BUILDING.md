@@ -9,7 +9,9 @@ sudo apt install build-essential cmake git zip pkg-config mingw-w64 \
      libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
      libwayland-dev wayland-protocols
 cd terra
-./build.sh      # build-win/TerraPrimordia.exe (static) and build-linux/TerraPrimordia (static GLFW)
+./glfw.sh                        # once: static GLFW into ../deps
+cmake --workflow --preset win    # build-win/TerraPrimordia.exe (static)
+cmake --workflow --preset linux  # build-linux/TerraPrimordia (static GLFW)
 ./package.sh    # dist/TerraPrimordia-vX.Y.Z-windows-x64.zip and -linux-x64.tar.gz
 ```
 

@@ -10,7 +10,7 @@ dist/
 *.o
 *.a
 
-# Third-party dependencies fetched and built locally by terra/build.sh
+# Third-party dependencies fetched and built locally by terra/glfw.sh
 # (deps/glfw-src, deps/glfw-build-win, deps/glfw-win)
 deps/
 
