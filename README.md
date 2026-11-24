@@ -3,7 +3,7 @@
 A procedurally generated prehistoric world, in development. The goal is a multiplayer roguelike set in an endless
 Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
-![Desert seen from above, with forest and mountains in the distance](docs/img/desert.jpg)
+![Savanna at the end of the day](docs/img/savanna_gold.jpg)
 
 ## The world
 
@@ -14,10 +14,14 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 - **Alive.** Herds, birds and sea creatures roam, weather drifts across the land, day turns to night.
 - **Things to find**: stone circles, cairns, huts and houses you can enter.
 
-| | |
-|---|---|
-| ![Marshland](docs/img/marsh.jpg) | ![Jungle canopy from above](docs/img/jungle_air.jpg) |
-| ![Jungle undergrowth](docs/img/jungle_ground.jpg) | ![A frozen lake in the mountains](docs/img/snow_lake.jpg) |
+<p align="center">
+  <img src="docs/img/marsh.jpg" width="49%" alt="Marshland">
+  <img src="docs/img/jungle_air.jpg" width="49%" alt="Jungle canopy from above">
+</p>
+<p align="center">
+  <img src="docs/img/jungle_ground.jpg" width="49%" alt="Jungle by the water">
+  <img src="docs/img/snow_lake.jpg" width="49%" alt="A frozen lake in the mountains">
+</p>
 
 *Seed 42, Ultra preset, 1920x1080.*
 
