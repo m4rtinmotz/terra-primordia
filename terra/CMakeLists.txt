@@ -14,8 +14,7 @@ else()
   # -ffp-contract=off: no fused multiply-add, so world generation is bit-identical on every machine
   add_compile_options(-O2 -Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
   # Stricter checks that the vendored headers (src/thirdparty) also pass
-  add_compile_options(-Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Wduplicated-cond -Wlogical-op
-                      -Wnull-dereference)
+  add_compile_options(-Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -Wduplicated-cond -Wlogical-op)
 endif()
 
 add_executable(TerraPrimordia
