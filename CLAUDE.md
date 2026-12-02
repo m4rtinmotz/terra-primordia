@@ -61,8 +61,10 @@ against the real meshes · `species.*`, `meshes.*`, `plants_*.cpp`, `structures.
 
 ## Releases
 Version in `terra/CMakeLists.txt`; tags `vX.Y.Z`. Archives (`install()` in `cmake/package.cmake`) hold the game,
-README.txt and LICENSE.txt, never sources or dev files. Procedure: both builds warning-free, bump the version,
-update the roadmap, commit, merge to `main`; `cmake --workflow --preset release-linux` and `release-win`; then
+README.txt, LICENSE.txt and, on Windows, THIRD-PARTY-NOTICES.txt (`packaging/third-party-windows.txt`: the
+statically linked mingw-w64 runtime and winpthreads; update it if a dependency or the toolchain changes), never
+sources or dev files. Procedure: both builds warning-free, bump the version, update the roadmap, commit, merge to
+`main`; `cmake --workflow --preset release-linux` and `release-win`; then
 `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 --title "Terra Primordia vX.Y.Z - <theme>" --notes "<player-facing changes>"`.
 
