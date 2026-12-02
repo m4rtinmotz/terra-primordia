@@ -11,10 +11,10 @@
 
 // Terrain access supplied by the engine. All callbacks must be deterministic.
 struct TerrainQuery {
-  float (*height)(void* ctx, double x, double z);                // BASE terrain height, without structure effects
-  void (*biome)(void* ctx, double x, double z, float* w);        // fills w[BI_COUNT] (weights summing to ~1)
-  float (*ice)(void* ctx, double x, double z);                   // 0..1 lake ice at the BASE terrain (may be null)
-  void* ctx;
+  float (*height)(const void* ctx, double x, double z);          // BASE terrain height, without structure effects
+  void (*biome)(const void* ctx, double x, double z, float* w);  // fills w[BI_COUNT] (weights summing to ~1)
+  float (*ice)(const void* ctx, double x, double z);             // 0..1 lake ice at the BASE terrain (may be null)
+  const void* ctx;
   float waterLevel;                                              // global sea/lake level (10.0)
 };
 

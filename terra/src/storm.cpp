@@ -147,8 +147,8 @@ float StormMap::at(double x, double z, float y) const {
   auto bil = [&](int c) {
     return lerpf(lerpf(T(i, j, c), T(i + 1, j, c), fu), lerpf(T(i, j + 1, c), T(i + 1, j + 1, c), fu), fv);
   };
-  float w = strengthAt(bil(0)), top = bil(1) - STORM_EDGE_DROP * (1.0f - w);
-  return w * smoothstepf(top, top - STORM_FADE, y);
+  float w = strengthAt(bil(0)), topY = bil(1) - STORM_EDGE_DROP * (1.0f - w);
+  return w * smoothstepf(topY, topY - STORM_FADE, y);
 }
 
 void StormMap::box(double ox, double oz, float out[4]) const {

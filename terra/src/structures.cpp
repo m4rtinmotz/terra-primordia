@@ -799,11 +799,11 @@ struct Builder {
       vec3 side(std::cos(a), 0, std::sin(a));
       vec3 lean = vec3(-side.z, 0, side.x) * r.range(0.02f, 0.22f) * hgt;
       vec3 mid = b + vec3(0, hgt * 0.55f, 0) + lean * 0.3f, tip = b + vec3(0, hgt, 0) + lean;
-      vec3 n = normalize(vec3(0, 1, 0) + vec3(-side.z, 0, side.x) * 0.3f);
-      uint32_t i0 = m.add(b - side * w, n, cb, 0), i1 = m.add(b + side * w, n, cb, 0);
-      uint32_t i2 = m.add(mid - side * (w * 0.7f), n, lerp(cb, ct, 0.6f), flexTip * 0.4f);
-      uint32_t i3 = m.add(mid + side * (w * 0.7f), n, lerp(cb, ct, 0.6f), flexTip * 0.4f);
-      uint32_t i4 = m.add(tip, n, ct, flexTip);
+      vec3 nrm = normalize(vec3(0, 1, 0) + vec3(-side.z, 0, side.x) * 0.3f);
+      uint32_t i0 = m.add(b - side * w, nrm, cb, 0), i1 = m.add(b + side * w, nrm, cb, 0);
+      uint32_t i2 = m.add(mid - side * (w * 0.7f), nrm, lerp(cb, ct, 0.6f), flexTip * 0.4f);
+      uint32_t i3 = m.add(mid + side * (w * 0.7f), nrm, lerp(cb, ct, 0.6f), flexTip * 0.4f);
+      uint32_t i4 = m.add(tip, nrm, ct, flexTip);
       m.tri(i0, i1, i3); m.tri(i0, i3, i2); m.tri(i2, i3, i4);
     }
   }
@@ -3357,10 +3357,10 @@ void paintPoly(Builder& b, const vec3* pts, int n, vec3 col) {
   vec3 c;
   for (int i = 0; i < n; i++) c += pts[i];
   c = c / (float)n;
+  const vec3 nrm(0.0f, 0.196f, 0.981f);
   for (int i = 0; i < n; i++) {
     const vec3 &a = pts[i], &d = pts[(i + 1) % n];
-    const vec3 n(0.0f, 0.196f, 0.981f);
-    b.m.tri(b.m.add(c, n, col, 0), b.m.add(a, n, col, 0), b.m.add(d, n, col, 0));
+    b.m.tri(b.m.add(c, nrm, col, 0), b.m.add(a, nrm, col, 0), b.m.add(d, nrm, col, 0));
   }
 }
 void paintStroke(Builder& b, vec3 a, vec3 c, float w, vec3 col) {
@@ -4995,13 +4995,13 @@ void buildManor(Builder& b) {
     int steps = (int)((TH - 0.6f) / 0.36f);
     for (int i = 0; i < steps; i++) {
       float y = 0.36f * (i + 1);
-      int side = (i / 5) % 4;               // five steps per side, turning at the corners
+      int wall = (i / 5) % 4;               // five steps per side, turning at the corners
       float f = ((i % 5) + 0.5f) / 5.0f * 2.0f - 1.0f;
       float sx, sz;
       vec3 t;
-      if (side == 0) { sx = f * inner; sz = -inner; t = vec3(1, 0, 0); }
-      else if (side == 1) { sx = inner; sz = f * inner; t = vec3(0, 0, 1); }
-      else if (side == 2) { sx = -f * inner; sz = inner; t = vec3(1, 0, 0); }
+      if (wall == 0) { sx = f * inner; sz = -inner; t = vec3(1, 0, 0); }
+      else if (wall == 1) { sx = inner; sz = f * inner; t = vec3(0, 0, 1); }
+      else if (wall == 2) { sx = -f * inner; sz = inner; t = vec3(1, 0, 0); }
       else { sx = -inner; sz = -f * inner; t = vec3(0, 0, 1); }
       float stepHL = inner * 2.0f / 5.0f * 0.5f + 0.02f;
       b.box(vec3(tx + sx, y - 0.18f, tz + sz), t, vec3(0, 1, 0), vec3(-t.z, 0, t.x), vec3(stepHL, 0.18f, 0.55f), 0.02f,

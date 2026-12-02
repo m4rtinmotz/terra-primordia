@@ -748,7 +748,7 @@ void buildBirch(MeshData& m, Rng& r, int detail) {
     vec3 cc = cl[c].c;
     if (detail >= 1 && k < NT) {
       // no twigs at these LODs: pull the clump towards its stem so it does not float
-      const Twig& t = tw[(size_t)(c / perStem) * NT + k];
+      const Twig& t = tw[c / perStem * NT + k];
       const Stem& S = st[t.stem];
       cc = lerp(bez(S.base, S.bend, S.top, t.t), cc, detail == 1 ? 0.55f : 0.4f);
     }

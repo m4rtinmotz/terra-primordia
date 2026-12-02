@@ -23,6 +23,7 @@ imagemagick libgl1-mesa-dri libglx-mesa0` for headless checks. The presets set `
 it CMake would link the system `libglfw.so`. Sources: `terra/src` (flat); presets, `glfw.sh` and `cmake/`
 (toolchain, cpack scripts) in `terra/`; `terra/tools/` has `shots.sh` and two CMake dev targets (`audiolevels`,
 `worldstats`, not built by default). `deps/`, `build-*/`, `dist/` are git-ignored.
+Warnings (`-Wall -Wextra -Wshadow` and a few more, in `CMakeLists.txt`) stay at zero on both platforms.
 
 ## Headless renders and checks
 - **Never run the game on `DISPLAY=:0`**: WSLg would open a window on the user's desktop. Use Xvfb `:99`
@@ -31,9 +32,15 @@ it CMake would link the system `libglfw.so`. Sources: `terra/src` (flat); preset
 - `terra/tools/shots.sh OUTDIR [filter]` renders fixed seed-42 views (all biomes, sea, storm, weather...).
 - One shot: `build-linux/TerraPrimordia --seed 42 --size 960 540 --frames 40 --screenshot out.bmp`, with `--pos X Z`,
   `--look YAW PITCH`, `--fly H`, `--biome N`, `--site`, `--sitetype N`, `--dive [D]`, `--time H`, `--weather S`,
-  `--preset 0..3`, `--frozen`, `--walk S J` (logs the body: collision tests). Also `--map out.bmp`, `--worldhash`
-  (static world hash: must not change unless the world is meant to), `--model plant|species|creature ID`.
+  `--preset 0..3`, `--frozen`, `--walk S J` (logs the body: collision tests; only in test mode, i.e.
+  with `--screenshot`). Also `--map out.bmp`, `--worldhash` (static world hash: must not change unless the world
+  is meant to), `--model plant|species|creature ID`.
 - Sound levels: `cmake --build build-linux --target audiolevels && build-linux/audiolevels`.
+- Sanitizers, after deep changes: a build dir outside the repo configured like the `linux` preset plus
+  `-DCMAKE_CXX_FLAGS="-g -fsanitize=address,undefined"` (or `-fsanitize=thread`, run under `setarch -R`, as TSan
+  rejects WSL2's address randomization) and the same `-fsanitize` in `CMAKE_EXE_LINKER_FLAGS`; run screenshot
+  scenes with `ASAN_OPTIONS=detect_leaks=0`. Leaks and races reported inside Mesa/the GPU driver are noise; only
+  reports with frames in `terra/src` count.
 
 ## Code map (`terra/src`)
 `main.cpp` loop, player, time of day, render passes · `worldgen.*` deterministic world (continents, 8 biomes plus

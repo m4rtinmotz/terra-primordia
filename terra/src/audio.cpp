@@ -286,7 +286,7 @@ struct Synth {
   SVF jungleHiss, marshHissL, marshHissR;
   float marshSwPh = 0;
   Cicada cic[2];
-  Cricket crk[4];
+  Cricket crickets[4];
   // water
   float lapPh[2] = {0, 0.5f}, lapRate[2] = {0.5f, 0.6f}, lapAmp[2] = {0.8f, 0.6f};
   SVF lapL, lapR, lapFizzL, lapFizzR;
@@ -321,7 +321,7 @@ struct Synth {
       cic[i].timer = rng.range(0.5f, 6.f);
       newCicada(cic[i]);
     }
-    for (int i = 0; i < 4; ++i) newCricket(crk[i], true);
+    for (int i = 0; i < 4; ++i) newCricket(crickets[i], true);
     for (int i = 0; i < AE_COUNT; ++i) seen[i] = g_evCount[i].load(std::memory_order_relaxed);
     muffL.set(20000, 0.707f);
     muffR.set(20000, 0.707f);
@@ -922,7 +922,7 @@ struct Synth {
         }
       }
       if (doCrk) {
-        for (Cricket& c : crk) {
+        for (Cricket& c : crickets) {
           int pi = c.t / c.pulseLen;
           bool onP = pi < c.pulses && (c.t % c.pulseLen) < c.onLen;
           c.gate += ((onP ? 1.f : 0.f) - c.gate) * 0.03f;

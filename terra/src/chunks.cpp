@@ -130,10 +130,10 @@ std::shared_ptr<ChunkCPU> generateChunk(const WorldGen& gen, int64_t cx, int64_t
       float w[BI_COUNT];
       c.biomeAt(i * CELL, j * CELL, w);
       Surface sf = gen.surface(ox + i * CELL, oz + j * CELL, n, h, w, riv[k], iceA[k], &mac[k]);
-      uint8_t* cp = &c.col[(j * CV + i) * 3];
-      cp[0] = (uint8_t)(clampf(sf.col.x, 0, 1) * 255);
-      cp[1] = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
-      cp[2] = (uint8_t)(clampf(sf.col.z, 0, 1) * 255);
+      uint8_t* rgb = &c.col[(j * CV + i) * 3];
+      rgb[0] = (uint8_t)(clampf(sf.col.x, 0, 1) * 255);
+      rgb[1] = (uint8_t)(clampf(sf.col.y, 0, 1) * 255);
+      rgb[2] = (uint8_t)(clampf(sf.col.z, 0, 1) * 255);
       uint8_t* mp = &c.mat[(j * CV + i) * 4];
       mp[0] = (uint8_t)(clampf(sf.rock, 0, 1) * 255);
       mp[1] = (uint8_t)(clampf(sf.snow, 0, 1) * 255);

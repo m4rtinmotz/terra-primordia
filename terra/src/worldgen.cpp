@@ -433,10 +433,10 @@ float WorldGen::seabed(double x, double z, double px, double pz, float d, float*
 // ------------------------------------------------------------------ structures
 TerrainQuery WorldGen::query() const {
   TerrainQuery q;
-  q.ctx = (void*)this;
-  q.height = [](void* c, double x, double z) { return ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr); };
-  q.biome = [](void* c, double x, double z, float* w) { ((const WorldGen*)c)->biomeWeights(x, z, w); };
-  q.ice = [](void* c, double x, double z) {
+  q.ctx = this;
+  q.height = [](const void* c, double x, double z) { return ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr); };
+  q.biome = [](const void* c, double x, double z, float* w) { ((const WorldGen*)c)->biomeWeights(x, z, w); };
+  q.ice = [](const void* c, double x, double z) {
     float ice = 0;
     ((const WorldGen*)c)->baseHeight(x, z, nullptr, nullptr, &ice);
     return ice;

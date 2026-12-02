@@ -159,10 +159,10 @@ static Ambience biomeAmbience(Atmos& a, const Weather& w, const float* sb, float
   float haze = 0.0f;
   vec3 hazeCol = a.fogCol;
   float hazeW = 0.0f;  // weight of the haze colour over the plain sky colour
-  auto addHaze = [&](float w, float density, vec3 col, float colW = 1.0f) {
-    if (w <= 0.001f) return;
-    haze = std::max(haze, density * w);
-    float cw = w * colW;
+  auto addHaze = [&](float amount, float density, vec3 col, float colW = 1.0f) {
+    if (amount <= 0.001f) return;
+    haze = std::max(haze, density * amount);
+    float cw = amount * colW;
     hazeCol = lerp(hazeCol, col * lum, cw / std::max(hazeW + cw, 1e-3f));
     hazeW += cw;
   };
@@ -492,7 +492,7 @@ static Options parseArgs(int argc, char** argv) {
   return o;
 }
 
-static TpGLProc getProc(const char* name) { return (TpGLProc)glfwGetProcAddress(name); }
+static TpGLProc getProc(const char* name) { return glfwGetProcAddress(name); }
 static void glfwErr(int code, const char* desc) { logf("GLFW error %d: %s\n", code, desc); }
 
 // ============================================================== rendering of the streamed world
@@ -582,8 +582,8 @@ struct WorldRenderer {
       p.f1("uSSS", def.sss);
       int bound = -1;
       for (const VisChunk& v : vis) {
-        const ChunkCPU& d = *v.c->cpu;
-        const SubRange* R = d.ranges[s];
+        const ChunkCPU& cpu = *v.c->cpu;
+        const SubRange* R = cpu.ranges[s];
         int total = v.c->spTotal[s];
         if (!total) continue;
         if (v.dist > maxD + 100.0f) continue;
@@ -1769,25 +1769,25 @@ int main(int argc, char** argv) {
     float rainFall = wx.rain * (1.0f - cold) * (1.0f - smoothstepf(400.0f, 800.0f, eye.y - WATER_LEVEL));
     auto setCommon = [&](Program& p, const mat4& viewProj) {
       p.use();
-      const Atmos& at = *curAt;
+      const Atmos& cur = *curAt;
       p.m4("uViewProj", viewProj);
       p.v3("uCamPos", eye);
       p.f1("uTime", (float)simTime);
-      p.v3("uLightDir", at.lightDir);
-      p.v3("uLightCol", at.lightCol);
-      p.v3("uSkyAmb", at.skyAmb);
-      p.v3("uGroundAmb", at.groundAmb);
-      p.v3("uFogCol", at.fogCol);
-      p.v3("uZenith", at.zenith);
-      p.v3("uSunDir", at.sunDir);
-      p.v3("uSunGlow", at.sunGlow * glowVis);
-      p.f1("uFogDensity", at.fogDensity);
-      p.f1("uFogHeight", at.fogHeight);
-      p.f1("uFogEnd", at.fogEnd);
-      p.f1("uMist", at.mist);
-      p.f1("uHaze", at.haze);
-      p.f1("uExposure", at.exposure);
-      p.f1("uNight", at.night);
+      p.v3("uLightDir", cur.lightDir);
+      p.v3("uLightCol", cur.lightCol);
+      p.v3("uSkyAmb", cur.skyAmb);
+      p.v3("uGroundAmb", cur.groundAmb);
+      p.v3("uFogCol", cur.fogCol);
+      p.v3("uZenith", cur.zenith);
+      p.v3("uSunDir", cur.sunDir);
+      p.v3("uSunGlow", cur.sunGlow * glowVis);
+      p.f1("uFogDensity", cur.fogDensity);
+      p.f1("uFogHeight", cur.fogHeight);
+      p.f1("uFogEnd", cur.fogEnd);
+      p.f1("uMist", cur.mist);
+      p.f1("uHaze", cur.haze);
+      p.f1("uExposure", cur.exposure);
+      p.f1("uNight", cur.night);
       p.v3("uOffset", vec3(0));
       p.v2("uNoiseOffset", noiseOffX, noiseOffZ);
       p.i1("uCascadeCount", shadowOn ? shadows.n : 0);
