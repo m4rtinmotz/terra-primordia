@@ -1,6 +1,6 @@
 # Release archives (cpack): the executable and README.txt, nothing else.
 #   dist/TerraPrimordia-vX.Y.Z-windows-x64.zip   dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
-# The game is closed source: install() lists everything a player gets. Never add sources or dev files here.
+# install() lists everything a player gets. Never add sources or dev files here.
 if(WIN32)
   set(TERRA_PLATFORM windows)
   set(CPACK_GENERATOR ZIP)

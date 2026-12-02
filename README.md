@@ -28,5 +28,5 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
 A multiplayer mode and a roguelike mode built on this world. The exact shape is still open.
 
-Closed source, private repository. [docs/ROADMAP.md](docs/ROADMAP.md) says where we are;
+A personal project: the source is public, but contributions are not sought. [docs/ROADMAP.md](docs/ROADMAP.md) says where we are;
 [CLAUDE.md](CLAUDE.md) holds the development environment.
