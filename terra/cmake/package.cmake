@@ -1,4 +1,4 @@
-# Release archives (cpack): the executable and README.txt, nothing else.
+# Release archives (cpack): the executable, README.txt and LICENSE.txt, nothing else.
 #   dist/TerraPrimordia-vX.Y.Z-windows-x64.zip   dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 # install() lists everything a player gets. Never add sources or dev files here.
 if(WIN32)
@@ -10,6 +10,7 @@ else()
 endif()
 
 install(TARGETS TerraPrimordia RUNTIME DESTINATION .)
+install(FILES ${CMAKE_SOURCE_DIR}/../LICENSE DESTINATION . RENAME LICENSE.txt)  # MIT: the notice goes with every copy
 install(CODE "
   set(TERRA_VERSION v${PROJECT_VERSION})
   set(TERRA_PLATFORM ${TERRA_PLATFORM})

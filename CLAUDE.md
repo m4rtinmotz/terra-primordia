@@ -1,7 +1,7 @@
 # Terra Primordia
 
 Procedurally generated prehistoric world, in development: the base of a planned multiplayer roguelike. Public
-GitHub repo: the source is open to read, but outside contributions are not sought.
+GitHub repo under the MIT License (`LICENSE`); outside contributions are not sought.
 
 Start of a session: read "Where we are" in `docs/ROADMAP.md`. The work follows the user's prompts.
 
@@ -60,8 +60,8 @@ against the real meshes · `species.*`, `meshes.*`, `plants_*.cpp`, `structures.
   and "Where we are" in `docs/ROADMAP.md` when you stop.
 
 ## Releases
-Version in `terra/CMakeLists.txt`; tags `vX.Y.Z`. Archives (`install()` in `cmake/package.cmake`) hold only what
-a player needs, never sources or dev files. Procedure: both builds warning-free, bump the version,
+Version in `terra/CMakeLists.txt`; tags `vX.Y.Z`. Archives (`install()` in `cmake/package.cmake`) hold the game,
+README.txt and LICENSE.txt, never sources or dev files. Procedure: both builds warning-free, bump the version,
 update the roadmap, commit, merge to `main`; `cmake --workflow --preset release-linux` and `release-win`; then
 `gh release create vX.Y.Z dist/TerraPrimordia-vX.Y.Z-windows-x64.zip dist/TerraPrimordia-vX.Y.Z-linux-x64.tar.gz
 --title "Terra Primordia vX.Y.Z - <theme>" --notes "<player-facing changes>"`.
