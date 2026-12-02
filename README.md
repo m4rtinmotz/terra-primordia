@@ -28,5 +28,5 @@ Earth of deep time. Today it is the world itself: walk, swim and fly through it.
 
 A multiplayer mode and a roguelike mode built on this world. The exact shape is still open.
 
-A personal project under the [MIT License](LICENSE): free to reuse, but contributions are not sought.
+A personal project, free to reuse under the [MIT License](LICENSE).
 [docs/ROADMAP.md](docs/ROADMAP.md) says where we are; [CLAUDE.md](CLAUDE.md) holds the development environment.

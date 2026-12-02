@@ -1,7 +1,7 @@
 # Terra Primordia
 
 Procedurally generated prehistoric world, in development: the base of a planned multiplayer roguelike. Public
-GitHub repo under the MIT License (`LICENSE`); outside contributions are not sought.
+GitHub repo under the MIT License (`LICENSE`).
 
 Start of a session: read "Where we are" in `docs/ROADMAP.md`. The work follows the user's prompts.
 
